@@ -184,7 +184,7 @@
   .row {
     grid-template-columns:
       2rem minmax(9rem, 1.6fr) minmax(8rem, 1.3fr) minmax(7rem, 1fr)
-      minmax(8rem, 1fr) minmax(9rem, 1.2fr) 5rem;
+      minmax(7rem, 1fr) minmax(12rem, 1.8fr) 5rem;
     gap: var(--space-2);
     align-items: start;
   }
@@ -546,7 +546,7 @@
   .row > .cell,
   .moreBody > .cell {
     align-content: stretch;
-    grid-template-rows: 1fr;
+    grid-template-rows: var(--control-input-height) auto;
   }
   .row > .cell > :is(input:not([type='checkbox']), select, button),
   .moreBody > .cell > :is(input:not([type='checkbox']), select, button) {

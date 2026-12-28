@@ -1,3 +1,5 @@
+import { Badge } from '../../components'
+import { Card } from '../../components'
 // 支援頁底部的「開源授權」區（SUP-R44）。
 //
 // 不屬於三個編號區塊（SUP-R06），放在回報區之後。清單含授權全文，
@@ -31,50 +33,53 @@ function LicenseItem({ item }: { item: LicensePackage }) {
   const [open, setOpen] = useState(false)
   return (
     <li className="support-license">
-      <details open={open}>
-        <summary
-          onClick={(event) => {
-            // 由 React 控制展開狀態，全文只在展開時才渲染。
-            event.preventDefault()
-            setOpen((value) => !value)
-          }}
-        >
-          <span className="support-license__name">
-            <strong>{item.name}</strong>{' '}
-            <span className="support-muted">{item.version}</span>
-          </span>
-          <span className="support-license__tags">
-            <Tag>{item.license}</Tag>
-            <span className="support-tag">
-              {ECOSYSTEM_LABEL[item.ecosystem]}
+      <Card>
+        <details open={open}>
+          <summary
+            onClick={(event) => {
+              // 由 React 控制展開狀態，全文只在展開時才渲染。
+              event.preventDefault()
+              setOpen((value) => !value)
+            }}
+          >
+            <span className="support-license__name">
+              <strong>{item.name}</strong>{' '}
+              <span className="meta-data">{item.version}</span>
             </span>
-          </span>
-        </summary>
-        {open ? (
-          <div className="support-license__body">
-            {item.url ? (
-              <p>
-                <a href={item.url} rel="noreferrer noopener" target="_blank">
-                  專案網站（另開新分頁）
-                </a>
-              </p>
-            ) : null}
-            {item.texts.map((text, index) => (
-              <pre
-                aria-label={`${item.name} 的授權全文`}
-                className="support-license__text"
-                key={index}
-                // 長文可捲動，鍵盤使用者要能聚焦才捲得動；可聚焦的捲動
-                // 區要有 region 角色與名稱，輔助科技才讀得出來。
-                role="region"
-                tabIndex={0}
-              >
-                {text}
-              </pre>
-            ))}
-          </div>
-        ) : null}
-      </details>
+            <span className="support-license__tags">
+              <Tag>{item.license}</Tag>
+              <Badge className="support-tag">
+                {ECOSYSTEM_LABEL[item.ecosystem]}
+              </Badge>
+            </span>
+          </summary>
+          {open ? (
+            <div className="support-license__body">
+              {item.url ? (
+                <p>
+                  <a href={item.url} rel="noreferrer noopener" target="_blank">
+                    專案網站（另開新分頁）
+                  </a>
+                </p>
+              ) : null}
+              {item.texts.map((text, index) => (
+                <Card key={index}>
+                  <pre
+                    aria-label={`${item.name} 的授權全文`}
+                    className="support-license__text text-note"
+                    // 長文可捲動，鍵盤使用者要能聚焦才捲得動；可聚焦的捲動
+                    // 區要有 region 角色與名稱，輔助科技才讀得出來。
+                    role="region"
+                    tabIndex={0}
+                  >
+                    {text}
+                  </pre>
+                </Card>
+              ))}
+            </div>
+          ) : null}
+        </details>
+      </Card>
     </li>
   )
 }
@@ -145,7 +150,7 @@ export default function LicensesSection({
         <EmptyState kind="empty" subject="開源授權資料" />
       ) : (
         <>
-          <p className="support-muted">
+          <p className="support-muted text-note">
             共 {packages.length} 個套件（前端 {frontendCount}、後端{' '}
             {backendCount}）。授權類型：
             {licenseCounts(packages)
@@ -183,7 +188,7 @@ export default function LicensesSection({
               value={query}
             />
           </div>
-          <p aria-live="polite" className="support-muted">
+          <p aria-live="polite" className="support-muted text-note">
             {shown.length === packages.length
               ? `顯示全部 ${packages.length} 個套件`
               : `找到 ${shown.length} 個套件`}
@@ -225,28 +230,30 @@ export default function LicensesSection({
   }
 
   return (
-    <section
-      aria-labelledby="support-licenses-heading"
-      className="support-block support-licenses"
-      id="licenses"
-      tabIndex={-1}
-    >
-      <h2 id="support-licenses-heading">開源授權</h2>
-      <p className="support-lead">
-        InspectFlow
-        使用了開源軟體。依各套件的授權條款，這裡保留它們的授權聲明；清單在建置時由套件鎖定檔自動產生。
-      </p>
-      <Button
-        aria-controls="support-licenses-panel"
-        aria-expanded={expanded}
-        onClick={toggle}
-        type="button"
+    <Card className="support-surface">
+      <section
+        aria-labelledby="support-licenses-heading"
+        className="support-block support-licenses"
+        id="licenses"
+        tabIndex={-1}
       >
-        {expanded ? '收合開源授權清單' : '查看開源授權清單'}
-      </Button>
-      <div hidden={!expanded} id="support-licenses-panel">
-        {body}
-      </div>
-    </section>
+        <h2 id="support-licenses-heading">開源授權</h2>
+        <p className="support-lead text-note">
+          InspectFlow
+          使用了開源軟體。依各套件的授權條款，這裡保留它們的授權聲明；清單在建置時由套件鎖定檔自動產生。
+        </p>
+        <Button
+          aria-controls="support-licenses-panel"
+          aria-expanded={expanded}
+          onClick={toggle}
+          type="button"
+        >
+          {expanded ? '收合開源授權清單' : '查看開源授權清單'}
+        </Button>
+        <div hidden={!expanded} id="support-licenses-panel">
+          {body}
+        </div>
+      </section>
+    </Card>
   )
 }

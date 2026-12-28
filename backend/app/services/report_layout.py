@@ -165,6 +165,16 @@ def set_character_spacing(target, twentieths_of_point):
     spacing.set(qn("w:val"), str(twentieths_of_point))
 
 
+def keep_measurement_words(paragraph):
+    """#1305：單位的英文字母不可逐字斷行，中文標籤仍可換行。"""
+    properties = paragraph._p.get_or_add_pPr()
+    wrap = properties.find(qn("w:wordWrap"))
+    if wrap is None:
+        wrap = OxmlElement("w:wordWrap")
+        append_ordered(properties, wrap)
+    wrap.set(qn("w:val"), "0")
+
+
 def configure_builtin_document(document):
     """設定內建版面共用頁面與基礎字型，不套用至匯入樣板。"""
     section = document.sections[0]

@@ -118,7 +118,7 @@ describe('TPL-R34 本人清單', () => {
     expect(screen.queryByRole('link', { name: /返回/ })).toBeNull()
   })
 
-  it('0 件時引導到專案查核項目的「範本操作」提出建議', async () => {
+  it('0 件時引導到專案檢查表的「範本操作」提出建議', async () => {
     vi.mocked(listMySuggestions).mockResolvedValue(mine([]))
     vi.mocked(getMyStatusCounts).mockResolvedValue({
       PENDING: 0,
@@ -131,7 +131,7 @@ describe('TPL-R34 本人清單', () => {
     })
     expect(
       await screen.findByText(
-        '你還沒提出範本建議。在專案查核項目的「範本操作」按「建議加入範本庫」即可提出。',
+        '你還沒提出範本建議。在專案檢查表的「範本操作」按「建議加入範本庫」即可提出。',
       ),
     ).toBeVisible()
   })
@@ -147,7 +147,7 @@ describe('TPL-R34 本人清單', () => {
     renderList('mine', `/settings/template-suggestions?project=${IDS.project}`)
     expect(
       await screen.findByText(
-        '本案尚未提出範本建議。可返回專案頁，從查核項目提出。',
+        '本案尚未提出範本建議。可返回專案頁，從檢查表提出。',
       ),
     ).toBeVisible()
   })

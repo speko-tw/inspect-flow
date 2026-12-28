@@ -1366,3 +1366,72 @@ describe('SheetListPage', () => {
     app.restore()
   })
 })
+
+it.each([false, true])(
+  '#1305：派出後讀回失敗=%s，完成提示等待清單',
+  async (readFails) => {
+    const app = setup()
+    await screen.findAllByRole('table')
+    const draft = app.controls
+      .world()
+      .sheets.find((s) => s.status === 'DRAFT')!
+    const person = app.controls
+      .world()
+      .people.find((p) => p.role === 'inspector')!
+    vi.mocked(listProjectMembers).mockResolvedValueOnce([
+      {
+        id: 'DEMO-member',
+        user_id: person.id,
+        username: 'DEMO',
+        role_id: 'inspector',
+        role_name: '查核人員',
+        name_zh: person.name_zh,
+        company_id: null,
+        company_name: null,
+        is_active: true,
+        is_effectively_active: true,
+        is_deleted: false,
+      },
+    ])
+    const originalList = sheetsApi.list.bind(sheetsApi)
+    let release!: (data: Awaited<ReturnType<typeof sheetsApi.list>>) => void
+    let reject!: (error: Error) => void
+    const pending = new Promise<Awaited<ReturnType<typeof sheetsApi.list>>>(
+      (resolve, fail) => {
+        release = resolve
+        reject = fail
+      },
+    )
+    vi.spyOn(sheetsApi, 'list').mockImplementationOnce(() => pending)
+    const link = document.querySelector<HTMLAnchorElement>(
+      `a[href="/projects/${PROJECT_ID}/sheets/${draft.id}"]`,
+    )!
+    fireEvent.click(link.closest('tr')!.querySelector('input')!)
+    fireEvent.click(screen.getByRole('button', { name: /一起派出/ }))
+    const dialog = screen.getByRole('dialog', { name: '派給誰？' })
+    await within(dialog).findByRole('option', { name: person.name_zh })
+    fireEvent.change(within(dialog).getByLabelText('派給（必填）'), {
+      target: { value: person.id },
+    })
+    fireEvent.click(within(dialog).getByRole('button', { name: '確認派出' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(screen.queryByText(/已派出 1 張查驗單/)).toBeNull()
+    expect(screen.getByText('派出已登記，正在更新清單…')).toHaveClass(
+      'notice-info',
+    )
+    if (readFails) {
+      reject(new Error('DEMO read failed'))
+      expect(
+        await screen.findByText(
+          '派出已登記，但最新清單尚未讀到，請重新載入。',
+        ),
+      ).toHaveClass('notice-warning')
+      expect(screen.queryByText(/已派出 1 張查驗單/)).toBeNull()
+      fireEvent.click(screen.getByRole('button', { name: '重新載入' }))
+    } else release(await originalList(PROJECT_ID))
+    expect(await screen.findByText(/已派出 1 張查驗單/)).toHaveClass(
+      'notice-success',
+    )
+    app.restore()
+  },
+)

@@ -18,8 +18,8 @@
   padding: var(--space-3) var(--space-4);
   border-top: 1px solid var(--color-border);
   color: var(--color-text-secondary);
-  /* 0.75rem 讓 42rem（672px）寬時版本與 Powered by 仍排得進同一行。 */
-  font-size: 0.75rem;
+  /* 頁尾說明沿用共用說明字級，窄螢幕由既有換行配置承接。 */
+  font-size: var(--font-size-small);
   line-height: 1.5;
   text-align: center;
 }

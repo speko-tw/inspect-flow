@@ -1,3 +1,4 @@
+import { HttpTimeoutError } from '../http'
 // 設定頁的「登入信箱」區塊（#1210、AUT-R60、AUT-R61）。
 //
 // 顯示目前信箱與驗證狀態、一鍵寄驗證信，以及變更信箱的入口：輸入新信箱
@@ -30,16 +31,21 @@ export function deliveryText(
 const EMAIL_ID = 'account-email-new'
 const PASSWORD_ID = 'account-email-password'
 
+const ignoreDirtyChange = () => undefined
+
 export default function AccountEmailSection({
   simulated = false,
+  onDirtyChange = ignoreDirtyChange,
 }: {
   /** 公開 profile 的 dry-run 旗標：一進頁就說明，不等操作後才知道。 */
   simulated?: boolean
+  onDirtyChange?: (dirty: boolean) => void
 }) {
   const user = useFreshAccount()
   const [verifyMessage, setVerifyMessage] = useState('')
   const [verifyFailed, setVerifyFailed] = useState(false)
   const [newEmail, setNewEmail] = useState('')
+  const [submittedEmail, setSubmittedEmail] = useState('')
   const [password, setPassword] = useState('')
   const [errors, setErrors] = useState<{
     email?: string
@@ -49,7 +55,11 @@ export default function AccountEmailSection({
   const [attempt, setAttempt] = useState(0)
   const [changeMessage, setChangeMessage] = useState('')
   const [busy, setBusy] = useState(false)
+  const [uncertain, setUncertain] = useState(false)
   const inFlight = useRef(false)
+  useEffect(() => {
+    onDirtyChange(Boolean(password || newEmail.trim() !== submittedEmail))
+  }, [password, newEmail, submittedEmail, onDirtyChange])
 
   useEffect(() => {
     if (!attempt) return
@@ -60,7 +70,7 @@ export default function AccountEmailSection({
   }, [attempt])
 
   async function guarded(action: () => Promise<void>) {
-    if (inFlight.current) return
+    if (inFlight.current || uncertain) return
     inFlight.current = true
     setBusy(true)
     try {
@@ -84,6 +94,7 @@ export default function AccountEmailSection({
           ),
         )
       } catch (error) {
+        if (error instanceof HttpTimeoutError) setUncertain(true)
         setVerifyFailed(true)
         setVerifyMessage(
           mailFlowErrorMessage(error, {}, '驗證信無法寄出，請稍後再試。'),
@@ -108,6 +119,7 @@ export default function AccountEmailSection({
       try {
         const notice = await requestEmailChange(password, newEmail.trim())
         setPassword('')
+        setSubmittedEmail(newEmail.trim())
         setChangeMessage(
           deliveryText(
             notice,
@@ -117,6 +129,7 @@ export default function AccountEmailSection({
           ),
         )
       } catch (error) {
+        if (error instanceof HttpTimeoutError) setUncertain(true)
         const message = mailFlowErrorMessage(
           error,
           {
@@ -161,11 +174,20 @@ export default function AccountEmailSection({
             <p>
               未驗證的信箱收不到重設密碼等安全通知。按下按鈕後，到信箱點連結即可完成驗證。
             </p>
-            <Button type="button" loading={busy} onClick={sendVerification}>
+            <Button
+              type="button"
+              loading={busy}
+              disabled={uncertain}
+              onClick={sendVerification}
+            >
               寄驗證信
             </Button>
             {verifyMessage ? (
-              <Notice variant={verifyFailed ? 'error' : 'info'}>
+              <Notice
+                variant={
+                  uncertain ? 'warning' : verifyFailed ? 'error' : 'info'
+                }
+              >
                 {verifyMessage}
               </Notice>
             ) : null}
@@ -233,10 +255,14 @@ export default function AccountEmailSection({
               />
             )}
           </FormField>
-          <Button type="submit" loading={busy}>
+          <Button type="submit" loading={busy} disabled={uncertain}>
             寄出確認信
           </Button>
-          {errors.form ? <Notice variant="error">{errors.form}</Notice> : null}
+          {errors.form ? (
+            <Notice variant={uncertain ? 'warning' : 'error'}>
+              {errors.form}
+            </Notice>
+          ) : null}
           {changeMessage ? (
             <Notice variant="info">{changeMessage}</Notice>
           ) : null}

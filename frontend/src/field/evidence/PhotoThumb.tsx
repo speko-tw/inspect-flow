@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 
 import { drawLabelLayer } from './labelLayer'
 import type { LayerLabels, LayerRender, StoredLayer } from './types'
@@ -44,12 +44,13 @@ export function PhotoThumb({
   const frameStyle =
     size === 'preview' ? { aspectRatio: `${width} / ${height}` } : undefined
   const canvas = useRef<HTMLCanvasElement | null>(null)
+  const statusId = useId()
   const [loaded, setLoaded] = useState<{
     src: string
     mode: 'canvas' | 'plain' | 'error'
   } | null>(null)
   // 換來源即離開舊的錯誤狀態；畫布始終掛載，下一次 effect 才有載入目標。
-  const mode = loaded?.src === src ? loaded.mode : 'canvas'
+  const mode = loaded?.src === src ? loaded.mode : 'loading'
 
   useEffect(() => {
     const target = canvas.current
@@ -96,11 +97,39 @@ export function PhotoThumb({
     <>
       <canvas
         aria-label={alt}
+        aria-busy={mode === 'loading'}
+        aria-describedby={mode === 'loading' ? statusId : undefined}
         className="evidence-thumb"
         ref={canvas}
         role="img"
-        style={mode === 'canvas' ? undefined : { display: 'none' }}
+        style={
+          mode === 'canvas' || mode === 'loading'
+            ? undefined
+            : { display: 'none' }
+        }
       />
+      {mode === 'loading' && (
+        <>
+          <span id={statusId} className="visually-hidden">
+            載入照片中…
+          </span>
+          <span
+            className="evidence-thumb-placeholder evidence-thumb-loading"
+            aria-hidden="true"
+          >
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              focusable="false"
+            >
+              <circle cx="12" cy="12" r="8" />
+              <path d="M12 7v5l3 2" />
+            </svg>
+          </span>
+        </>
+      )}
       {mode === 'plain' && (
         <img
           alt={alt}
@@ -110,13 +139,27 @@ export function PhotoThumb({
         />
       )}
       {mode === 'error' && (
-        <p
-          className="evidence-thumb evidence-thumb-missing"
+        <div
+          className="evidence-thumb evidence-thumb-placeholder evidence-thumb-missing"
           role="img"
           aria-label={alt}
+          aria-describedby={statusId}
         >
-          照片預覽無法載入
-        </p>
+          <svg
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            aria-hidden="true"
+            focusable="false"
+          >
+            <rect x="4" y="4" width="16" height="16" rx="2" />
+            <path d="m4 16 5-5 4 4 3-3 4 4M3 3l18 18" />
+          </svg>
+          <span id={statusId} className="visually-hidden">
+            照片預覽無法載入
+          </span>
+        </div>
       )}
     </>
   )
@@ -140,6 +183,9 @@ export function PhotoThumb({
           onClick={onOpen}
           aria-expanded={expanded}
           aria-label={`看原比例：${alt}`}
+          aria-describedby={
+            mode === 'loading' || mode === 'error' ? statusId : undefined
+          }
         >
           {content}
         </button>

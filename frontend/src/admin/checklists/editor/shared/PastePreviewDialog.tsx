@@ -77,10 +77,6 @@ export function PastePreviewDialog({
   onCancel: () => void
   onConfirm: (parsed: ParsedBatch) => void
 }) {
-  const copy = (value: string) =>
-    sheetFormat
-      ? value.replaceAll('項次', '檢查項目') // old-terms-ok: 轉換未換詞的來源
-      : value
   const [root, setRoot] = useState<HTMLDivElement | null>(null)
   const area = useRef<HTMLTextAreaElement>(null)
   useModalInert(true, root)
@@ -171,9 +167,9 @@ export function PastePreviewDialog({
     disabledReason = `請先確認欄位對應：${parsed.parseError}`
   } else if (!parsed.rows.length) disabledReason = '沒有可加入的列。'
   else if (requireValid && errorRows) {
-    disabledReason = '請先修正預覽標出的列，再加入項次。'
+    disabledReason = '請先修正預覽標出的列，再加入檢查項目。'
   } else if (overLimit) {
-    disabledReason = `加入後超過 ${MAX_INSPECTION_POINTS} 個項次，請減少列數後再貼上。`
+    disabledReason = `加入後超過 ${MAX_INSPECTION_POINTS} 個檢查項目，請減少列數後再貼上。`
   }
 
   function handleTextareaPaste(event: ClipboardEvent<HTMLTextAreaElement>) {
@@ -186,12 +182,12 @@ export function PastePreviewDialog({
   return createPortal(
     <ConfirmBox
       confirmDisabled={Boolean(disabledReason)}
-      confirmDisabledReason={disabledReason && copy(disabledReason)}
+      confirmDisabledReason={disabledReason && disabledReason}
       confirmLabel={
         sheetFormat
           ? `帶入 ${parsed?.rows.length ?? 0} 列`
           : strip
-            ? '加入項次'
+            ? '加入檢查項目'
             : '加入表格'
       }
       headingLevel={3}
@@ -267,7 +263,7 @@ export function PastePreviewDialog({
                       )
                       .map(([key, label]) => (
                         <option key={key} value={key}>
-                          {copy(label)}
+                          {label}
                         </option>
                       ))}
                   </select>
@@ -296,9 +292,7 @@ export function PastePreviewDialog({
                 <small>不會自動猜成數值；加入後也可逐項修改判定。</small>
               </label>
             )}
-            <FieldError>
-              {parsed.parseError && copy(parsed.parseError)}
-            </FieldError>
+            <FieldError>{parsed.parseError && parsed.parseError}</FieldError>
             <div className="point-grid__paste-summary">
               <strong>將加入 {parsed.rows.length} 列</strong>
               <span>
@@ -319,7 +313,7 @@ export function PastePreviewDialog({
             {overLimit && (
               <FieldError>
                 加入後超過 {MAX_INSPECTION_POINTS} 個
-                {sheetFormat ? '檢查項目' : '項次'}，請減少列數後再貼上。
+                檢查項目，請減少列數後再貼上。
               </FieldError>
             )}
             <ol aria-label="資料列預覽" className="point-grid__preview-rows">
@@ -333,7 +327,7 @@ export function PastePreviewDialog({
                 const messages = [
                   ...(entry?.errors ?? []),
                   ...(entry?.warnings ?? []),
-                ].map((issue) => copy(issue.message))
+                ].map((issue) => issue.message)
                 return (
                   <li className={severity} key={row.id}>
                     {sheetFormat && (
@@ -375,7 +369,7 @@ export function PastePreviewDialog({
                         <li key={index}>
                           第 {index + PASTE_PREVIEW_LIMIT + 1} 列：
                           {entry.errors
-                            .map((issue) => copy(issue.message))
+                            .map((issue) => issue.message)
                             .join('；')}
                         </li>,
                       ]

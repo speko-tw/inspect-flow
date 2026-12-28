@@ -169,6 +169,27 @@ export default function SheetDetailPage({
   // 已有畫面資料，但接著的重新讀取失敗：資料可能過期，就地提示。
   const [stale, setStale] = useState(false)
   const loaded = useRef(false)
+  const refreshWaiters = useRef<
+    {
+      resolve: () => void
+      reject: () => void
+    }[]
+  >([])
+  useEffect(
+    () => () => {
+      refreshWaiters.current.splice(0).forEach((w) => w.reject())
+    },
+    [sheetId, projectId],
+  )
+  function refreshAfterChange(): Promise<void> {
+    const result = new Promise<void>((resolve, reject) => {
+      refreshWaiters.current.push({ resolve, reject })
+      setReload((n) => n + 1)
+    })
+    // 其他既有寫入入口不等待回讀；仍由頁面本身顯示失敗。
+    void result.catch(() => {})
+    return result
+  }
   const [action, setAction] = useState<Action | null>(null)
   const [reason, setReason] = useState('')
   const [photoDirty, setPhotoDirty] = useState(false)
@@ -211,6 +232,7 @@ export default function SheetDetailPage({
       .then((value) => {
         if (active) {
           if (value.project_id !== projectId) {
+            refreshWaiters.current.splice(0).forEach((w) => w.reject())
             setError('找不到這張查驗單。')
             setSheet(null)
           } else {
@@ -218,12 +240,14 @@ export default function SheetDetailPage({
             setSheet(value)
             setError('')
             setStale(false)
+            refreshWaiters.current.splice(0).forEach((w) => w.resolve())
           }
         }
       })
       .catch((e: unknown) => {
         if (!active) return
         // 已有資料時，讀取失敗只表示「最新內容沒讀到」，保留已更新的畫面。
+        refreshWaiters.current.splice(0).forEach((w) => w.reject())
         setStale(loaded.current)
         setError(
           loaded.current ? '最新內容沒讀到，按重新載入。' : readError(e),
@@ -667,7 +691,7 @@ export default function SheetDetailPage({
             (location.state as { revealFirstOpen?: boolean } | null)
               ?.revealFirstOpen,
           )}
-          onChanged={() => setReload((n) => n + 1)}
+          onChanged={refreshAfterChange}
         />
       </section>
       {readOnly && (

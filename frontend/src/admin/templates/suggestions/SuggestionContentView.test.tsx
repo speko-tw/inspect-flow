@@ -17,7 +17,10 @@ describe('TPL-AC36 完整內容依實際序號呈現', () => {
     render(<SuggestionContentView content={content} idPrefix="readonly" />)
     expect(
       screen.getAllByRole('heading', { level: 5 }).map((h) => h.textContent),
-    ).toEqual([`項次 ${second}：續接器檢查`, `項次 ${first}：鋼筋間距`])
+    ).toEqual([
+      `檢查項目 ${second}：續接器檢查`,
+      `檢查項目 ${first}：鋼筋間距`,
+    ])
     expect(document.querySelectorAll('section')[0].id).toBe(
       `readonly-point-${IDS.coupler}`,
     )

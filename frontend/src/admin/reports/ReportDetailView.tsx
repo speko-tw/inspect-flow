@@ -206,6 +206,7 @@ export function ReportDetailView({
                 !detail.can_read_history ||
                 !('sent_on' in detail)
               }
+              showReadyGuidance={!message.includes('預覽已產生')}
               deliveryDirty={deliveryDirty}
               unsavedPortal={modalRoot}
               generatedTick={generatedTick}
@@ -294,8 +295,7 @@ export function ReportDetailView({
                   <button
                     className={
                       detail.status === 'PENDING_ISSUE' &&
-                      !detail.preview_stale &&
-                      detail.can_issue
+                      !detail.preview_stale
                         ? 'btn-secondary'
                         : 'btn-primary'
                     }
@@ -312,6 +312,21 @@ export function ReportDetailView({
                   </button>
                 )
               }
+              primaryDownload={
+                !formal &&
+                hasPreview &&
+                !detail.preview_stale &&
+                detail.downloads.pdf && (
+                  <a
+                    className="btn btn-primary"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    href={api.previewDownloadUrl(detail.downloads.pdf)}
+                  >
+                    下載預覽 PDF
+                  </a>
+                )
+              }
               fileActions={
                 ((!formal && hasPreview) || (canGenerate && editable)) && (
                   <>
@@ -319,10 +334,15 @@ export function ReportDetailView({
                       hasPreview &&
                       (['pdf', 'docx'] as const).map(
                         (extension) =>
-                          detail.downloads[extension] && (
+                          detail.downloads[extension] &&
+                          (extension !== 'pdf' || detail.preview_stale) && (
                             <a
                               key={extension}
-                              className="btn btn-secondary"
+                              className={
+                                extension === 'pdf' && !detail.preview_stale
+                                  ? 'btn btn-primary'
+                                  : 'btn btn-secondary'
+                              }
                               target="_blank"
                               rel="noopener noreferrer"
                               href={api.previewDownloadUrl(

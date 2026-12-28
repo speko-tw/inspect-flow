@@ -41,29 +41,11 @@
     "radius": 0,
     "clearedBy": "登入與帳號頁作者"
   },
-  "deployment/deployment.css": {
-    "color": 0,
-    "fontSize": 1,
-    "radius": 0,
-    "clearedBy": "該頁作者"
-  },
   "field/evidence/evidence.css": {
-    "color": 3,
+    "color": 2,
     "fontSize": 1,
     "radius": 1,
-    "clearedBy": "現場畫面（#1307 現場流程各頁）"
-  },
-  "support/manual/manual.css": {
-    "color": 0,
-    "fontSize": 2,
-    "radius": 1,
-    "clearedBy": "支援頁作者（#964）"
-  },
-  "support/support.css": {
-    "color": 0,
-    "fontSize": 4,
-    "radius": 1,
-    "clearedBy": "支援頁作者（#964）"
+    "clearedBy": "現場畫面（#1307 現場流程各頁）；#1305 縮圖已移除固定白字"
   },
   "admin/reports/ReportWorkspace.css": {
     "color": 1,

@@ -15,10 +15,10 @@ import { BackLink } from '../../layout/BackLink'
 import { ProjectNotFound } from '../../RouteNotFound'
 import { ConfirmBox } from '../../ui/ConfirmBox'
 import {
+  BottomBar,
   FormErrorSummary,
   FormField,
   FormGroup,
-  BottomBar,
 } from '../../components'
 import { FieldError, FormSubmitButton, RequiredMark } from '../../ui/Form'
 import { fieldErrorMessage, mapFieldErrors } from '../../ui/fieldErrors'
@@ -38,9 +38,12 @@ import {
   getProject,
   listCompanyRoles,
   updateProject,
+  ProjectReadTimeoutError,
+  ProjectWriteTimeoutError,
   type CompanyRole,
   type Project,
   type ProjectFieldsInput,
+  withProjectReadDeadline,
 } from './api'
 
 const REASON_MAX_LENGTH = 256
@@ -164,6 +167,12 @@ export default function ProjectEditPage() {
   const [reasonError, setReasonError] = useState('')
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
+  const [writeUncertain, setWriteUncertain] = useState(false)
+  const [writeVerificationMessage, setWriteVerificationMessage] = useState('')
+  const writeUncertainRef = useRef(false)
+  const verificationPending = useRef(false)
+  const [confirmWriteVerification, setConfirmWriteVerification] =
+    useState(false)
   const [confirmRoleChangeOpen, setConfirmRoleChangeOpen] = useState(false)
   const [focusTarget, setFocusTarget] = useState<string | null>(null)
   const [focusRequest, setFocusRequest] = useState(0)
@@ -191,69 +200,96 @@ export default function ProjectEditPage() {
     loadManualPending.current = ''
     setRolesRetryProject('')
     let active = true
-    getWorkflowSummary(projectId)
-      .then(async (summary) => {
-        if (
-          (summary.project.lifecycle_state ?? 'ACTIVE') !== 'ACTIVE' ||
-          (!user.is_admin &&
-            !(
-              summary.can_update_companies ??
-              summary.viewer_permission_codes.includes('project.update')
-            ))
-        ) {
-          if (active)
-            setLoadState({
-              kind: 'denied',
-              projectId,
-              lifecycleState: summary.project.lifecycle_state,
-              project: {
-                project_code: summary.project.project_code,
-                name: summary.project.name,
-              },
-              viewerPermissions: summary.viewer_permission_codes,
-              canEditCompanies:
-                user.is_admin ||
-                (summary.can_update_companies ??
-                  summary.viewer_permission_codes.includes('project.update')),
-            })
-          return
-        }
-        const [project, companyRoles] = await Promise.all([
-          getProject(projectId),
-          listCompanyRoles(),
-        ])
-        if (active) {
-          setLoadState({
-            kind: 'ready',
-            projectId,
-            project,
-            companyRoles,
-            viewerPermissions: summary.viewer_permission_codes,
-          })
-          setRoleState({ projectId, status: 'ready', roles: companyRoles })
+    let verificationTimedOut = false
+    const verifyingWrite = verificationPending.current
+    const controller = verifyingWrite ? new AbortController() : null
+    const load = getWorkflowSummary(projectId).then(async (summary) => {
+      if (!active || verificationTimedOut) return
+      if (
+        (summary.project.lifecycle_state ?? 'ACTIVE') !== 'ACTIVE' ||
+        (!user.is_admin &&
+          !(
+            summary.can_update_companies ??
+            summary.viewer_permission_codes.includes('project.update')
+          ))
+      ) {
+        setLoadState({
+          kind: 'denied',
+          projectId,
+          lifecycleState: summary.project.lifecycle_state,
+          project: {
+            project_code: summary.project.project_code,
+            name: summary.project.name,
+          },
+          viewerPermissions: summary.viewer_permission_codes,
+          canEditCompanies:
+            user.is_admin ||
+            (summary.can_update_companies ??
+              summary.viewer_permission_codes.includes('project.update')),
+        })
+        return
+      }
+      const [project, companyRoles] = await Promise.all([
+        getProject(projectId, controller?.signal),
+        listCompanyRoles(controller?.signal),
+      ])
+      if (active && !verificationTimedOut) {
+        setLoadState({
+          kind: 'ready',
+          projectId,
+          project,
+          companyRoles,
+          viewerPermissions: summary.viewer_permission_codes,
+        })
+        setRoleState({ projectId, status: 'ready', roles: companyRoles })
+        if (verificationPending.current) {
+          verificationPending.current = false
+          writeUncertainRef.current = false
+          setWriteUncertain(false)
+          setDraftState({ projectId, draft: toDraft(project) })
+          setConfirmRoleChangeOpen(false)
+          setReason('')
+          setReasonError('')
+          setError('')
+          setWriteVerificationMessage(
+            '已重新讀取專案狀態，請核對內容後再儲存；系統沒有重送更新。',
+          )
+        } else {
           setDraftState((current) =>
             current?.projectId === projectId
               ? current
               : { projectId, draft: toDraft(project) },
           )
         }
-      })
-      .catch((caught: unknown) => {
-        if (!active) return
-        if (isForbidden(caught)) {
-          setLoadState({ kind: 'denied', projectId })
-        } else if (isNotFound(caught)) {
-          setLoadState({ kind: 'not-found', projectId })
-        } else {
-          setLoadState({
-            kind: 'error',
-            message: managementErrorMessage(caught),
-            projectId,
-          })
-        }
-      })
+      }
+    })
+    const pending = verifyingWrite
+      ? withProjectReadDeadline(load, () => {
+          verificationTimedOut = true
+          controller?.abort()
+        })
+      : load
+    void pending.catch((caught: unknown) => {
+      if (!active) return
+      if (isForbidden(caught)) {
+        setLoadState({ kind: 'denied', projectId })
+      } else if (isNotFound(caught)) {
+        setLoadState({ kind: 'not-found', projectId })
+      } else {
+        setLoadState({
+          kind: 'error',
+          message: verificationPending.current
+            ? caught instanceof ProjectReadTimeoutError
+              ? '重新讀取逾時，儲存結果仍不確定；請稍後再讀取，系統不會重送更新。'
+              : `重新讀取失敗，儲存結果仍不確定：${managementErrorMessage(caught)}`
+            : managementErrorMessage(caught),
+          projectId,
+        })
+      }
+    })
     return () => {
       active = false
+      controller?.abort()
     }
   }, [projectId, retry, user.is_admin])
 
@@ -337,7 +373,7 @@ export default function ProjectEditPage() {
     if (!draft || !project) return
     setDraftState({ projectId, draft: { ...draft, [field]: value } })
     setFieldErrors((current) => ({ ...current, [field]: '' }))
-    setError('')
+    if (!writeUncertainRef.current) setError('')
     if (field === 'company_role') {
       setReasonError('')
       setConfirmRoleChangeOpen(false)
@@ -346,8 +382,10 @@ export default function ProjectEditPage() {
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (!draft || !project || !guard.enter()) return
+    if (writeUncertainRef.current || !draft || !project || !guard.enter())
+      return
     setError('')
+    setWriteVerificationMessage('')
     setFieldErrors({})
     setReasonError('')
     if (companiesDirty) {
@@ -364,7 +402,7 @@ export default function ProjectEditPage() {
   }
 
   async function persist(roleChangeReason: string | null) {
-    if (!draft || !project) return
+    if (writeUncertainRef.current || !draft || !project) return
     const input = toInput(draft)
     const original = toInput(toDraft(project))
     const changed = Object.fromEntries(
@@ -395,7 +433,13 @@ export default function ProjectEditPage() {
       )
     } catch (caught) {
       if (!mounted.current || currentProjectId.current !== projectId) return
-      if (isForbidden(caught)) {
+      if (caught instanceof ProjectWriteTimeoutError) {
+        writeUncertainRef.current = true
+        setWriteUncertain(true)
+        setConfirmRoleChangeOpen(false)
+        setWriteVerificationMessage('')
+        setError('儲存結果還不確定，請重新讀取並核對。')
+      } else if (isForbidden(caught)) {
         setLoadState({ kind: 'denied', projectId })
       } else if (
         caught instanceof HttpError &&
@@ -455,6 +499,7 @@ export default function ProjectEditPage() {
   }
 
   async function confirmRoleChange() {
+    if (writeUncertainRef.current) return
     if (companiesDirty) {
       setConfirmRoleChangeOpen(false)
       setCompanySaveRequest((value) => value + 1)
@@ -761,7 +806,39 @@ export default function ProjectEditPage() {
                 {error}
               </p>
             )}
+            {writeVerificationMessage && (
+              <Notice variant="info">{writeVerificationMessage}</Notice>
+            )}
+            {writeUncertain && (
+              <button
+                className="btn"
+                onClick={() => setConfirmWriteVerification(true)}
+                type="button"
+              >
+                重新讀取已儲存內容…
+              </button>
+            )}
           </form>
+          {confirmWriteVerification && writeUncertain && (
+            <ConfirmBox
+              cancelLabel="繼續編輯"
+              confirmLabel="捨棄變更"
+              onCancel={() => setConfirmWriteVerification(false)}
+              onConfirm={() => {
+                setConfirmWriteVerification(false)
+                verificationPending.current = true
+                loadManualPending.current = projectId
+                setLoadState({ kind: 'loading' })
+                setError('')
+                setWriteVerificationMessage('')
+                setRetry((value) => value + 1)
+              }}
+              title="重新讀取專案"
+              variant="danger"
+            >
+              <p>將捨棄本頁專案與公司設定草稿。</p>
+            </ConfirmBox>
+          )}
           {confirmRoleChangeOpen && (
             <ConfirmBox
               asForm
@@ -826,36 +903,6 @@ export default function ProjectEditPage() {
               正在載入角色選項，完成後即可儲存。
             </p>
           )}
-          <BottomBar
-            className="project-edit-actions"
-            aria-label="專案表單操作"
-          >
-            <button
-              className="btn"
-              disabled={saving || confirmRoleChangeOpen}
-              onClick={() => navigate(returnTo, { state: returnState })}
-              type="button"
-            >
-              取消
-            </button>
-            <FormSubmitButton
-              form="project-edit-form"
-              aria-busy={saving}
-              className={confirmRoleChangeOpen ? 'btn' : 'btn-primary'}
-              aria-describedby={
-                confirmRoleChangeOpen
-                  ? 'project-confirm-help'
-                  : roleStatus === 'loading'
-                    ? 'project-role-help'
-                    : undefined
-              }
-              disabled={
-                confirmRoleChangeOpen || saving || roleStatus === 'loading'
-              }
-            >
-              {saving ? '儲存中…' : '儲存專案'}
-            </FormSubmitButton>
-          </BottomBar>
         </section>
         <ProjectCompanies
           projectId={projectId}
@@ -863,6 +910,40 @@ export default function ProjectEditPage() {
           saveRequest={companySaveRequest}
           onDirtyChange={handleCompaniesDirty}
         />
+        <BottomBar
+          aria-label="專案表單操作"
+          className="project-edit-actions"
+          desktopSticky
+        >
+          <button
+            className="btn"
+            disabled={saving || confirmRoleChangeOpen}
+            onClick={() => navigate(returnTo, { state: returnState })}
+            type="button"
+          >
+            取消
+          </button>
+          <FormSubmitButton
+            form="project-edit-form"
+            aria-busy={saving}
+            className={confirmRoleChangeOpen ? 'btn' : 'btn-primary'}
+            aria-describedby={
+              confirmRoleChangeOpen
+                ? 'project-confirm-help'
+                : roleStatus === 'loading'
+                  ? 'project-role-help'
+                  : undefined
+            }
+            disabled={
+              writeUncertain ||
+              confirmRoleChangeOpen ||
+              saving ||
+              roleStatus === 'loading'
+            }
+          >
+            {saving ? '儲存中…' : '儲存專案'}
+          </FormSubmitButton>
+        </BottomBar>
       </section>
     </ProjectSectionShell>
   )

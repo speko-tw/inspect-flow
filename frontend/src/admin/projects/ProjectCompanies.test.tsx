@@ -1,4 +1,10 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from '@testing-library/react'
 import { createMemoryRouter, RouterProvider } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
@@ -15,7 +21,7 @@ const company = {
 }
 const empty = { revision: 0, items: [] }
 
-function mount(readOnly = false) {
+function mount(readOnly = false, saveRequest = 0) {
   const router = createMemoryRouter([
     {
       path: '/',
@@ -28,7 +34,11 @@ function mount(readOnly = false) {
             clear: vi.fn(),
           }}
         >
-          <ProjectCompanies projectId="demo-project" readOnly={readOnly} />
+          <ProjectCompanies
+            projectId="demo-project"
+            readOnly={readOnly}
+            saveRequest={saveRequest}
+          />
         </CurrentUserProvider>
       ),
     },
@@ -36,7 +46,10 @@ function mount(readOnly = false) {
   render(<RouterProvider router={router} />)
 }
 
-afterEach(() => vi.unstubAllGlobals())
+afterEach(() => {
+  vi.useRealTimers()
+  vi.unstubAllGlobals()
+})
 
 describe('專案相關公司', () => {
   it('選填公司角色可保存、移除，同公司可有多角色', async () => {
@@ -131,6 +144,223 @@ describe('專案相關公司', () => {
     await screen.findByText('重新載入會捨棄尚未儲存的公司選擇。')
     fireEvent.click(screen.getByRole('button', { name: '繼續編輯' }))
     expect(screen.getByLabelText('業主')).toHaveValue(company.id)
+  })
+
+  it('相關公司 PUT 逾時後以關係 GET 確認，失敗時保留草稿與鎖', async () => {
+    let relationReads = 0
+    const fetchMock = vi.fn((url: string, init?: RequestInit) => {
+      if (init?.method === 'PUT') return new Promise<Response>(() => undefined)
+      if (url.includes('candidates'))
+        return Promise.resolve(
+          Response.json({ items: [company], next_cursor: null }),
+        )
+      relationReads += 1
+      if (relationReads === 2)
+        return Promise.resolve(
+          Response.json({ error: { code: 'server.error' } }, { status: 503 }),
+        )
+      return Promise.resolve(Response.json(empty))
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    mount(false, 1)
+    await screen.findByLabelText('業主')
+    fireEvent.change(screen.getByLabelText('業主'), {
+      target: { value: company.id },
+    })
+    expect(screen.getByText(/相關公司還沒儲存/)).toBeVisible()
+    vi.useFakeTimers()
+    fireEvent.click(screen.getByRole('button', { name: '儲存相關公司' }))
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(30_000)
+    })
+    vi.useRealTimers()
+    expect(screen.getByText(/儲存結果還不確定/)).toBeVisible()
+    expect(screen.queryByText(/相關公司還沒儲存/)).toBeNull()
+    expect(screen.getByLabelText('業主')).toHaveValue(company.id)
+    expect(screen.getByRole('button', { name: '儲存相關公司' })).toBeDisabled()
+
+    async function confirmReread() {
+      fireEvent.click(
+        screen.getByRole('button', { name: '重新讀取已儲存公司設定…' }),
+      )
+      fireEvent.click(screen.getByRole('button', { name: '捨棄變更' }))
+    }
+    await confirmReread()
+    await waitFor(() =>
+      expect(
+        screen.getByRole('button', { name: '重新讀取已儲存公司設定…' }),
+      ).toBeEnabled(),
+    )
+    const readFailure = screen.getByText(/重新讀取失敗，儲存結果仍不確定/)
+    expect(readFailure.closest('.notice-error')).toBeVisible()
+    expect(screen.queryByText(/相關公司還沒儲存/)).toBeNull()
+    expect(screen.getByLabelText('業主')).toHaveValue(company.id)
+    expect(screen.getByRole('button', { name: '儲存相關公司' })).toBeDisabled()
+
+    await confirmReread()
+    const verified = await screen.findByText(/已重新讀取目前保存的公司設定/)
+    expect(verified.closest('.notice-info')).toBeVisible()
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(screen.getByLabelText('業主')).toHaveValue('')
+    expect(screen.getByRole('button', { name: '儲存相關公司' })).toBeDisabled()
+    expect(
+      fetchMock.mock.calls.filter(([, init]) => init?.method === 'PUT'),
+    ).toHaveLength(1)
+    expect(relationReads).toBe(3)
+  })
+
+  it('PUT 成功但候選讀取逾時時解除 busy 並提供唯讀重讀', async () => {
+    let candidateReads = 0
+    let resolveLateCandidates!: (response: Response) => void
+    const fetchMock = vi.fn((url: string, init?: RequestInit) => {
+      if (init?.method === 'PUT')
+        return Promise.resolve(
+          Response.json({
+            revision: 1,
+            items: [
+              {
+                role_key: 'owner',
+                company_id: company.id,
+                company_name: company.name,
+                company_is_active: true,
+                company_deleted_at: null,
+              },
+            ],
+          }),
+        )
+      if (url.includes('candidates')) {
+        candidateReads += 1
+        if (candidateReads === 2)
+          return new Promise<Response>((resolve) => {
+            resolveLateCandidates = resolve
+          })
+        return Promise.resolve(
+          Response.json({ items: [company], next_cursor: null }),
+        )
+      }
+      return Promise.resolve(Response.json(empty))
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    mount()
+    await screen.findByLabelText('業主')
+    fireEvent.change(screen.getByLabelText('業主'), {
+      target: { value: company.id },
+    })
+
+    vi.useFakeTimers()
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: '儲存相關公司' }))
+      for (let index = 0; index < 8; index += 1) await Promise.resolve()
+    })
+    expect(candidateReads).toBe(2)
+    expect(screen.getByText('專案相關公司已儲存。')).toBeVisible()
+    expect(screen.getByText('正在更新公司選項…')).toBeVisible()
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(30_000)
+    })
+    vi.useRealTimers()
+
+    expect(screen.getByText(/公司已儲存，但候選未能取得/)).toBeVisible()
+    expect(screen.queryByText('正在更新公司選項…')).toBeNull()
+    expect(
+      screen.getByRole('button', { name: '重新載入公司設定…' }),
+    ).toBeEnabled()
+    expect(
+      fetchMock.mock.calls.filter(([, init]) => init?.method === 'PUT'),
+    ).toHaveLength(1)
+
+    resolveLateCandidates(
+      Response.json({ items: [company], next_cursor: null }),
+    )
+    await act(async () => {
+      for (let index = 0; index < 8; index += 1) await Promise.resolve()
+    })
+    expect(screen.getByText(/公司已儲存，但候選未能取得/)).toBeVisible()
+    expect(
+      fetchMock.mock.calls.filter(([, init]) => init?.method === 'PUT'),
+    ).toHaveLength(1)
+  })
+
+  it('相關公司不確定後的關係讀取逾時保留鎖並允許重讀', async () => {
+    let relationReads = 0
+    let resolveLateRelation!: (response: Response) => void
+    const recoverySignals: AbortSignal[] = []
+    const fetchMock = vi.fn((url: string, init?: RequestInit) => {
+      if (init?.method === 'PUT') return new Promise<Response>(() => undefined)
+      if (url.includes('candidates'))
+        return Promise.resolve(
+          Response.json({ items: [company], next_cursor: null }),
+        )
+      relationReads += 1
+      if (relationReads === 2) {
+        if (init?.signal) recoverySignals.push(init.signal)
+        return new Promise<Response>((resolve) => {
+          resolveLateRelation = resolve
+        })
+      }
+      return Promise.resolve(Response.json(empty))
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    mount()
+    await screen.findByLabelText('業主')
+    fireEvent.change(screen.getByLabelText('業主'), {
+      target: { value: company.id },
+    })
+
+    vi.useFakeTimers()
+    fireEvent.click(screen.getByRole('button', { name: '儲存相關公司' }))
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(30_000)
+    })
+    vi.useRealTimers()
+    fireEvent.click(
+      screen.getByRole('button', { name: '重新讀取已儲存公司設定…' }),
+    )
+    vi.useFakeTimers()
+    fireEvent.click(screen.getByRole('button', { name: '捨棄變更' }))
+    await act(async () => {
+      for (let index = 0; index < 8; index += 1) await Promise.resolve()
+    })
+    expect(relationReads).toBe(2)
+    expect(recoverySignals).toHaveLength(1)
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(30_000)
+    })
+    vi.useRealTimers()
+
+    expect(recoverySignals).toHaveLength(1)
+    expect(recoverySignals[0].aborted).toBe(true)
+    expect(screen.getByText(/重新讀取逾時，儲存結果仍不確定/)).toBeVisible()
+    expect(screen.getByLabelText('業主')).toHaveValue(company.id)
+    expect(screen.getByRole('button', { name: '儲存相關公司' })).toBeDisabled()
+    expect(
+      screen.getByRole('button', { name: '重新讀取已儲存公司設定…' }),
+    ).toBeEnabled()
+    expect(
+      fetchMock.mock.calls.filter(([, init]) => init?.method === 'PUT'),
+    ).toHaveLength(1)
+
+    resolveLateRelation(Response.json(empty))
+    await act(async () => {
+      for (let index = 0; index < 8; index += 1) await Promise.resolve()
+    })
+    expect(screen.getByText(/重新讀取逾時，儲存結果仍不確定/)).toBeVisible()
+    expect(screen.getByLabelText('業主')).toHaveValue(company.id)
+    expect(
+      fetchMock.mock.calls.filter(([, init]) => init?.method === 'PUT'),
+    ).toHaveLength(1)
+
+    fireEvent.click(
+      screen.getByRole('button', { name: '重新讀取已儲存公司設定…' }),
+    )
+    fireEvent.click(screen.getByRole('button', { name: '捨棄變更' }))
+    expect(
+      await screen.findByText(/已重新讀取目前保存的公司設定/),
+    ).toBeVisible()
+    expect(screen.getByLabelText('業主')).toHaveValue('')
+    expect(
+      fetchMock.mock.calls.filter(([, init]) => init?.method === 'PUT'),
+    ).toHaveLength(1)
   })
 
   it('唯讀可看退場公司，不查候選或提供儲存', async () => {
@@ -318,9 +548,7 @@ it('422 指到對應角色；封存 409 不會誤稱他人修改', async () => {
   fireEvent.click(screen.getByRole('button', { name: '儲存相關公司' }))
   await screen.findByText(/公司設定已由其他人修改/)
   fireEvent.click(screen.getByRole('button', { name: '重新載入公司設定…' }))
-  fireEvent.click(
-    await screen.findByRole('button', { name: '捨棄變更並重新載入' }),
-  )
+  fireEvent.click(await screen.findByRole('button', { name: '捨棄變更' }))
   await waitFor(() =>
     expect(
       screen.getByRole('heading', { name: '專案相關公司' }),

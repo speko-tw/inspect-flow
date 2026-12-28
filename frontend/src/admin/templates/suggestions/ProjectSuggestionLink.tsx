@@ -5,7 +5,7 @@ import { listMySuggestions } from './api'
 import { projectSuggestionsPath, type SuggestionNavState } from './paths'
 
 /**
- * 專案查核項目頁的「我的範本建議（本案共 N 件）」（TPL-R34）：直接開
+ * 專案檢查表頁的「我的範本建議（本案共 N 件）」（TPL-R34）：直接開
  * 本人清單並預設篩選本案；N 為 0 仍可進入並看到空白說明。N 是本人在
  * 本專案所有狀態的件數，不是管理頁的待審總數。
  */

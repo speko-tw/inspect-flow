@@ -1,3 +1,5 @@
+import { Card } from '../../components'
+import { Button } from '../../components'
 // 搜尋框與結果（SUP-R09、R23）：支援頁區塊 ②、手冊首頁與 Q&A 清單
 // 共用。
 //
@@ -79,11 +81,12 @@ export default function SupportSearch() {
           value={query}
         />
         {query === '' ? (
-          <span aria-hidden="true" className="support-search__hint">
+          <span aria-hidden="true" className="support-search__hint text-note">
             按 <kbd>/</kbd> 搜尋
           </span>
         ) : (
-          <button
+          <Button
+            variant="text"
             className="support-search__clear"
             onClick={() => {
               setQuery('')
@@ -92,13 +95,13 @@ export default function SupportSearch() {
             type="button"
           >
             清除
-          </button>
+          </Button>
         )}
       </div>
       <div aria-live="polite" className="support-results">
         {trimmed === '' ? null : results.length > 0 ? (
           <>
-            <p className="support-muted">
+            <p className="support-muted text-note">
               找到 {results.length} 筆（Q&amp;A 優先）
             </p>
             <ul className="support-result-list">
@@ -109,15 +112,17 @@ export default function SupportSearch() {
                     state={withSearch(location.state, trimmed, here)}
                     to={result.path}
                   >
-                    <span className="support-tag">
-                      {result.kind === 'faq' ? 'Q&A' : '手冊'}
-                    </span>
-                    <strong>
-                      <Highlight query={trimmed} text={result.title} />
-                    </strong>
-                    <small>
-                      <Highlight query={trimmed} text={result.snippet} />
-                    </small>
+                    <Card>
+                      <span className="support-tag">
+                        {result.kind === 'faq' ? 'Q&A' : '手冊'}
+                      </span>
+                      <strong>
+                        <Highlight query={trimmed} text={result.title} />
+                      </strong>
+                      <small className="text-note">
+                        <Highlight query={trimmed} text={result.snippet} />
+                      </small>
+                    </Card>
                   </Link>
                 </li>
               ))}

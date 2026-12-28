@@ -32,7 +32,7 @@ function point(): InspectionPoint {
 }
 
 describe('數值標準三組選項按鈕（UDS-R34）', () => {
-  it('兩張項次保持獨立單選群組，三組都有勾選線索並保留原回呼', () => {
+  it('兩張檢查項目保持獨立單選群組，三組都有勾選線索並保留原回呼', () => {
     const updatePoint = vi.fn()
     const updateNumeric = vi.fn()
     render(

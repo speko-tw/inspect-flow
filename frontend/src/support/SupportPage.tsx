@@ -1,3 +1,5 @@
+import { Badge } from '../components'
+import { Card } from '../components'
 // 支援頁（SUP-R01～R12）：公開頁，三個區塊由上到下——① 先找你們公司
 // 的窗口、② 自己找答案、③ 回報問題給開發商。手冊與 Q&A 是同一個
 // 路由元件下的子頁面（`manual/ManualPages.tsx`）。
@@ -66,37 +68,47 @@ export default function SupportPage() {
           state={location.state}
           to={{ hash: '#contact', pathname: ROUTES.support.path }}
         >
-          <span aria-hidden="true" className="support-num">
-            1
-          </span>
-          <span>
-            <strong>登不進去、忘記密碼、看不到功能</strong>
-            <small>先問貴公司窗口 ↓</small>
-          </span>
+          <Card className="support-jump-body">
+            <span aria-hidden="true" className="support-num">
+              <Badge>1</Badge>
+            </span>
+            <span>
+              <strong className="card-name">
+                登不進去、忘記密碼、看不到功能
+              </strong>
+              <small className="text-note">先問貴公司窗口 ↓</small>
+            </span>
+          </Card>
         </Link>
         <Link
           state={location.state}
           to={{ hash: '#help', pathname: ROUTES.support.path }}
         >
-          <span aria-hidden="true" className="support-num">
-            2
-          </span>
-          <span>
-            <strong>不知道怎麼操作</strong>
-            <small>查操作說明 ↓</small>
-          </span>
+          <Card className="support-jump-body">
+            <span aria-hidden="true" className="support-num">
+              <Badge>2</Badge>
+            </span>
+            <span>
+              <strong className="card-name">不知道怎麼操作</strong>
+              <small className="text-note">查操作說明 ↓</small>
+            </span>
+          </Card>
         </Link>
         <Link
           state={location.state}
           to={{ hash: '#report', pathname: ROUTES.support.path }}
         >
-          <span aria-hidden="true" className="support-num">
-            3
-          </span>
-          <span>
-            <strong>畫面出錯、系統壞了、傳不上去</strong>
-            <small>回報給開發商 ↓</small>
-          </span>
+          <Card className="support-jump-body">
+            <span aria-hidden="true" className="support-num">
+              <Badge>3</Badge>
+            </span>
+            <span>
+              <strong className="card-name">
+                畫面出錯、系統壞了、傳不上去
+              </strong>
+              <small className="text-note">回報給開發商 ↓</small>
+            </span>
+          </Card>
         </Link>
       </nav>
       <ContactSection

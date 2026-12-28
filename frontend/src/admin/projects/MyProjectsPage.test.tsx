@@ -1,4 +1,10 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -320,6 +326,44 @@ describe('我的專案頁', () => {
     expect(await screen.findByLabelText(/專案代號/)).toHaveValue('')
   })
 
+  it('只顯示有日期的預定日期列', async () => {
+    vi.mocked(listMyProjects).mockResolvedValue([
+      {
+        ...PROJECT,
+        planned_start_date: '2026-02-01',
+        planned_completion_date: null,
+      },
+      {
+        ...PROJECT,
+        id: 'project-2',
+        name: '含完工日的示範專案',
+        planned_start_date: null,
+        planned_completion_date: '2027-03-31',
+      },
+    ])
+    renderCreateFlow(false)
+
+    const startCard = (
+      await screen.findByRole('heading', { name: '示範工程甲' })
+    ).closest('tr')
+    expect(startCard).not.toBeNull()
+    expect(within(startCard!).getByText('預定開工：2026/2/1')).toBeVisible()
+    expect(
+      within(startCard!).queryByText('預定完工：—'),
+    ).not.toBeInTheDocument()
+
+    const completionCard = screen
+      .getByRole('heading', { name: '含完工日的示範專案' })
+      .closest('tr')
+    expect(completionCard).not.toBeNull()
+    expect(
+      within(completionCard!).getByText('預定完工：2027/3/31'),
+    ).toBeVisible()
+    expect(
+      within(completionCard!).queryByText('預定開工：—'),
+    ).not.toBeInTheDocument()
+  })
+
   it('列出唯讀專案，但不提供範本套用入口', async () => {
     vi.mocked(listMyProjects).mockResolvedValue([
       { ...PROJECT, has_office_access: false, can_apply_templates: true },
@@ -335,6 +379,10 @@ describe('我的專案頁', () => {
     expect(open).toHaveClass('btn')
     expect(open).not.toHaveClass('btn-primary')
     expect(screen.queryByRole('link', { name: '套用範本' })).toBeNull()
+    fireEvent.click(open)
+    expect(screen.getByTestId('location')).toHaveTextContent(
+      '/projects/project-1',
+    )
   })
 })
 
@@ -375,7 +423,11 @@ it('封存專案預設收合，展開仍能查看，沒有套用範本入口', a
     name: '顯示已封存專案（1）',
   })
   expect(screen.queryByText('封存示範工程')).not.toBeInTheDocument()
+  expect(toggle).not.toBeChecked()
+  expect(toggle.closest('label')).not.toHaveClass('is-selected')
   fireEvent.click(toggle)
+  expect(toggle).toBeChecked()
+  expect(toggle.closest('label')).toHaveClass('is-selected')
   expect(screen.getByText('封存示範工程')).toBeVisible()
   expect(screen.getByText('已封存')).toBeVisible()
   expect(

@@ -7,7 +7,7 @@
   gap: var(--space-2);
 }
 
-.report-version-panel .report-primary-actions > button,
+.report-version-panel .report-primary-actions > :is(button, a),
 .report-version-panel .report-file-actions > button,
 .report-version-panel .report-file-actions > a {
   display: inline-flex;
@@ -67,7 +67,7 @@
     padding-block-end: calc(5rem + env(safe-area-inset-bottom));
   }
 
-  .report-version-panel:not(:has(.report-primary-actions > button)),
+  .report-version-panel:not(:has(.report-primary-actions > :is(button, a))),
   .report-version-panel.report-version-panel--confirming {
     padding-block-end: 0;
   }
@@ -87,7 +87,7 @@
     background: var(--color-bg-surface);
   }
 
-  .report-version-panel .report-primary-actions > button {
+  .report-version-panel .report-primary-actions > :is(button, a) {
     flex: 1 1 0;
     min-width: 0;
   }

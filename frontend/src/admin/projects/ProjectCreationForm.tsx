@@ -16,6 +16,7 @@ import { fieldErrorMessage, mapFieldErrors } from '../../ui/fieldErrors'
 import { blockImeEnter, useSubmitGuard } from '../../ui/submitGuard'
 import {
   createProject,
+  ProjectWriteTimeoutError,
   DEFAULT_COMPANY_ROLE,
   listCompanyRoles,
   searchManagerCandidates,
@@ -96,9 +97,11 @@ export function ProjectCreationForm({
   const [error, setError] = useState('')
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
   const [saving, setSaving] = useState(false)
+  const [submissionUncertain, setSubmissionUncertain] = useState(false)
+  const submissionUncertainRef = useRef(false)
   const headingRef = useRef<HTMLHeadingElement | null>(null)
-  const requestErrorRef = useRef<HTMLParagraphElement | null>(null)
   const Heading = isAdmin ? 'h2' : 'h1'
+  const requestErrorRef = useRef<HTMLParagraphElement | null>(null)
   // 預設的專案經理（自己）不算使用者改過的欄位。
   const initialDraft: ProjectDraft = {
     ...EMPTY_DRAFT,
@@ -158,7 +161,7 @@ export function ProjectCreationForm({
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (!guard.enter()) return
+    if (submissionUncertainRef.current || !guard.enter()) return
     setError('')
     setFieldErrors({})
     setSaving(true)
@@ -176,6 +179,12 @@ export function ProjectCreationForm({
       const project = await createProject(input)
       await onCreated(project)
     } catch (caught) {
+      if (caught instanceof ProjectWriteTimeoutError) {
+        submissionUncertainRef.current = true
+        setSubmissionUncertain(true)
+        setError('新增結果還不確定，請先返回專案清單核對；不要再次送出。')
+        return
+      }
       // 帶欄位指標的 422 顯示在對應欄位旁；對不上欄位的錯誤才放在
       // 表單一般訊息區，不讓錯誤只剩一句通用說明。
       if (caught instanceof HttpError && caught.fields?.length) {
@@ -468,7 +477,12 @@ export function ProjectCreationForm({
           aria-describedby={
             optionsLoading || loadError ? 'project-options-help' : undefined
           }
-          disabled={saving || optionsLoading || Boolean(loadError)}
+          disabled={
+            saving ||
+            submissionUncertain ||
+            optionsLoading ||
+            Boolean(loadError)
+          }
           type="submit"
         >
           {saving ? '正在新增專案…' : '新增專案'}

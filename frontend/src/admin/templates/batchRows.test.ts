@@ -14,7 +14,7 @@ import {
   validatePointRows,
 } from './batchRows'
 
-describe('專案項次表格共用列核心', () => {
+describe('專案檢查項目表格共用列核心', () => {
   it.each([
     ['≥ 5', '>= 5'],
     ['５～１０', '5～10'],
@@ -193,7 +193,7 @@ describe('專案項次表格共用列核心', () => {
     expect(parsed.rows[0].instruction).toBe('  第一行\r\n第二行  ')
   })
 
-  it('將列轉成既有 InspectionPoint shape，並驗證 200 項次上限', () => {
+  it('將列轉成既有 InspectionPoint shape，並驗證 200 檢查項目上限', () => {
     const input = {
       ...blankPointRow('pressure-row'),
       title: '壓力',
@@ -219,7 +219,9 @@ describe('專案項次表格共用列核心', () => {
         judgment: 'none' as const,
       }),
     )
-    expect(validatePointRows(rows)['item:rows']).toBe('最多可建立 200 個項次')
+    expect(validatePointRows(rows)['item:rows']).toBe(
+      '最多可建立 200 個檢查項目',
+    )
   })
 
   it('裸「標準值 ± 誤差」是 range／tolerance，「= 標準值 ± 誤差」才是等於', () => {
