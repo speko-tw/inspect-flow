@@ -13,6 +13,7 @@ from unittest.mock import patch
 
 from upgrade_test import (
     GATED_REVISION,
+    STARTUP_ROW_TABLE,
     Runner,
     compare,
     declarations,
@@ -315,6 +316,159 @@ class UpgradeTests(unittest.TestCase):
         self.assertEqual(self.problems(), [])
         self.after["tables"]["users"] -= 1
         self.assertTrue(self.problems())
+
+    def growth_case(self):
+        """CI 實測的情況：v0.7.7 的內建樣板 1 版，升級後啟動多登記 1 版。"""
+        self.allowed["builtin_growth"] = True
+        self.allowed["changes"][STARTUP_ROW_TABLE] = "啟動登記"
+        self.allowed["row_deltas"][STARTUP_ROW_TABLE] = [1]
+        self.before["tables"][STARTUP_ROW_TABLE] = 1
+        self.after["tables"][STARTUP_ROW_TABLE] = 2
+        self.old["tables"] = list(self.before["tables"])
+        self.old["template_versions"] = [
+            {
+                "id": "v1",
+                "template_id": "t1",
+                "version": 1,
+                "content_sha256": "aa",
+                "is_system": 1,
+                "removed": False,
+            }
+        ]
+        self.old["templates"] = [
+            {"id": "t1", "is_builtin": 1, "active_version_id": "v1"}
+        ]
+        self.new["template_versions"] = [
+            self.old["template_versions"][0],
+            {
+                "id": "v2",
+                "template_id": "t1",
+                "version": 2,
+                "content_sha256": "bb",
+                "is_system": 1,
+                "removed": False,
+            },
+        ]
+        self.new["templates"] = [
+            {"id": "t1", "is_builtin": 1, "active_version_id": "v2"}
+        ]
+
+    def test_builtin_layout_registration_is_exactly_one_active_row(self):
+        self.growth_case()
+        self.assertEqual(self.problems(), [])
+
+    def test_builtin_layout_registration_count_is_exact(self):
+        for after, label in ((3, "多 2 筆"), (1, "沒增加"), (0, "少 1 筆")):
+            with self.subTest(label):
+                self.growth_case()
+                self.after["tables"][STARTUP_ROW_TABLE] = after
+                self.assertIn(
+                    f"{STARTUP_ROW_TABLE}: 1 → {after}，預期 2",
+                    self.problems(),
+                )
+
+    def test_builtin_layout_registration_cannot_replace_old_version(self):
+        """筆數仍是 +1，但舊版被換掉：只看筆數會誤判通過。"""
+        self.growth_case()
+        self.new["template_versions"][0] = dict(
+            self.new["template_versions"][0], id="v1-replaced"
+        )
+        self.assertEqual(self.after["tables"][STARTUP_ROW_TABLE], 2)
+        self.assertTrue(
+            any("既有版本 v1 消失" in error for error in self.problems())
+        )
+
+    def test_builtin_layout_registration_keeps_old_identity_and_hash(self):
+        for field, value, message in (
+            ("content_sha256", "zz", "內容雜湊被改"),
+            ("version", 7, "樣板或版次被改"),
+            ("template_id", "t9", "樣板或版次被改"),
+        ):
+            with self.subTest(field):
+                self.growth_case()
+                self.new["template_versions"][0] = dict(
+                    self.new["template_versions"][0], **{field: value}
+                )
+                self.assertTrue(
+                    any(message in error for error in self.problems())
+                )
+
+    def test_builtin_layout_registration_allows_hash_backfill(self):
+        self.growth_case()
+        self.old["template_versions"][0] = dict(
+            self.old["template_versions"][0], content_sha256=None
+        )
+        self.new["template_versions"][0] = dict(
+            self.new["template_versions"][0], content_sha256="aa"
+        )
+        self.assertEqual(self.problems(), [])
+
+    def test_builtin_layout_registration_must_be_active_system_version(self):
+        for change, message in (
+            (("versions", "is_system", 0), "不是使用中的系統版本"),
+            (("versions", "removed", True), "不是使用中的系統版本"),
+            (("templates", "active_version_id", "v1"), "沒有被啟用"),
+            (("templates", "is_builtin", 0), "不屬於內建樣板"),
+            (("versions", "version", 1), "次序沒有接在既有版本之後"),
+        ):
+            with self.subTest(change):
+                self.growth_case()
+                kind, field, value = change
+                if kind == "versions":
+                    self.new["template_versions"][1][field] = value
+                else:
+                    self.new["templates"][0][field] = value
+                self.assertTrue(
+                    any(message in error for error in self.problems())
+                )
+
+    def test_builtin_layout_registration_needs_a_baseline_and_one_row(self):
+        self.growth_case()
+        self.old["template_versions"] = []
+        self.assertTrue(
+            any("升級基準沒有既有版本" in e for e in self.problems())
+        )
+        self.growth_case()
+        self.new["template_versions"].append(
+            dict(self.new["template_versions"][1], id="v3", version=3)
+        )
+        self.assertTrue(
+            any("新增 2 筆，預期剛好 1 筆" in e for e in self.problems())
+        )
+
+    def test_startup_registration_only_declared_across_0_8_0(self):
+        """跨過 0.8.0 才預期啟動多一版；其他升級仍逐表精確不變。"""
+        tables = tuple(f"demo_{'x' * n}" for n in range(1, 25))
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "one.py").write_text(
+                f"revision={GATED_REVISION!r}\ndown_revision='old'\n"
+                f"_RESET_TABLES={tables!r}\n"
+            )
+            (root / "two.py").write_text(
+                f"revision='later'\ndown_revision={GATED_REVISION!r}\n"
+            )
+            across = declarations(root, "old", "later")
+            self.assertEqual(across["row_deltas"][STARTUP_ROW_TABLE], [1])
+            self.assertTrue(across["builtin_growth"])
+            self.assertIn(STARTUP_ROW_TABLE, across["changes"])
+            after = declarations(root, GATED_REVISION, "later")
+            self.assertNotIn(STARTUP_ROW_TABLE, after["row_deltas"])
+            self.assertNotIn("builtin_growth", after)
+
+    def test_release_override_declares_the_startup_table(self):
+        """CI 的精確預期與部署端依 release.json 核對的宣告必須同表。"""
+        overrides = json.loads(
+            (
+                Path(__file__).resolve().parents[2] / "release/overrides.json"
+            ).read_text(encoding="utf-8")
+        )
+        declared = {
+            row["table"]: row["reason"]
+            for row in overrides["0.8.0"]["may_change_rows"]
+        }
+        self.assertIn(STARTUP_ROW_TABLE, declared)
+        self.assertIn("內建版面", declared[STARTUP_ROW_TABLE])
 
     def test_reset_declaration_requires_reason(self):
         with tempfile.TemporaryDirectory() as directory:

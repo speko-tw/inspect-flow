@@ -35,6 +35,8 @@ with engine.connect() as c:
         return [dict(r) for r in c.execute(
             text('SELECT * FROM "' + table + '"')).mappings()]
     zones = rows('project_zones')
+    versions = rows('report_template_versions')
+    templates = rows('report_templates')
     print(json.dumps({
         'logical_sha256': hashlib.sha256(json.dumps({
             table: sorted(json.dumps(row, sort_keys=True, default=str)
@@ -51,6 +53,20 @@ with engine.connect() as c:
                   if r.get('kind') == 'WHOLE'],
         'sequences': rows('report_sequences'),
         'numbers': rows('report_series') if 'report_series' in tables else [],
+        'template_versions': [
+            {
+                **{key: row[key] for key in (
+                    'id', 'template_id', 'version', 'content_sha256',
+                    'is_system')},
+                'removed': row['removed_at'] is not None,
+            }
+            for row in versions
+        ],
+        'templates': [
+            {key: row[key] for key in (
+                'id', 'is_builtin', 'active_version_id')}
+            for row in templates
+        ],
     }))
 """
 
@@ -92,6 +108,11 @@ def previous_tag(
 # 這裡，閘門和它的宣告一起被刪掉時，升級測試才不會跟著略過。
 GATED_REVISION = "b0801c4a7e11"
 GATED_TABLE_COUNT = 24
+# 跨過 0.8.0 的升級，服務啟動時會登記新版內建報告版面（RPT-R06、
+# RPT-AC32）。這不是 migration 寫入，所以不在 MAY_ADD_ROWS；固定寫在這裡，
+# 並由 test_upgrade_test.py 核對 release/overrides.json 有同一張表。
+STARTUP_ROW_TABLE = "report_template_versions"
+STARTUP_ROW_REASON = "服務啟動時登記新版內建報告版面，內建樣板加 1 版並啟用"
 
 
 def declarations(directory: Path, old_head: str, new_head: str) -> dict:
@@ -179,12 +200,63 @@ def declarations(directory: Path, old_head: str, new_head: str) -> dict:
         raise ValueError("RESET_TABLES 缺少 MAY_CHANGE_ROWS 理由")
     if not set(policy["reset_tables"]) <= set(policy["domain_tables"]):
         raise ValueError("RESET_TABLES 超出 migration 宣告的查驗域")
-    if (
-        GATED_REVISION in seen
-        and len(policy["gate_tables"]) < GATED_TABLE_COUNT
-    ):
-        raise ValueError("0.8.0 第一支 migration 的保護表宣告不完整")
+    if GATED_REVISION in seen:
+        if len(policy["gate_tables"]) < GATED_TABLE_COUNT:
+            raise ValueError("0.8.0 第一支 migration 的保護表宣告不完整")
+        # 精確加 1，不是「可增加」；身分另由 builtin_growth_errors 核對。
+        policy["changes"][STARTUP_ROW_TABLE] = STARTUP_ROW_REASON
+        policy["row_deltas"].setdefault(STARTUP_ROW_TABLE, []).append(1)
+        policy["builtin_growth"] = True
     return policy
+
+
+def builtin_growth_errors(old: dict, new: dict) -> list[str]:
+    """啟動登記的新版面必須是剛好一筆、使用中的系統內建版本。
+
+    筆數之外，既有版本的識別與內容雜湊必須原樣還在；只靠筆數會讓
+    「舊版被換掉、同時多一筆」的升級被誤判成通過。
+    """
+    label = STARTUP_ROW_TABLE
+    before = {row["id"]: row for row in old.get("template_versions", [])}
+    if not before:
+        return [f"{label}: 升級基準沒有既有版本，無法核對身分"]
+    after = {row["id"]: row for row in new.get("template_versions", [])}
+    errors = []
+    for key, row in before.items():
+        kept = after.get(key)
+        if kept is None:
+            errors.append(f"{label}: 既有版本 {key} 消失")
+        elif (kept["template_id"], kept["version"]) != (
+            row["template_id"],
+            row["version"],
+        ):
+            errors.append(f"{label}: 既有版本 {key} 的樣板或版次被改")
+        elif row["content_sha256"] not in (None, kept["content_sha256"]):
+            # 舊版沒記雜湊的列允許補值，其餘一律不得變。
+            errors.append(f"{label}: 既有版本 {key} 的內容雜湊被改")
+    added = [row for key, row in after.items() if key not in before]
+    if len(added) != 1:
+        errors.append(f"{label}: 新增 {len(added)} 筆，預期剛好 1 筆")
+        return errors
+    row = added[0]
+    template = next(
+        (t for t in new.get("templates", []) if t["id"] == row["template_id"]),
+        None,
+    )
+    if not row["is_system"] or row["removed"]:
+        errors.append(f"{label}: 新增的版本不是使用中的系統版本")
+    if template is None or not template["is_builtin"]:
+        errors.append(f"{label}: 新增的版本不屬於內建樣板")
+    elif template["active_version_id"] != row["id"]:
+        errors.append(f"{label}: 新增的版本沒有被啟用")
+    siblings = [
+        r["version"]
+        for r in before.values()
+        if r["template_id"] == row["template_id"]
+    ]
+    if siblings and row["version"] <= max(siblings):
+        errors.append(f"{label}: 新增的版本次序沒有接在既有版本之後")
+    return errors
 
 
 def require_baseline(report: dict, probe: dict) -> None:
@@ -275,6 +347,8 @@ def compare(
                 errors.append(f"{table}: {count} → {actual}，高水位列減少")
         elif actual != count:
             errors.append(f"{table}: {count} → {actual}，保留表筆數不符")
+    if allowed.get("builtin_growth"):
+        errors.extend(builtin_growth_errors(old, new))
     if "project_zones" in expected_delta and (
         sorted(new["whole"]) != sorted(old["projects"])
     ):
