@@ -222,22 +222,18 @@ try {
       assert.equal(denied.status(), 409)
       assert.equal((await denied.json()).error.code, 'project.closed')
       await screenshot(`${prefix}-closed`)
-      for (const section of ['members', 'planning', 'inspection-items']) {
+      // 舊的「查核計畫」頁已由「查驗單」取代；檢查表頁路徑也改為 checklists。
+      // （查驗單清單要等後端的統計端點 inspection-task-stats 才讀得到，見交付說明。）
+      for (const section of ['members', 'checklists']) {
         await page.goto(`${base}/projects/${projectId}/${section}`)
         await page.getByText(/專案已結案，查核資料只能查看/).waitFor()
         await page.getByRole('heading', { level: 2 }).first().waitFor()
         if (section === 'members') {
           await page.getByText(officeName, { exact: true }).first().waitFor()
-        } else if (section === 'planning') {
-          await page
-            .getByRole('link', {
-              name: new RegExp(`${projectSpec.name}查核計畫`),
-            })
-            .first()
-            .waitFor()
         } else {
+          // 結案後檢查表只能查看：列內按鈕叫「查看」，沒有「停用」「恢復」。
           await page
-            .getByRole('link', { name: /^查看「/ })
+            .getByRole('button', { name: '查看', exact: true })
             .first()
             .waitFor()
         }
@@ -245,7 +241,7 @@ try {
         assert.equal(
           await page
             .getByRole('button', {
-              name: /^(加入成員|新增計畫|新增查核計畫|新增查核項目)$/,
+              name: /^(加入成員|自己建立|從範本挑|＋ 開查驗單|開查驗單)$/,
             })
             .count(),
           0,

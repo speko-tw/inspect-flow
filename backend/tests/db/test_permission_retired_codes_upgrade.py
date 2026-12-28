@@ -1,6 +1,7 @@
 """T7CI：v0.7.7 的全部撤回碼在升級、登入與轉換指令中仍可讀。"""
 
 from pathlib import Path
+from unittest.mock import patch
 from uuid import uuid4
 
 import pytest
@@ -14,10 +15,12 @@ from alembic import command
 from app.auth.passwords import hash_password
 from app.db.engine import create_engine_from_settings, dispose_engine
 from app.main import create_app
-from app.models import Role, RolePermission, User, UserPassword
+from app.models import Project, Role, RolePermission, User, UserPassword
 from app.models.role import PermissionCodeValidationError
 from app.permission_codes import is_permission_code_registered
+from tests.cli import permission_apply_support
 from tests.cli.permission_apply_support import exercise_apply, seed_world
+from tests.db.historical_models import bind_historical_models
 from tests.fixtures.upgrade.populated_v077 import FIXTURE_REVISION
 from tests.permission_conversion_fixtures import RETIRED_SHEET_PERMISSION_CODES
 
@@ -65,7 +68,13 @@ def test_v077_retired_codes_survive_upgrade_login_and_conversion(
                 assert connection.scalar(
                     text("SELECT current_database()")
                 ) == (make_url(db_url).database)
-        seed_world(engine)
+        # 升級前只映射當時的 Project 欄位，不能先讀入報告線新欄。
+        historical = {"Project": Project}
+        bind_historical_models(historical, engine)
+        with patch.object(
+            permission_apply_support, "Project", historical["Project"]
+        ):
+            seed_world(engine)
         with Session(engine) as session:
             user = session.scalar(
                 select(User).where(User.username == "demo-preview")

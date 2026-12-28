@@ -80,15 +80,11 @@ try {
       console.log('start', prefix)
       await login(page, 'demo-office', 'DemoOffice2026')
       await page.goto(`${base}/projects/${seed.projects.B}/checklists`)
+      await page.getByRole('button', { name: '自己建立', exact: true }).click()
       await page
-        .getByRole('link', { name: '新增查核項目', exact: true })
-        .click()
-      await page
-        .getByLabel('查核項目名稱', { exact: true })
+        .getByLabel('檢查表名稱', { exact: false })
         .fill(`DEMO 表格 ${runTag} ${prefix}`)
-      await page
-        .getByRole('button', { name: '貼上表格資料', exact: true })
-        .click()
+      await page.getByRole('button', { name: '貼上', exact: true }).click()
       const dialog = page.getByRole('dialog', { name: '預覽貼上的表格資料' })
       await dialog.getByLabel('貼上表格資料內容').fill(paste)
       await dialog.getByText('將加入 3 列', { exact: true }).waitFor()
@@ -100,14 +96,14 @@ try {
       assert.equal(await dialog.getByLabel('第 4 欄對應').inputValue(), 'skip')
       assert.equal(await dialog.locator('.is-error').count(), 0)
       await shot(page, `${prefix}-paste`)
-      await dialog.getByRole('button', { name: /加入項次|加入表格/ }).click()
+      await dialog.getByRole('button', { name: /^帶入 \d+ 列$/ }).click()
       const saved = page.waitForResponse(
         (response) =>
           response.request().method() === 'POST' &&
           response.url().endsWith('/inspection-items'),
       )
       await page
-        .getByRole('button', { name: '新增查核項目（3 個項次）', exact: true })
+        .getByRole('button', { name: '儲存檢查表', exact: true })
         .click()
       assert.equal((await saved).status(), 201)
       await page
@@ -129,7 +125,7 @@ try {
       await fp.getByText('泵房止水閥標示', { exact: true }).click()
       await fp
         .getByRole('button', {
-          name: /^開始作答，項次 \d+：閥件標示與開關方向$/,
+          name: /^開始作答，檢查項目 \d+：閥件標示與開關方向$/,
         })
         .click()
       await fp.getByRole('button', { name: '從相簿選擇', exact: true }).click()

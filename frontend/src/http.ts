@@ -66,6 +66,31 @@ export class HttpError extends Error {
   }
 }
 
+/**
+ * 請求在 `timeoutMs` 內沒有回應（只在呼叫端傳了期限才會發生）。
+ * 語意與 `SheetsTimeoutError` 相同：寫入類請求逾時時結果未知（伺服器可能已提交），
+ * `uncertain` 為真；呼叫端不能說成功也不能說失敗，要重讀狀態核對。
+ */
+export class HttpTimeoutError extends Error {
+  readonly method: string
+
+  constructor(method: string) {
+    super('HTTP request timed out')
+    this.name = 'HttpTimeoutError'
+    this.method = method
+  }
+
+  /** 寫入類請求逾時：結果未知。 */
+  get uncertain(): boolean {
+    return this.method !== 'GET'
+  }
+}
+
+export interface RequestOptions {
+  /** 應用程式層期限（毫秒）；沒給就維持原本沒有期限的行為。 */
+  timeoutMs?: number
+}
+
 export type HttpErrorClass = new (
   status: number,
   code?: string,
@@ -79,25 +104,8 @@ interface CursorPage<T> {
   next_cursor: string | null
 }
 
-/**
- * 請求超過 `timeoutMs` 沒有回應。寫入類請求這時**不知道有沒有成功**：
- * 畫面不能說成功也不能說失敗，只能請使用者重新整理確認；不是 `HttpError`，
- * 也絕不自動重送。
- */
-export class RequestTimeoutError extends Error {
-  readonly method: string
-
-  constructor(method: string) {
-    super('Request timed out')
-    this.name = 'RequestTimeoutError'
-    this.method = method
-  }
-}
-
-export interface RequestOptions {
-  /** 寫入要設期限：逾時丟 `RequestTimeoutError`，讀取不設。 */
-  timeoutMs?: number
-}
+/** 共用同一逾時型別，讓人員／公司頁與報告頁都能辨認結果不明。 */
+export { HttpTimeoutError as RequestTimeoutError }
 
 /**
  * 送出同站 JSON 請求。成功回傳解析後的本文（204 回 `undefined`）；
@@ -109,84 +117,91 @@ export async function request<T>(
   ErrorClass: HttpErrorClass = HttpError,
   options: RequestOptions = {},
 ): Promise<T> {
-  if (options.timeoutMs === undefined) return send<T>(path, init, ErrorClass)
-  const controller = new AbortController()
   let timedOut = false
-  const timer = setTimeout(() => {
-    timedOut = true
-    controller.abort()
-  }, options.timeoutMs)
+  let timer: ReturnType<typeof setTimeout> | undefined
+  let signal = init?.signal ?? undefined
+  if (options.timeoutMs !== undefined) {
+    const controller = new AbortController()
+    timer = setTimeout(() => {
+      timedOut = true
+      controller.abort()
+    }, options.timeoutMs)
+    const outer = init?.signal
+    if (outer?.aborted) controller.abort(outer.reason)
+    else outer?.addEventListener('abort', () => controller.abort(outer.reason))
+    signal = controller.signal
+  }
+  const method = init?.method ?? 'GET'
   try {
-    return await send<T>(
-      path,
-      { ...init, signal: init?.signal ?? controller.signal },
-      ErrorClass,
-    )
-  } catch (error) {
-    if (timedOut) throw new RequestTimeoutError(init?.method ?? 'GET')
-    throw error
+    return await send<T>()
   } finally {
-    clearTimeout(timer)
+    // 期限涵蓋「讀完回應本文」：標頭到了但本文停住，一樣算沒回應。
+    if (timer !== undefined) clearTimeout(timer)
   }
-}
 
-async function send<T>(
-  path: string,
-  init: RequestInit | undefined,
-  ErrorClass: HttpErrorClass,
-): Promise<T> {
-  const response = await fetch(withBasePath(`${API_BASE}${path}`), {
-    ...init,
-    credentials: 'same-origin',
-    headers: {
-      ...(init?.body && !(init.body instanceof FormData)
-        ? { 'Content-Type': 'application/json' }
-        : {}),
-      ...init?.headers,
-    },
-  })
-
-  if (!response.ok) {
-    if (response.status === 401) {
-      window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT))
-    }
-    let code: string | undefined
-    let details: unknown
-    let fields: HttpFieldError[] | undefined
+  async function send<U>(): Promise<U> {
+    let response: Response
     try {
-      const body = (await response.json()) as {
-        error?: { code?: string; details?: unknown }
-      }
-      code = body.error?.code
-      details = body.error?.details
-      if (response.status === 422) {
-        fields = parseFieldErrors(
-          (body.error as { fields?: unknown } | undefined)?.fields,
-        )
-      }
-    } catch {
-      // 非 JSON 錯誤回應以狀態碼處理。
+      response = await fetch(withBasePath(`${API_BASE}${path}`), {
+        ...init,
+        signal,
+        credentials: 'same-origin',
+        headers: {
+          ...(init?.body && !(init.body instanceof FormData)
+            ? { 'Content-Type': 'application/json' }
+            : {}),
+          ...init?.headers,
+        },
+      })
+    } catch (caught) {
+      if (timedOut) throw new HttpTimeoutError(method)
+      throw caught
     }
-    const retryAfter = response.headers?.get?.('Retry-After')
-    noteOutage(response.status, code, details, retryAfter)
-    const error = new ErrorClass(response.status, code, details)
-    if (fields !== undefined) error.fields = fields
-    // 429 等限流回應用它告訴使用者要等多久；只認整數秒，
-    // HTTP-date 格式不解析（後端與代理都只送秒數）。
-    if (retryAfter && /^\d{1,6}$/.test(retryAfter.trim())) {
-      error.retryAfterSeconds = Number(retryAfter.trim())
-    }
-    throw error
-  }
 
-  if (response.status === 204) {
-    return undefined as T
-  }
-  try {
-    return (await response.json()) as T
-  } catch {
-    // 成功狀態碼但本文不是 JSON：是伺服器回應異常，不是連不上。
-    throw new ErrorClass(response.status)
+    if (!response.ok) {
+      if (response.status === 401) {
+        window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT))
+      }
+      let code: string | undefined
+      let details: unknown
+      let fields: HttpFieldError[] | undefined
+      try {
+        const body = (await response.json()) as {
+          error?: { code?: string; details?: unknown }
+        }
+        code = body.error?.code
+        details = body.error?.details
+        if (response.status === 422) {
+          fields = parseFieldErrors(
+            (body.error as { fields?: unknown } | undefined)?.fields,
+          )
+        }
+      } catch {
+        // 非 JSON 錯誤回應以狀態碼處理；但本文是被期限截斷的，不是非 JSON。
+        if (timedOut) throw new HttpTimeoutError(method)
+      }
+      const retryAfter = response.headers?.get?.('Retry-After')
+      noteOutage(response.status, code, details, retryAfter)
+      const error = new ErrorClass(response.status, code, details)
+      if (fields !== undefined) error.fields = fields
+      // 429 等限流回應用它告訴使用者要等多久；只認整數秒，
+      // HTTP-date 格式不解析（後端與代理都只送秒數）。
+      if (retryAfter && /^\d{1,6}$/.test(retryAfter.trim())) {
+        error.retryAfterSeconds = Number(retryAfter.trim())
+      }
+      throw error
+    }
+
+    if (response.status === 204) {
+      return undefined as U
+    }
+    try {
+      return (await response.json()) as U
+    } catch {
+      if (timedOut) throw new HttpTimeoutError(method)
+      // 成功狀態碼但本文不是 JSON：是伺服器回應異常，不是連不上。
+      throw new ErrorClass(response.status)
+    }
   }
 }
 
@@ -286,7 +301,7 @@ export function httpErrorMessage(
   error: unknown,
   options: ErrorMessageOptions = {},
 ): string {
-  if (error instanceof RequestTimeoutError) return UNSURE_SAVE_MESSAGE
+  if (error instanceof HttpTimeoutError) return UNSURE_SAVE_MESSAGE
   if (!(error instanceof HttpError)) return NETWORK_ERROR_MESSAGE
   if (error.code && options.codes?.[error.code]) {
     return options.codes[error.code]

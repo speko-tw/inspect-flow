@@ -118,7 +118,7 @@ def office_results(
 ) -> dict:
     """CMV-R06：內業另外讀取改善狀態與計數。"""
     task = authorize_results(db, task_id, user)
-    return read_results(db, task, user.id, office=True)
+    return read_results(db, task, user.id)
 
 
 @router.get("/inspection-tasks/{task_id}/voided-results")

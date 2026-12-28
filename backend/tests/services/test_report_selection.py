@@ -261,10 +261,117 @@ def _world(session, operator):
     }
 
 
+def test_report_sources_exclude_voided_photo_point_links(session, operator):
+    """套用重查後，報告照片只保留仍有效的項次連結。"""
+    from app.services.project_inspection_items_apply import apply_sheet_changes
+
+    world = _world(session, operator)
+    point = world["point"]
+    task = world["task"]
+    task.status = "IN_PROGRESS"
+    old_snapshot = session.get(TaskRequirementSnapshot, point.snapshot_id)
+    assert old_snapshot is not None
+    point_q_source_id = uuid4()
+    point_q = TaskSnapshotPoint(
+        snapshot_id=old_snapshot.id,
+        source_point_id=point_q_source_id,
+        sequence=2,
+        title="另一項次",
+        instruction="另一項次說明",
+        created_by=operator.id,
+        updated_by=operator.id,
+    )
+    session.add(point_q)
+    session.flush()
+    session.add(
+        EvidencePointLink(
+            evidence_id=world["photo"].id,
+            source_point_id=point_q_source_id,
+            created_by=operator.id,
+            updated_by=operator.id,
+        )
+    )
+    source = session.get(
+        ProjectInspectionItem,
+        world["task_item"].project_inspection_item_id,
+    )
+    assert source is not None
+    apply_sheet_changes(
+        session,
+        source,
+        [
+            (
+                task,
+                world["task_item"],
+                old_snapshot,
+                [
+                    {
+                        "point_id": point.source_point_id,
+                        "change": "STRUCTURAL",
+                        "has_result": True,
+                        "draft_count": 0,
+                    }
+                ],
+            )
+        ],
+        operator_id=operator.id,
+        reinspect=None,
+    )
+    session.flush()
+    new_snapshot = session.scalars(
+        select(TaskRequirementSnapshot).where(
+            TaskRequirementSnapshot.task_inspection_item_id
+            == world["task_item"].id,
+            TaskRequirementSnapshot.is_current.is_(True),
+        )
+    ).one()
+    point_p_current = TaskSnapshotPoint(
+        snapshot_id=new_snapshot.id,
+        source_point_id=point.source_point_id,
+        sequence=1,
+        title="原項次重填",
+        instruction="已重填的項次",
+        created_by=operator.id,
+        updated_by=operator.id,
+    )
+    point_q_current = TaskSnapshotPoint(
+        snapshot_id=new_snapshot.id,
+        source_point_id=point_q_source_id,
+        sequence=2,
+        title="另一項次",
+        instruction="另一項次說明",
+        created_by=operator.id,
+        updated_by=operator.id,
+    )
+    session.add_all([point_p_current, point_q_current])
+    task.status = "COMPLETED"
+    task.completed_at = _NOW
+    session.flush()
+
+    sources = list_report_sources(session, world["report"].id)["items"]
+    photo = next(
+        photo
+        for item in sources
+        for photo in item["photos"]
+        if photo["id"] == str(world["photo"].id)
+    )
+    assert photo["point_ids"] == [str(point_q_current.id)]
+    links = session.scalars(
+        select(EvidencePointLink).where(
+            EvidencePointLink.evidence_id == world["photo"].id
+        )
+    ).all()
+    assert {
+        link.source_point_id for link in links if link.voided_at is not None
+    } == {point.source_point_id}
+
+
 def test_report_source_tree_saves_selection_and_builds_view_model(
     session, operator
 ):
     world = _world(session, operator)
+    # RPT-R01：資格依完成狀態；已撤回的 needs_reinspection 不再判斷資格。
+    world["recheck_item"].item_status = "PENDING"
     world["overview"].created_at = datetime(2026, 12, 16, 9, tzinfo=UTC)
     world["photo"].captured_at = datetime(2026, 12, 16, 10, tzinfo=UTC)
     world["photo"].created_at = datetime(2026, 12, 16, 10, 30, tzinfo=UTC)
@@ -275,7 +382,7 @@ def test_report_source_tree_saves_selection_and_builds_view_model(
     ineligible = by_id[str(world["recheck_item"].id)]
     assert eligible["eligible"] is True
     assert ineligible["eligible"] is False
-    assert ineligible["ineligible_reason"] == "needs_reinspection"
+    assert ineligible["ineligible_reason"] == "NOT_COMPLETED"
     filtered = list_report_sources(
         session,
         report.id,
@@ -382,10 +489,9 @@ def test_report_source_tree_saves_selection_and_builds_view_model(
     assert world["result"].comment is None
 
 
-def test_selection_rejects_reinspection_and_cross_level_items(
-    session, operator
-):
+def test_selection_rejects_incomplete_and_cross_level_items(session, operator):
     world = _world(session, operator)
+    world["recheck_item"].item_status = "PENDING"
     with pytest.raises(APIError):
         save_report_selections(
             session,
@@ -399,7 +505,7 @@ def test_selection_rejects_reinspection_and_cross_level_items(
                 }
             ],
         )
-    world["recheck_item"].needs_reinspection = False
+    world["recheck_item"].item_status = "COMPLETED"
     session.flush()
     same_level = save_report_selections(
         session,
@@ -518,7 +624,7 @@ def test_selection_rejects_duplicate_nodes_and_unselected_photo_point(
                 },
             ],
         )
-    assert exc_info.value.details == ["請先勾選照片所屬的查核項次。"]
+    assert exc_info.value.details == ["請先勾選照片所屬的檢查項目。"]
 
 
 def test_one_source_can_be_selected_in_two_reports_without_source_mutation(
@@ -837,7 +943,7 @@ def test_view_model_omits_unselected_result_and_rejects_newly_ineligible(
         generated_at=_NOW,
     )
     assert view["inspection_items"][0]["points"][0]["result"] is None
-    world["task_item"].needs_reinspection = True
+    world["task_item"].item_status = "PENDING"
     session.flush()
     with pytest.raises(APIError) as exc_info:
         build_report_view_model(

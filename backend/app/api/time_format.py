@@ -52,3 +52,19 @@ def parse_utc(value: str) -> datetime:
     except ValueError as exc:
         raise ValueError(f"invalid UTC timestamp: {value!r}") from exc
     return parsed.astimezone(UTC)
+
+
+def normalize_utc_text(value: str | None) -> str | None:
+    """把已存成文字的時間（舊資料可能帶微秒或 `+00:00`）轉成輸出格式。
+
+    解析不了的值原樣回傳，不在讀取路徑上丟錯。
+    """
+    if value is None:
+        return None
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return value
+    if parsed.tzinfo is None:
+        return value
+    return format_utc(parsed)

@@ -25,7 +25,8 @@ import App from './App'
 import { ROUTES } from './routes'
 import type { CurrentUser } from './auth/api'
 import type { OverduePlanPage } from './admin/dashboard/api'
-import type { FieldTask } from './field/api'
+import type { FieldSheet, FieldSheetPage } from './sheets'
+import fieldSheetFixture from './sheets/fixtures/field.sheets.list.response.json'
 import { deferred } from './testing/submitGuard'
 import { rememberUser, resetSessionMemory } from './auth/sessionMemory'
 import { request } from './http'
@@ -34,6 +35,7 @@ import {
   myProjectFixture,
 } from './testing/contractFixtures'
 import { preloadLazyRoutes } from './testing/preloadRoutes'
+import { summaryResponse } from './testing/summaryFixture'
 
 it('正式人員路由可達，舊 wizard 不註冊', () => {
   expect(
@@ -70,8 +72,12 @@ const NON_ADMIN = {
   can_manage_template_library: false,
 }
 // 五種身分的存取摘要（#480）；欄位與形狀由 current-user-contract.json 守住。
+const FIELD_ACTOR_ID = '6c1f0e0a-0000-4000-8000-00000000000b'
+const FIELD_ACTOR_NAME = '現場測試使用者'
 const MEMBER = {
   ...NON_ADMIN,
+  id: FIELD_ACTOR_ID,
+  name_zh: FIELD_ACTOR_NAME,
   can_create_project: false,
   has_project_access: false,
   has_office_access: false,
@@ -154,18 +160,45 @@ const MY_PROJECTS = [
   }),
 ]
 
-// 要停在「我的任務」的案例（含 #489 的「不沿用全部」）都要有指派資料，
-// 才能依 FUI-R02 維持我的任務；沒有指派時預設會改成「全部」。
-const ASSIGNED_FIELD_TASK: FieldTask = {
-  id: 'assigned-task',
+// 要停在「我的查驗單」的案例需要有效 FieldSheet 與非空表頭。
+const ASSIGNED_FIELD_TASK: FieldSheet = {
+  ...(fieldSheetFixture.items[1] as FieldSheet),
+  id: '6c1f0e0a-0000-4000-8000-000000000067',
   name: '新帳號已指派的外牆查核',
-  project_id: 'project-a',
+  project_id: '6c1f0e0a-0000-4000-8000-000000000001',
   project_name: '示範工程甲',
-  status: 'PENDING',
-  dispatched_at: '2026-10-05T08:00:00Z',
-  location: { zone_name: '一樓', location_text: '東側' },
-  suggested_assignee: { name_zh: MEMBER.name_zh },
-  item_summary: { first_title: '外牆鋼筋查核', item_count: 1 },
+  assignee: { id: FIELD_ACTOR_ID, name_zh: FIELD_ACTOR_NAME },
+}
+const COMPLETED_FIELD_SHEET: FieldSheet = {
+  ...ASSIGNED_FIELD_TASK,
+  id: '6c1f0e0a-0000-4000-8000-000000000068',
+  name: '新帳號已完成的外牆查核',
+  status: 'COMPLETED',
+  completed_at: '2026-12-20T08:00:00Z',
+}
+
+function fieldPage(
+  allItems: FieldSheet[],
+  view: string | null,
+): FieldSheetPage {
+  const items =
+    view === 'DONE'
+      ? allItems.filter((item) => item.status === 'COMPLETED')
+      : allItems.filter((item) => item.status !== 'COMPLETED')
+  return {
+    items,
+    next_cursor: null,
+    header: {
+      counts: {
+        WAITING: allItems.filter((item) => item.status === 'PENDING').length,
+        INCOMPLETE: allItems.filter((item) => item.status === 'IN_PROGRESS')
+          .length,
+        DONE: allItems.filter((item) => item.status === 'COMPLETED').length,
+      },
+      floors: [],
+      needs_after_photos: 0,
+    },
+  }
 }
 
 const WORKFLOW_SUMMARY = {
@@ -219,7 +252,7 @@ interface Backend {
   /** 登入成功時回傳的人。 */
   loginAs: CurrentUser
   /** 目前登入者的指派資料；本替身沒有額外的他人任務。 */
-  assignedTasks: FieldTask[]
+  assignedTasks: FieldSheet[]
   fetchMock: Mock<FetchHandler>
 }
 
@@ -321,23 +354,15 @@ function stubBackend(
           )
         }
         const search = new URL(url, 'http://testserver').searchParams
-        if (search.get('status') === 'COMPLETED') {
-          return Response.json({
-            items: [],
-            next_cursor: null,
-            total_count: 0,
-          })
-        }
-        return Response.json({
-          items: backend.assignedTasks,
-          next_cursor: null,
-        })
+        return Response.json(
+          fieldPage(backend.assignedTasks, search.get('view')),
+        )
       }
       if (/\/projects\/[^/]+\/inspection-tasks\?/.test(url)) {
         return Response.json({ items: [], next_cursor: null })
       }
       if (url.endsWith('/workflow-summary')) {
-        return Response.json(WORKFLOW_SUMMARY)
+        return Response.json(summaryResponse(WORKFLOW_SUMMARY))
       }
       if (url.endsWith('/me/projects')) {
         const projects =
@@ -594,12 +619,12 @@ describe('依後端存取摘要決定落點（#480）', () => {
   // 五種身分 × 三個入口（登入、變更密碼、開 /）。
   const identities = [
     ['系統管理者', ADMIN, '全部專案'],
-    ['純內業', OFFICE, '進度'],
-    ['純現場', MEMBER, '全部任務'],
+    ['純內業', OFFICE, '查驗單'],
+    ['純現場', MEMBER, '全部查驗單'],
     ['具專案管理與現場權限', BOTH, 'DEMO-A｜示範工程甲'],
     ['兩者皆無', NOBODY, '先確認你的帳號可以使用哪些功能'],
     ['只有範本管理員', TEMPLATE_ONLY, '檢查表範本'],
-    ['範本管理員兼現場', TEMPLATE_FIELD, '全部任務'],
+    ['範本管理員兼現場', TEMPLATE_FIELD, '全部查驗單'],
   ] as const
 
   async function changePassword() {
@@ -686,7 +711,7 @@ describe('依後端存取摘要決定落點（#480）', () => {
     stubBackend(TEMPLATE_FIELD)
     renderApp('/')
 
-    await screen.findByRole('heading', { name: '全部任務' })
+    await screen.findByRole('heading', { name: '全部查驗單' })
     expect(screen.queryByRole('link', { name: '我的專案' })).toBeNull()
     expect(screen.getByRole('link', { name: '檢查表範本' })).toHaveAttribute(
       'href',
@@ -838,7 +863,7 @@ describe('出路與 404（#480）', () => {
     fireEvent.click(screen.getByRole('button', { name: '主管 ▾' }))
     expect(screen.getByRole('link', { name: '設定' })).toBeVisible()
     expect(screen.getByRole('button', { name: '登出' })).toBeVisible()
-    // 專案區提供進度頁籤，不顯示分區或管理者專屬的全站入口。
+    // 專案區提供查驗單頁籤，不顯示分區或管理者專屬的全站入口。
     for (const name of ['分區', '管理', '公司', '角色', '範本']) {
       expect(screen.queryByRole('link', { name })).toBeNull()
     }
@@ -941,7 +966,7 @@ describe('登入逾時與未儲存頁面（#623）', () => {
     await waitFor(() => expect(scrollTo).toHaveBeenCalledWith(0, 0))
   })
 
-  it('確認捨棄後登入，回到原專案頁', async () => {
+  it('逾時登入連結開新分頁並保留原專案輸入', async () => {
     const scrollIntoView = vi.fn()
     scrollIntoViewMocked = true
     priorScrollIntoView = Object.getOwnPropertyDescriptor(
@@ -1001,35 +1026,22 @@ describe('登入逾時與未儲存頁面（#623）', () => {
 
     const loginLink = await screen.findByRole('link', { name: '重新登入' })
     const expiredNotice = screen.getByRole('alert')
+    expect(loginLink).toHaveAttribute('href', '/login')
+    expect(loginLink).toHaveAttribute('target', '_blank')
+    expect(loginLink).toHaveAttribute('rel', 'noopener')
     await waitFor(() => expect(expiredNotice).toHaveFocus())
     expect(scrollIntoView.mock.contexts).toContain(expiredNotice)
     expect(scrollIntoView).toHaveBeenCalledWith({ block: 'nearest' })
     fireEvent.click(loginLink)
-    const prompt = await screen.findByRole('group', {
-      name: '有尚未儲存的變更',
-    })
-    expect(projectName).toHaveValue('逾時前的草稿')
-    const keepEditingButton = within(prompt).getByRole('button', {
-      name: '繼續編輯',
-    })
-    fireEvent.click(keepEditingButton)
-    expect(projectName).toHaveValue('逾時前的草稿')
-
-    fireEvent.click(screen.getByRole('link', { name: '重新登入' }))
-    fireEvent.click(
-      within(
-        await screen.findByRole('group', { name: '有尚未儲存的變更' }),
-      ).getByRole('button', { name: '捨棄變更' }),
-    )
-    await screen.findByRole('heading', { name: '登入' })
-    await signIn()
-
     expect(
-      await screen.findByRole('heading', { level: 1, name: 'Admin' }),
+      screen.queryByRole('group', { name: '有尚未儲存的變更' }),
+    ).toBeNull()
+    expect(
+      screen.getByRole('heading', { level: 1, name: 'Admin' }),
     ).toBeVisible()
-    const resetProjectName = await screen.findByLabelText(/工程名稱/)
-    expect(resetProjectName).toHaveValue('')
-    expect(screen.getByRole('button', { name: '新增專案' })).toBeVisible()
+    expect(projectName).toHaveValue('逾時前的草稿')
+    expect(expiredNotice).toHaveFocus()
+    expect(scrollIntoView.mock.contexts).toContain(expiredNotice)
   })
 })
 
@@ -1065,18 +1077,26 @@ describe('換帳號登入一律落在新帳號的首頁（#489）', () => {
   it('現場帳號登出後換內業帳號登入，落在我的專案', async () => {
     stubWithLogout(MEMBER, OFFICE)
     renderApp('/sheets')
-    await screen.findByRole('heading', { name: '全部任務' })
+    await screen.findByRole('heading', { name: '全部查驗單' })
 
     await logOut()
     await signIn()
 
     expect(
-      await screen.findByRole('heading', { name: '進度', level: 2 }),
+      await screen.findByRole('heading', {
+        name: 'DEMO-A｜示範工程甲',
+        level: 1,
+      }),
+    ).toBeVisible()
+    expect(
+      within(screen.getByRole('navigation', { name: '麵包屑' })).getByText(
+        '查驗單',
+      ),
     ).toBeVisible()
     expect(
       screen.queryByRole('heading', {
         level: 1,
-        name: /^(我的|全部)?任務$/,
+        name: /^(我的|全部)查驗單$/,
       }),
     ).toBeNull()
   })
@@ -1094,7 +1114,10 @@ describe('換帳號登入一律落在新帳號的首頁（#489）', () => {
     expect(screen.queryByRole('heading', { name: '我的專案' })).toBeNull()
   })
 
-  const OTHER_FIELD = { ...MEMBER, id: 'member-2' }
+  const OTHER_FIELD = {
+    ...MEMBER,
+    id: '6c1f0e0a-0000-4000-8000-00000000000c',
+  }
   const scopeAll = () => screen.getByRole('button', { name: '全部' })
 
   function fieldScopes(backend: Backend, after = 0) {
@@ -1102,28 +1125,28 @@ describe('換帳號登入一律落在新帳號的首頁（#489）', () => {
       .slice(after)
       .map(([input]) => new URL(String(input), 'http://testserver'))
       .filter((url) => url.pathname === '/api/v1/field/inspection-tasks')
-      .filter((url) => url.searchParams.get('status') !== 'COMPLETED')
+      .filter((url) => url.searchParams.get('view') !== 'DONE')
       .map((url) => url.searchParams.get('assigned_to_me'))
   }
 
-  async function switchFieldAccount(tasks: FieldTask[], delayed: boolean) {
+  async function switchFieldAccount(tasks: FieldSheet[], delayed: boolean) {
     rememberUser(OTHER_FIELD.id)
     const backend = stubBackend(null, MEMBER)
     backend.assignedTasks = tasks
     const gate = deferred()
     const requestedUsers: Array<string | null> = []
-    const requestedCompletedUsers: Array<string | null> = []
+    const requestedDoneUsers: Array<string | null> = []
     const original = backend.fetchMock.getMockImplementation()!
     backend.fetchMock.mockImplementation(async (input, init) => {
       const url = new URL(String(input), 'http://testserver')
       if (url.pathname === '/api/v1/field/inspection-tasks') {
-        if (url.searchParams.get('status') === 'COMPLETED') {
-          requestedCompletedUsers.push(backend.me?.id ?? null)
+        if (url.searchParams.get('view') === 'DONE') {
+          requestedDoneUsers.push(backend.me?.id ?? null)
         } else {
           requestedUsers.push(backend.me?.id ?? null)
-          if (delayed && url.searchParams.get('assigned_to_me') === 'true') {
-            await gate.promise
-          }
+        }
+        if (delayed && url.searchParams.get('assigned_to_me') === 'true') {
+          await gate.promise
         }
       }
       return original(input, init)
@@ -1133,31 +1156,36 @@ describe('換帳號登入一律落在新帳號的首頁（#489）', () => {
     await waitFor(() => expect(fieldScopes(backend)[0]).toBe('true'))
     if (delayed) {
       expect(fieldScopes(backend)).toEqual(['true'])
-      expect(screen.getByRole('heading', { name: '任務' })).toBeVisible()
+      expect(screen.getByRole('heading', { name: '查驗單' })).toBeVisible()
       expect(screen.queryByRole('heading', { name: '我的查驗單' })).toBeNull()
       expect(scopeAll()).toHaveAttribute('aria-pressed', 'false')
       expect(screen.queryByRole('region', { name: '我的任務提醒' })).toBeNull()
     }
     gate.resolve()
     if (tasks.length > 0) await expectMyTasksLanding()
-    else await screen.findByRole('heading', { name: '全部任務' })
-    return { backend, requestedUsers, requestedCompletedUsers }
+    else await screen.findByRole('heading', { name: '全部查驗單' })
+    return { backend, requestedUsers, requestedDoneUsers }
   }
 
   it.each(['立即', '延後'])(
     '逾時後換了另一個人登入，即使原頁面看得到也不帶過去（有指派，%s回應）',
     async (timing) => {
       // 等待任務資料完成；標題只代表外殼已掛載，不代表預設範圍已決定。
-      const { backend, requestedUsers, requestedCompletedUsers } =
-        await switchFieldAccount([ASSIGNED_FIELD_TASK], timing === '延後')
+      const { backend, requestedUsers, requestedDoneUsers } =
+        await switchFieldAccount(
+          [ASSIGNED_FIELD_TASK, COMPLETED_FIELD_SHEET],
+          timing === '延後',
+        )
       await screen.findByText(ASSIGNED_FIELD_TASK.name)
+      fireEvent.click(screen.getByRole('button', { name: /已完成/ }))
+      await waitFor(() => expect(requestedDoneUsers.length).toBeGreaterThan(0))
       expect(scopeAll()).toHaveAttribute('aria-pressed', 'false')
       expect(fieldScopes(backend)).toEqual(['true'])
       expect(requestedUsers).toEqual([MEMBER.id])
-      expect(requestedCompletedUsers.length).toBeGreaterThan(0)
-      expect(requestedCompletedUsers).toEqual(
-        requestedCompletedUsers.map(() => MEMBER.id),
+      expect(requestedDoneUsers).toEqual(
+        requestedDoneUsers.map(() => MEMBER.id),
       )
+      expect(await screen.findByText(COMPLETED_FIELD_SHEET.name)).toBeVisible()
       expect(screen.queryByRole('region', { name: '我的任務提醒' })).toBeNull()
     },
   )
@@ -1165,18 +1193,17 @@ describe('換帳號登入一律落在新帳號的首頁（#489）', () => {
   it.each(['立即', '延後'])(
     '逾時換人且新帳號無指派時，依新查詢切全部而非沿用前人篩選（%s回應）',
     async (timing) => {
-      const { backend, requestedUsers, requestedCompletedUsers } =
+      const { backend, requestedUsers, requestedDoneUsers } =
         await switchFieldAccount([], timing === '延後')
-      await screen.findByRole('heading', { name: '目前沒有符合的任務' })
+      await screen.findByRole('heading', { name: '目前沒有要填的單。' })
+      fireEvent.click(screen.getByRole('button', { name: /已完成/ }))
+      await waitFor(() => expect(requestedDoneUsers.length).toBeGreaterThan(0))
       expect(scopeAll()).toHaveAttribute('aria-pressed', 'true')
       expect(fieldScopes(backend)).toEqual(['true', 'false'])
       expect(requestedUsers).toEqual([MEMBER.id, MEMBER.id])
-      expect(requestedCompletedUsers.length).toBeGreaterThan(0)
-      expect(requestedCompletedUsers).toEqual(
-        requestedCompletedUsers.map(() => MEMBER.id),
-      )
+      expect(requestedDoneUsers).toEqual([MEMBER.id])
       expect(screen.queryByRole('region', { name: '我的任務提醒' })).toBeNull()
-      expect(screen.getByRole('heading', { name: '全部任務' })).toBeVisible()
+      expect(screen.getByRole('heading', { name: '全部查驗單' })).toBeVisible()
     },
   )
 
@@ -1185,7 +1212,7 @@ describe('換帳號登入一律落在新帳號的首頁（#489）', () => {
     renderAppWithHistory(['/sheets?scope=all'])
     await signIn()
 
-    await screen.findByRole('heading', { name: '目前沒有符合的任務' })
+    await screen.findByRole('heading', { name: '目前沒有要填的單。' })
     expect(scopeAll()).toHaveAttribute('aria-pressed', 'true')
   })
 
@@ -1218,7 +1245,7 @@ describe('換帳號登入一律落在新帳號的首頁（#489）', () => {
     await signIn()
 
     expect(
-      await screen.findByRole('heading', { name: '全部任務' }),
+      await screen.findByRole('heading', { name: '全部查驗單' }),
     ).toBeVisible()
     expect(screen.getByRole('button', { name: '全部' })).toHaveAttribute(
       'aria-pressed',
@@ -1243,7 +1270,7 @@ describe('我的專案入口依專案存取權限顯示（ADM-R23、ADM-R24）',
     renderApp('/login')
     await signIn()
 
-    await screen.findByRole('heading', { name: '全部任務' })
+    await screen.findByRole('heading', { name: '全部查驗單' })
     const bar = screen.getByRole('navigation', { name: '我的功能' })
     expect(within(bar).queryByRole('link', { name: '我的專案' })).toBeNull()
     expect(within(bar).queryByRole('link', { name: '設定' })).toBeNull()

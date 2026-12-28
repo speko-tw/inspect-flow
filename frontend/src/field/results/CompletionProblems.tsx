@@ -30,7 +30,7 @@ export function CompletionProblems({
         {shownProblems.map((problem, index) => {
           const key = `${problem.item_id}-${problem.point_id}-${index}`
           if (!problem.point_id) {
-            // 項目層級缺項沒有項次可前往，只說明原因。
+            // 項目層級缺項沒有檢查項目可前往，只說明原因。
             const itemTitle =
               table?.items.find((item) => item.item_id === problem.item_id)
                 ?.title ?? '未命名項目'
@@ -43,7 +43,7 @@ export function CompletionProblems({
           return (
             <li key={key}>
               <span>
-                項次 {point?.sequence ?? '—'}：{point?.title ?? '查核項目'}
+                檢查項目 {point?.sequence ?? '—'}：{point?.title ?? '檢查表'}
                 {problem.kind === 'photos_insufficient'
                   ? `，還差 ${Math.max(
                       0,
@@ -73,7 +73,7 @@ export function CompletionProblems({
                     )
                   }}
                 >
-                  補拍這個項次的照片
+                  補拍這個檢查項目的照片
                 </Button>
               )}
               {pointIndex >= 0 && problem.kind !== 'photos_insufficient' && (
@@ -87,7 +87,7 @@ export function CompletionProblems({
                     )
                   }
                 >
-                  填寫這個項次
+                  填寫這個檢查項目
                 </Button>
               )}
             </li>

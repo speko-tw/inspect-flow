@@ -9,6 +9,7 @@ from app.models import InspectionResult, TaskInspectionItem, TaskSnapshotPoint
 from tests.api.result_payloads import not_applicable_result
 from tests.api.test_inspection_planning_api import (
     _dispatched_field_task,
+    _patch_item_from_open_version,
     _planning_world,
 )
 
@@ -721,21 +722,44 @@ def test_standard_edit_and_result_write_serialize_in_both_orders(
     def write():
         return _put(world, {"outcome": "PASS"})
 
+    item_url = (
+        f"/api/v1/projects/{world['project'].id}/inspection-items/"
+        f"{world['item'].id}"
+    )
+    listed = world["admin"].get(
+        item_url.rsplit("/", 1)[0],
+        params={"limit": 100, "include": "points"},
+    )
+    assert listed.status_code == 200, listed.text
+    current = next(
+        item
+        for item in listed.json()["items"]
+        if item["id"] == str(world["item"].id)
+    )
+    proposal = {
+        "content_version": current["content_version"],
+        "inspection_points": [
+            {
+                "sequence": 1,
+                "title": "換發點位",
+                "instruction": "新標準",
+                "text_standard": {"text": "新標準"},
+                "evidence_requirements": [{"min_count": 1}],
+            }
+        ],
+    }
+    # SHT-R48：在交錯前預覽，先提交的結果必須使此 token 過期。
+    preview = world["admin"].post(item_url + ":preview-change", json=proposal)
+    assert preview.status_code == 200, preview.text
+    choices = {"apply_to_open_sheets": True, "reinspect": True}
+
     def edit():
         return world["admin"].patch(
-            f"/api/v1/projects/{world['project'].id}/inspection-items/"
-            f"{world['item'].id}",
+            item_url,
             json={
-                "reinspect": True,
-                "inspection_points": [
-                    {
-                        "sequence": 1,
-                        "title": "換發點位",
-                        "instruction": "新標準",
-                        "text_standard": {"text": "新標準"},
-                        "evidence_requirements": [{"min_count": 1}],
-                    }
-                ],
+                **proposal,
+                **choices,
+                "preview_token": preview.json()["preview_token"],
             },
         )
 
@@ -821,16 +845,33 @@ def test_standard_edit_and_result_write_serialize_in_both_orders(
         assert lead.status_code == (201 if first == "result" else 200), (
             lead.text
         )
-        assert trail.status_code == (200 if first == "result" else 409), (
-            trail.text
-        )
+        assert trail.status_code == 409, trail.text
         if first == "standard":
             assert trail.json()["error"]["code"] == (
                 "inspection_result.standard_changed"
             )
             assert db_session.scalar(select(InspectionResult)) is None
         else:
-            # T4 才負責舊結果作廢；T2 只驗證修改後不再接受舊點位寫入。
+            assert trail.json()["error"]["code"] == (
+                "project_inspection_item.preview_stale"
+            )
+            db_session.expire_all()
+            original = db_session.scalar(select(InspectionResult))
+            assert original is not None
+            assert original.revision == 1 and original.voided_at is None
+            assert set(
+                db_session.scalars(
+                    select(TaskSnapshotPoint.source_point_id).where(
+                        TaskSnapshotPoint.snapshot_id == world["snapshot"].id
+                    )
+                )
+            ) == {point.source_point_id for point in world["points"]}
+            # 舊 token 沒有改寫結果；重新預覽確認後才可換發標準。
+            refreshed = _patch_item_from_open_version(
+                world["admin"], item_url, json={**proposal, **choices}
+            )
+            assert refreshed.status_code == 200, refreshed.text
+            # T4 另驗重新確認後保留舊結果為作廢歷史。
             rejected = _put(world, {"outcome": "PASS", "expected_revision": 1})
             assert rejected.status_code == 409, rejected.text
             assert rejected.json()["error"]["code"] == (
@@ -933,7 +974,6 @@ def test_non_assignee_updates_actual_actor_without_replacing_creator(
         f"/api/v1/field/inspection-tasks/{task.id}/results"
     )
     assert answer.status_code == 200, answer.text
-    assert answer.json()["items"][0]["points"][0]["result"]["recorded_by"] == {
-        "name_zh": world["field_user_two"].name_zh,
-        "is_me": False,
-    }
+    result = answer.json()["items"][0]["points"][0]["result"]
+    assert result["filled_by"]["name_zh"] == world["field_user_two"].name_zh
+    assert result["filled_by_me"] is False

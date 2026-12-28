@@ -55,6 +55,7 @@
     "total": 1,
     "open": 1
   },
+  "photo_count": 0,
   "has_record": true,
   "overdue": {
     "is_overdue": false,

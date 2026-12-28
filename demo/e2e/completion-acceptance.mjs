@@ -297,7 +297,7 @@ async function uploadPhoto(caption, plan) {
     .filter({ hasText: plan.sourcePoint })
   assert.equal(await problem.count(), 1, `${caption} source problem`)
   await problem
-    .getByRole('button', { name: '補拍這個項次的照片', exact: true })
+    .getByRole('button', { name: '補拍這個檢查項目的照片', exact: true })
     .click()
   await answerHeading(plan.sourcePoint).waitFor()
   await (await picker).setFiles(fixture)
@@ -326,7 +326,7 @@ async function uploadPhoto(caption, plan) {
   assert.equal((await uploadResponse).status(), 201, 'field photo POST status')
   await page
     .locator('.field-result-photos [role="status"]')
-    .filter({ hasText: /照片已上傳：項次 \d+，/ })
+    .filter({ hasText: /照片已上傳：檢查項目 \d+，/ })
     .waitFor({ state: 'visible' })
   const [photoRead, evidenceRead] = await Promise.all([
     apiGet(`/field/inspection-tasks/${taskId}/photos`),
@@ -410,7 +410,7 @@ async function completionCheck() {
 }
 
 async function backToList() {
-  await page.getByRole('button', { name: '返回項次清單' }).click()
+  await page.getByRole('button', { name: '返回檢查項目清單' }).click()
   await answerList()
 }
 
@@ -426,7 +426,7 @@ try {
 
   await page
     .getByRole('button', {
-      name: /^開始作答，項次 1：排水橫管坡度$/,
+      name: /^開始作答，檢查項目 1：排水橫管坡度$/,
     })
     .click()
   await answerHeading('排水橫管坡度').waitFor()
@@ -560,9 +560,9 @@ try {
     .click()
   await answerHeading('支撐吊架間距').waitFor()
 
-  // 項次 2 已選結果但未儲存，直接返回清單 → 提示先儲存。
+  // 檢查項目 2 已選結果但未儲存，直接返回清單 → 提示先儲存。
   await page.getByRole('button', { name: '符合', exact: true }).click()
-  await page.getByRole('button', { name: '返回項次清單' }).click()
+  await page.getByRole('button', { name: '返回檢查項目清單' }).click()
   await page.getByText(/本項有未儲存的修改/).waitFor()
   ledger.ok('AC27', 'unsaved answer blocks leaving the answer screen', true)
   await measure(/吊架間距/).fill('1.55')
@@ -635,7 +635,7 @@ try {
   // 完成後唯讀、回讀與更正（CMV-AC28、AC31、AC29、AC13）。
   // 先等唯讀畫面出現（有「查看結果」、沒有作答入口）再計數，避免空過。
   await page
-    .getByRole('button', { name: /^查看結果，項次 \d+：/ })
+    .getByRole('button', { name: /^查看結果，檢查項目 \d+：/ })
     .first()
     .waitFor()
   await page.getByText('有缺失', { exact: true }).first().waitFor()
@@ -645,7 +645,7 @@ try {
     [
       await page
         .getByRole('button', {
-          name: /^(開始作答|修改作答)，項次 \d+：/,
+          name: /^(開始作答|修改作答)，檢查項目 \d+：/,
         })
         .count(),
       (await page.getByText('有缺失', { exact: true }).count()) >= 1,
@@ -671,7 +671,7 @@ try {
   // 現場更正（CMV-AC29）：與填寫入口分開，結果與嚴重度不可改。
   await page
     .getByRole('button', {
-      name: /^查看結果，項次 1：排水橫管坡度$/,
+      name: /^查看結果，檢查項目 1：排水橫管坡度$/,
     })
     .click()
   await page.getByText('更正會留下紀錄，且不會重新查核。').waitFor()
@@ -784,7 +784,7 @@ try {
   await page.getByText('不符合 1 項，已改善 0 項').waitFor()
   await snap('12-office-results-issues')
   await page.getByLabel('結果篩選').selectOption('all')
-  await page.getByRole('button', { name: /項次 1：排水橫管坡度/ }).click()
+  await page.getByRole('button', { name: /檢查項目 1：排水橫管坡度/ }).click()
   ledger.equal(
     'AC30',
     'follow-up and correction are separate entries',
@@ -953,7 +953,7 @@ try {
       .isDisabled(),
     true,
   )
-  await page.getByRole('button', { name: '填寫這個項次' }).first().click()
+  await page.getByRole('button', { name: '填寫這個檢查項目' }).first().click()
   await answerHeading('排水橫管坡度').waitFor()
   await measure(/管線編號/).fill('DEMO-P01')
   await measure(/實測坡度/).fill('1.5')
@@ -962,7 +962,7 @@ try {
     .getByRole('button', { name: /儲存並(?:到下一項|檢查完成|回完成前檢查)/ })
     .click()
   await page.getByRole('heading', { name: '完成前檢查' }).waitFor()
-  await page.getByRole('button', { name: '填寫這個項次' }).click()
+  await page.getByRole('button', { name: '填寫這個檢查項目' }).click()
   await answerHeading('支撐吊架間距').waitFor()
   await measure(/吊架間距/).fill('1.5')
   await page.getByRole('button', { name: '符合', exact: true }).click()
@@ -1073,7 +1073,7 @@ try {
   await page.getByText('任務已完成。').waitFor()
   // 先等唯讀畫面與「已完成」標示出現，再斷言沒有「有缺失」。
   await page
-    .getByRole('button', { name: /^查看結果，項次 \d+：/ })
+    .getByRole('button', { name: /^查看結果，檢查項目 \d+：/ })
     .first()
     .waitFor()
   await page.getByText('已完成', { exact: true }).first().waitFor()
@@ -1090,7 +1090,7 @@ try {
   // 由內業端讀回確認）。
   await page
     .getByRole('button', {
-      name: /^查看結果，項次 1：排水橫管坡度$/,
+      name: /^查看結果，檢查項目 1：排水橫管坡度$/,
     })
     .click()
   await page.getByRole('button', { name: '更正這一項' }).click()
@@ -1108,7 +1108,7 @@ try {
   await fieldOpenCompletedTaskAsMember()
   await page
     .getByRole('button', {
-      name: /^查看結果，項次 1：排水橫管坡度$/,
+      name: /^查看結果，檢查項目 1：排水橫管坡度$/,
     })
     .click()
   await page.getByRole('button', { name: '更正這一項' }).click()

@@ -142,7 +142,7 @@ export function AlbumSelection({
     : opening
       ? '正在逐張產生縮圖，請稍候。'
       : invalid.length > 0
-        ? `請為第 ${invalid.map((row) => row.id + 1).join('、')} 張照片選擇至少一個項次。`
+        ? `請為第 ${invalid.map((row) => row.id + 1).join('、')} 張照片選擇至少一個檢查項目。`
         : !rows.length
           ? '沒有待上傳照片。'
           : rows.every((row) => row.error)
@@ -163,11 +163,11 @@ export function AlbumSelection({
             checked={values.overview}
             onChange={(event) => change({ overview: event.target.checked })}
           />
-          {prefix}總覽照片（不計入項次需求）
+          {prefix}整體照片（不計入檢查項目需求）
         </label>
         {!values.overview && (
           <fieldset>
-            <legend>{prefix}對應項次（可複選）</legend>
+            <legend>{prefix}對應檢查項目（可複選）</legend>
             {item.points.map((point) => (
               <label className="evidence-check" key={point.id}>
                 <input
@@ -224,7 +224,7 @@ export function AlbumSelection({
           {
             itemTitle: item.title,
             targetText: values.overview
-              ? '總覽照片（選拍）'
+              ? '整體照片（選拍）'
               : item.points
                   .filter((point) => pointIds.includes(point.id))
                   .map(pointLabel)
@@ -281,7 +281,7 @@ export function AlbumSelection({
       <h2 ref={heading} tabIndex={-1}>
         確認相簿照片（{rows.length} 張）
       </h2>
-      <p className="evidence-target-item">屬於查核項目：{item.title}</p>
+      <p className="evidence-target-item">屬於檢查表：{item.title}</p>
       <p>
         照片張數不設上限；一次只處理一張、最多同時上傳兩張。 單張上傳上限預設
         30 MB，格式與大小仍由伺服器檢查。
@@ -310,13 +310,13 @@ export function AlbumSelection({
             <p className="evidence-album-target">
               對應：
               {valuesOf(row).overview
-                ? '總覽照片'
+                ? '整體照片'
                 : item.points
                     .filter((point) =>
                       valuesOf(row).pointIds.includes(point.id),
                     )
                     .map(pointLabel)
-                    .join('、') || '尚未選擇項次'}
+                    .join('、') || '尚未選擇檢查項目'}
               {(row.values?.pointIds !== undefined ||
                 row.values?.overview !== undefined) &&
                 '（個別設定）'}

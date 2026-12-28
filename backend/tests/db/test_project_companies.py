@@ -36,8 +36,10 @@ def world(db_url, request):
             client_name="DEMO 業主",
             site_location="DEMO 工地",
         )
+        # 舊 schema 提交後不能用現行 ORM 整列重新載入未來欄位。
+        identifiers = operator.id, company.id, project.id
         db.commit()
-        yield db, operator.id, company.id, project.id, cfg
+        yield db, *identifiers, cfg
     engine.dispose()
 
 
@@ -130,7 +132,10 @@ def test_migration_round_trip_preserves_existing_rows(world):
     assert isinstance(revision.down_revision, str)
     command.downgrade(cfg, revision.down_revision)
     assert "project_companies" not in inspect(db.bind).get_table_names()
-    assert db.get(Project, project).name == "DEMO 工程"
+    assert (
+        db.scalar(select(Project.name).where(Project.id == project))
+        == "DEMO 工程"
+    )
     assert db.get(Company, company).name == "DEMO 批次引用公司"
     db.close()
     command.upgrade(cfg, ROUND_TRIP_HEAD)

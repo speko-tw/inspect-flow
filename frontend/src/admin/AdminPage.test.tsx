@@ -11,11 +11,15 @@ import { Link, Route, Routes, useLocation, useNavigate } from 'react-router'
 import { DataMemoryRouter } from '../testing/DataMemoryRouter'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 
+import { setSheetsTransport } from '../sheets'
+import { createMockSheets } from '../sheets/mock'
+
 import type { CurrentUser } from '../auth/api'
 import { CurrentUserProvider } from '../auth/useCurrentUser'
 import AdminPage from './AdminPage'
 import { companySubResourceResponse } from './companyTestFixtures'
 import { preloadLazyRoutes } from '../testing/preloadRoutes'
+import { summaryResponse } from '../testing/summaryFixture'
 import {
   managementErrorMessage,
   ManagementApiError,
@@ -25,6 +29,27 @@ import {
 } from './api'
 
 beforeAll(preloadLazyRoutes)
+
+it('Admin 進貨統計只有專案的一個 h1', async () => {
+  const summary = (
+    await import('../sheets/fixtures/summary.get.response.json')
+  ).default
+  const quantities = (
+    await import('../sheets/fixtures/intake_quantities.get.response.json')
+  ).default
+  const fetchMock = managementFetch()
+  const original = fetchMock.getMockImplementation()!
+  fetchMock.mockImplementation(async (input, init) => {
+    if (String(input).endsWith('/workflow-summary'))
+      return Response.json(summary)
+    if (String(input).endsWith('/intake-quantities'))
+      return Response.json(quantities)
+    return original(input, init)
+  })
+  renderAdmin('/projects/demo/intake-quantities')
+  await screen.findByRole('table', { name: '材料進貨數量' })
+  expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1)
+})
 
 const company: Company = {
   id: 'company-1',
@@ -212,31 +237,33 @@ function managementFetch({
       const method = init?.method ?? 'GET'
       if (parsed.pathname.endsWith('/workflow-summary') && method === 'GET') {
         const projectId = parsed.pathname.split('/')[4]
-        return Response.json({
-          project: {
-            id: projectId,
-            project_code: 'DEMO-001',
-            name: '示範工程',
-            company_role: 'contractor',
-          },
-          member_count: 0,
-          inspection_item_count: 0,
-          zone_count: 0,
-          plan_count: 0,
-          task_counts: {
-            DRAFT: 0,
-            PENDING: 0,
-            IN_PROGRESS: 0,
-            COMPLETED: 0,
-            CANCELLED: 0,
-          },
-          pending_reinspection_task_count: 0,
-          next_steps: [],
-          primary_step: null,
-          task_counts_visible: false,
-          draft_tasks_missing_assignee: 0,
-          viewer_permission_codes: viewerPermissionCodes,
-        })
+        return Response.json(
+          summaryResponse({
+            project: {
+              id: projectId,
+              project_code: 'DEMO-001',
+              name: '示範工程',
+              company_role: 'contractor',
+            },
+            member_count: 0,
+            inspection_item_count: 0,
+            zone_count: 0,
+            plan_count: 0,
+            task_counts: {
+              DRAFT: 0,
+              PENDING: 0,
+              IN_PROGRESS: 0,
+              COMPLETED: 0,
+              CANCELLED: 0,
+            },
+            pending_reinspection_task_count: 0,
+            next_steps: [],
+            primary_step: null,
+            task_counts_visible: false,
+            draft_tasks_missing_assignee: 0,
+            viewer_permission_codes: viewerPermissionCodes,
+          }),
+        )
       }
       if (parsed.pathname === '/api/v1/me/projects' && method === 'GET') {
         return Response.json(
@@ -669,8 +696,19 @@ async function openAccountDetails(username: string, displayName: string) {
   return row
 }
 
+let restoreSheets: (() => void) | null = null
+/** 檢查表範本頁走 sheets 資料層；這些測試用記憶體內的假資料取代傳輸。 */
+function useSheetsMock() {
+  const mock = createMockSheets({ role: 'engineer' })
+  restoreSheets?.()
+  restoreSheets = setSheetsTransport(mock.transport)
+  return mock
+}
+
 afterEach(() => {
   vi.unstubAllGlobals()
+  restoreSheets?.()
+  restoreSheets = null
 })
 
 describe('管理表單未儲存導覽防護', () => {
@@ -2043,29 +2081,6 @@ describe('admin user and company pages', () => {
     },
   )
 
-  it('非管理者能開啟查驗單過渡頁，且不再呼叫計畫 API', async () => {
-    const fetchMock = managementFetch()
-    renderAdmin('/projects/project-demo-1/sheets/planning', false)
-
-    expect(
-      await screen.findByRole('heading', { name: '查驗單' }),
-    ).toBeVisible()
-    expect(screen.getByText('查驗單管理功能製作中。')).toBeVisible()
-    expect(
-      screen.getByRole('heading', { name: 'DEMO-001｜示範工程' }),
-    ).toBeVisible()
-    expect(
-      screen.getByRole('link', { name: '查驗單', current: 'page' }),
-    ).toBeVisible()
-    expect(screen.queryByRole('heading', { name: '無權限' })).toBeNull()
-    expect(screen.queryByRole('link', { name: '人員' })).toBeNull()
-    expect(
-      fetchMock.mock.calls.some(([input]) =>
-        String(input).includes('/inspection-plans'),
-      ),
-    ).toBe(false)
-  })
-
   it('returns 404 for the retired project template shortcut', () => {
     managementFetch({ memberProjectIds: ['project-demo-1'] })
     renderAdmin('/projects/project-demo-1/templates')
@@ -2080,6 +2095,7 @@ describe('admin user and company pages', () => {
 
   it('範本與跨專案管理者以非成員身分瀏覽時不讀 workflow summary', async () => {
     const fetchMock = managementFetch()
+    const mock = useSheetsMock()
     renderAdmin('/projects/project-demo-1/checklists/library', false, {
       can_manage_template_library: true,
       management_rights: {
@@ -2090,7 +2106,7 @@ describe('admin user and company pages', () => {
     })
 
     expect(
-      await screen.findByRole('region', { name: '範本操作' }),
+      await screen.findByRole('region', { name: '從檢查表範本挑選加入' }),
     ).toBeInTheDocument()
     expect(await screen.findByText('DEMO-001｜示範工程')).toBeInTheDocument()
     expect(screen.getByRole('link', { name: '返回範本管理' })).toHaveAttribute(
@@ -2099,34 +2115,39 @@ describe('admin user and company pages', () => {
     )
     expect(
       screen.queryByRole('link', {
-        name: '返回查核項目',
+        name: '返回檢查表',
       }),
     ).not.toBeInTheDocument()
-    const navigation = screen.getByRole('complementary', {
-      name: '範本庫導覽',
-    })
+    // 範本庫仍可瀏覽：依類型篩選、查看內容（取代舊頁的分類導覽樹）。
+    const table = await screen.findByRole('table', { name: '檢查表範本' })
+    const templates = mock.controls.world().templates
+    expect(within(table).getByText(templates[0].name)).toBeVisible()
     fireEvent.click(
-      await within(navigation).findByRole('button', { name: '土木工程' }),
+      within(table).getAllByRole('button', { name: '查看內容' })[0],
     )
-    fireEvent.click(
-      await within(navigation).findByRole('button', { name: '護欄' }),
-    )
-    await within(navigation).findByRole('button', { name: '欄杆尺寸' })
+    expect(
+      await screen.findByText(templates[0].inspection_points![0].title),
+    ).toBeVisible()
     expect(
       fetchMock.mock.calls.some(([input]) =>
         String(input).endsWith('/workflow-summary'),
       ),
     ).toBe(false)
+    // 唯讀：沒有勾選、沒有加入操作。
+    expect(screen.queryByRole('checkbox')).not.toBeInTheDocument()
     expect(
-      screen.queryByRole('button', { name: '套用至專案' }),
+      screen.queryByRole('button', { name: /^加入/ }),
     ).not.toBeInTheDocument()
     expect(
-      await screen.findByText('你沒有修改此專案查核項目的權限。'),
+      await screen.findByText('你沒有修改此專案檢查表的權限。'),
     ).toBeInTheDocument()
     // 非成員沒有專案頁框，套用頁標題就是整頁唯一的 h1（F-O08）。
     expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1)
     expect(
-      screen.getByRole('heading', { level: 1, name: '套用範本到專案' }),
+      screen.getByRole('heading', {
+        level: 1,
+        name: '從檢查表範本挑選加入',
+      }),
     ).toBeInTheDocument()
   })
 
@@ -2153,7 +2174,7 @@ describe('admin user and company pages', () => {
       ),
     )
     expect(
-      screen.queryByRole('region', { name: '範本操作' }),
+      screen.queryByRole('region', { name: '從檢查表範本挑選加入' }),
     ).not.toBeInTheDocument()
     expect(
       screen.queryByRole('heading', { name: '套用範本到專案' }),
@@ -2169,21 +2190,27 @@ describe('admin user and company pages', () => {
 
   it('Admin 非成員開套用頁時進專案頁框，不停在權限確認（TPL-R23）', async () => {
     const fetchMock = managementFetch()
+    useSheetsMock()
     renderAdmin('/projects/project-demo-1/checklists/library', true)
 
     expect(
-      await screen.findByRole('region', { name: '範本操作' }),
+      await screen.findByRole('region', { name: '從檢查表範本挑選加入' }),
     ).toBeInTheDocument()
     expect(
-      screen.getByRole('heading', { level: 1, name: 'DEMO-001｜示範工程' }),
+      screen.getByRole('heading', {
+        level: 1,
+        name: 'DEMO-SHEETS-MOCK｜示範廠機電工程',
+      }),
     ).toBeInTheDocument()
     expect(screen.queryByText('正在確認專案權限…')).not.toBeInTheDocument()
     expect(screen.queryByRole('link', { name: '返回範本管理' })).toBeNull()
+    // 專案摘要改走共用的查驗資料層（這裡是假資料），不再打舊的
+    // /workflow-summary 端點。
     expect(
       fetchMock.mock.calls.some(([input]) =>
         String(input).endsWith('/workflow-summary'),
       ),
-    ).toBe(true)
+    ).toBe(false)
   })
 
   it('純跨專案管理權（可讀範本）的非成員開套用頁時導回落點（TPL-R23）', async () => {
@@ -2208,7 +2235,7 @@ describe('admin user and company pages', () => {
       expect(screen.getByTestId('pathname')).toHaveTextContent(/^\/overview$/),
     )
     expect(
-      screen.queryByRole('region', { name: '範本操作' }),
+      screen.queryByRole('region', { name: '從檢查表範本挑選加入' }),
     ).not.toBeInTheDocument()
     expect(screen.queryByRole('link', { name: '返回範本管理' })).toBeNull()
     expect(
@@ -2250,7 +2277,7 @@ describe('admin user and company pages', () => {
       expect(screen.getByTestId('pathname')).toHaveTextContent('/sheets'),
     )
     expect(
-      screen.queryByRole('region', { name: '範本操作' }),
+      screen.queryByRole('region', { name: '從檢查表範本挑選加入' }),
     ).not.toBeInTheDocument()
     expect(
       fetchMock.mock.calls.some(([input]) =>
@@ -2261,6 +2288,7 @@ describe('admin user and company pages', () => {
 
   it('範本與跨專案管理者可開啟非成員範本頁', async () => {
     managementFetch()
+    useSheetsMock()
     renderAdmin('/projects/project-demo-1/checklists/library', false, {
       has_office_access: false,
       has_field_access: false,
@@ -2315,7 +2343,7 @@ describe('admin user and company pages', () => {
       expect(screen.getByTestId('pathname')).toHaveTextContent('/sheets'),
     )
     expect(
-      screen.queryByRole('region', { name: '範本操作' }),
+      screen.queryByRole('region', { name: '從檢查表範本挑選加入' }),
     ).not.toBeInTheDocument()
     expect(
       fetchMock.mock.calls.some(([input]) =>
@@ -2328,6 +2356,7 @@ describe('admin user and company pages', () => {
     const fetchMock = managementFetch({
       memberProjectIds: ['project-demo-1'],
     })
+    useSheetsMock()
     renderAdmin('/projects/project-demo-1/checklists/library', false, {
       has_office_access: true,
       has_project_access: true,
@@ -2338,26 +2367,31 @@ describe('admin user and company pages', () => {
     })
 
     expect(
-      await screen.findByRole('region', { name: '範本操作' }),
+      await screen.findByRole('region', { name: '從檢查表範本挑選加入' }),
     ).toBeInTheDocument()
     expect(
-      screen.getByRole('heading', { level: 1, name: 'DEMO-001｜示範工程' }),
+      screen.getByRole('heading', {
+        level: 1,
+        name: 'DEMO-SHEETS-MOCK｜示範廠機電工程',
+      }),
     ).toBeInTheDocument()
     // 專案頁框已有 h1，套用頁標題降為 h2，整頁只有一個 h1（F-O08）。
     expect(
       await screen.findByRole('heading', {
         level: 2,
-        name: '套用範本到專案',
+        name: '從檢查表範本挑選加入',
       }),
     ).toBeInTheDocument()
     expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1)
     const permissionCheck = screen.queryByText('正在確認專案權限…')
     expect(permissionCheck).not.toBeInTheDocument()
+    // 專案摘要改走共用的查驗資料層（這裡是假資料），不再打舊的
+    // /workflow-summary 端點。
     expect(
       fetchMock.mock.calls.some(([input]) =>
         String(input).endsWith('/workflow-summary'),
       ),
-    ).toBe(true)
+    ).toBe(false)
   })
 
   it('範本讀取者可直接進唯讀頁，沒有管理操作或全站入口', async () => {
@@ -2733,46 +2767,79 @@ describe('admin user and company pages', () => {
     })
   })
 
-  it('lets members read items when edit permission is denied', async () => {
+  it('members without edit permission get the access-denied page on the editor route', async () => {
+    let onEditor = false
+    const itemId = '00000000-0000-4000-8000-0000000000a1'
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input)
       if (url.endsWith('/workflow-summary')) {
-        return Response.json({
-          project: {
-            id: 'project-1',
-            project_code: 'DEMO-001',
-            name: '示範工程',
-            company_role: 'contractor',
-          },
-          member_count: 0,
-          inspection_item_count: 1,
-          zone_count: 0,
-          plan_count: 0,
-          task_counts: {
-            DRAFT: 0,
-            PENDING: 0,
-            IN_PROGRESS: 0,
-            COMPLETED: 0,
-            CANCELLED: 0,
-          },
-          pending_reinspection_task_count: 0,
-          next_steps: [],
-          primary_step: null,
-          task_counts_visible: false,
-          draft_tasks_missing_assignee: 0,
-          viewer_permission_codes: ['project.read', 'inspection_task.read'],
-        })
+        return Response.json(
+          summaryResponse({
+            project: {
+              id: 'project-1',
+              project_code: 'DEMO-001',
+              name: '示範工程',
+              company_role: 'contractor',
+            },
+            member_count: 0,
+            inspection_item_count: 1,
+            zone_count: 0,
+            plan_count: 0,
+            task_counts: {
+              DRAFT: 0,
+              PENDING: 0,
+              IN_PROGRESS: 0,
+              COMPLETED: 0,
+              CANCELLED: 0,
+            },
+            pending_reinspection_task_count: 0,
+            next_steps: [],
+            primary_step: null,
+            task_counts_visible: false,
+            draft_tasks_missing_assignee: 0,
+            viewer_permission_codes: ['project.read', 'inspection_task.read'],
+          }),
+        )
       }
-      if (url.includes('/inspection-items/item-1/tasks')) {
+      if (url.includes(`/inspection-items/${itemId}/tasks`)) {
         return Response.json(
           { error: { code: 'permission.denied' } },
           { status: 403 },
         )
       }
+      // 新清單（sheets 契約）與舊編輯頁讀同一個路徑、資料形狀不同：
+      // 進編輯頁前回新形狀，進編輯頁後回舊形狀；編輯頁換成新編輯器（T22）後
+      // 這個分支可以刪掉。
+      const parsed = new URL(url, 'http://testserver')
+      if (!onEditor && parsed.pathname.endsWith('/inspection-items')) {
+        return Response.json({
+          items: [
+            {
+              id: itemId,
+              title: '混凝土表面',
+              instruction: '檢查表面',
+              last_used_at: null,
+              last_system: null,
+              inspection_type: 'BUILD',
+              default_system: null,
+              is_active: true,
+              standard_revision: 1,
+              content_version: 'content-version-1',
+              point_count: 0,
+              used_sheet_count: 0,
+              open_sheet_count: 0,
+              source: null,
+              inspection_points: [],
+            },
+          ],
+          next_cursor: null,
+          recent: null,
+        })
+      }
       return Response.json({
         items: [
           {
-            id: 'item-1',
+            id: itemId,
             sequence: 1,
             title: '混凝土表面',
             instruction: '檢查表面',
@@ -2784,14 +2851,17 @@ describe('admin user and company pages', () => {
     })
     vi.stubGlobal('fetch', fetchMock)
     renderAdmin('/projects/project-1/checklists', false)
-    fireEvent.click(
-      await screen.findByRole('link', {
-        name: '查看「混凝土表面」',
-      }),
-    )
-    expect(await screen.findByText('唯讀查看')).toBeInTheDocument()
-    expect(screen.getByLabelText('查核項目名稱')).toBeDisabled()
-    expect(screen.getByRole('alert')).toHaveTextContent('沒有權限修改')
+    // 新清單：名稱是連到編輯頁的連結，沒有修改權時列內按鈕叫「查看」。
+    expect(
+      await screen.findByRole('button', { name: '查看' }),
+    ).toBeInTheDocument()
+    onEditor = true
+    fireEvent.click(await screen.findByRole('link', { name: '混凝土表面' }))
+    // 檢查表編輯頁只給有編輯權的人；唯讀成員留在專案頁框內，看到無權限頁。
+    expect(
+      await screen.findByRole('heading', { name: '無權限' }),
+    ).toBeInTheDocument()
+    expect(screen.queryByLabelText('檢查表名稱')).toBeNull()
   })
 
   it('supports creating, renaming, and deactivating a company', async () => {

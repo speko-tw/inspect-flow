@@ -7,6 +7,7 @@ import pytest
 from sqlalchemy import event, select
 
 from app.auth.sessions import SESSION_COOKIE_NAME, create_session
+from app.db.clock import utc_now
 from app.db.engine import get_engine
 from app.models import (
     InspectionResult,
@@ -30,8 +31,10 @@ from tests.fixed_roles import highest_role
 
 # Generous ceiling for the fixed number of statements one list request may
 # issue (auth, permission and batched child loads). A per-row query on any
-# of the seeded rows would exceed it.
-_MAX_SELECTS = 30
+# of the seeded rows would exceed it. The sheet list loads progress, photos,
+# deficiencies, report links and record flags in fixed batches, so it needs
+# 35 statements at any page size; the ceiling leaves a margin of 1.
+_MAX_SELECTS = 36
 _TASKS = 6
 
 
@@ -68,6 +71,21 @@ def _point(sequence: int, kind: str) -> dict:
     return point
 
 
+def _prepare_item_patch(admin, item_url: str, changes: dict) -> dict:
+    """以清單版本預覽修改，讓查詢計數沿用真實表單契約。"""
+    listed = admin.get(
+        item_url.rsplit("/", 1)[0],
+        params={"limit": 100, "include": "points"},
+    )
+    assert listed.status_code == 200, listed.text
+    item_id = item_url.rsplit("/", 1)[1]
+    item = next(row for row in listed.json()["items"] if row["id"] == item_id)
+    body = {**changes, "content_version": item["content_version"]}
+    preview = admin.post(item_url + ":preview-change", json=body)
+    assert preview.status_code == 200, preview.text
+    return {**body, "preview_token": preview.json()["preview_token"]}
+
+
 @pytest.fixture
 def world(db_session, make_client):
     world = _planning_world(db_session, make_client)
@@ -76,9 +94,11 @@ def world(db_session, make_client):
     base = f"/api/v1/projects/{project_id}"
     zone = admin.post(f"{base}/zones", json={"name": "North"}).json()
     for key in ("item", "item_two"):
-        response = admin.patch(
-            f"{base}/inspection-items/{world[key].id}",
-            json={
+        item_url = f"{base}/inspection-items/{world[key].id}"
+        body = _prepare_item_patch(
+            admin,
+            item_url,
+            {
                 "inspection_points": [
                     _point(1, "numeric"),
                     _point(2, "text"),
@@ -86,6 +106,7 @@ def world(db_session, make_client):
                 ]
             },
         )
+        response = admin.patch(item_url, json=body)
         assert response.status_code == 200, response.text
     admin_user = world["admin_user"]
     for sequence in (3, 4, 5):
@@ -101,12 +122,13 @@ def world(db_session, make_client):
         )
         db_session.add(extra)
         db_session.commit()
-        response = admin.patch(
-            f"{base}/inspection-items/{extra.id}",
-            json={
-                "inspection_points": [_point(1, "text"), _point(2, "plain")]
-            },
+        item_url = f"{base}/inspection-items/{extra.id}"
+        body = _prepare_item_patch(
+            admin,
+            item_url,
+            {"inspection_points": [_point(1, "text"), _point(2, "plain")]},
         )
+        response = admin.patch(item_url, json=body)
         assert response.status_code == 200, response.text
     world["task_ids"] = []
     for item in (world["item"], world["item_two"]):
@@ -198,10 +220,17 @@ def test_project_item_list_includes_batched_distinct_task_counts(
     assert small_count > 0
     assert small_count == large_count
     items = admin.get(url, params={"limit": 100}).json()["items"]
-    counts = {row["id"]: row["task_count"] for row in items}
+    counts = {row["id"]: row["used_sheet_count"] for row in items}
     assert counts[str(world["item"].id)] == _TASKS
     assert counts[str(world["item_two"].id)] == _TASKS
-    assert counts[str(items[-1]["id"])] == 0
+    unused = db_session.scalar(
+        select(ProjectInspectionItem).where(
+            ProjectInspectionItem.project_id == world["project"].id,
+            ProjectInspectionItem.sequence == 5,
+        )
+    )
+    assert unused is not None
+    assert counts[str(unused.id)] == 0
 
 
 def test_retired_plan_detail_route_is_not_found(world):
@@ -246,6 +275,16 @@ def test_project_item_patch_batches_associated_task_loads(world, db_session):
 
     def count_patch_selects(title: str, expected_tasks: int) -> int:
         count = 0
+        item_url = f"{world['base']}/inspection-items/{item.id}"
+        body = _prepare_item_patch(
+            admin,
+            item_url,
+            {
+                "title": title,
+                "reinspect": False,
+                "apply_to_open_sheets": False,
+            },
+        )
 
         def record_select(_conn, _cursor, statement, _params, _context, _many):
             nonlocal count
@@ -255,14 +294,11 @@ def test_project_item_patch_batches_associated_task_loads(world, db_session):
         event.listen(engine, "before_cursor_execute", record_select)
         db_session.expire_all()
         try:
-            response = admin.patch(
-                f"{world['base']}/inspection-items/{item.id}",
-                json={"title": title, "reinspect": False},
-            )
+            response = admin.patch(item_url, json=body)
         finally:
             event.remove(engine, "before_cursor_execute", record_select)
         assert response.status_code == 200, response.text
-        assert len(response.json()["affected_tasks"]) == expected_tasks
+        assert response.json()["open_sheet_count"] == expected_tasks
         return count
 
     one_task_selects = count_patch_selects("單筆更新", 1)
@@ -621,8 +657,12 @@ def _create_permission_test_project(
     )
     assert opened.status_code == 201, opened.text
     task_id = opened.json()["items"][0]["sheet"]["id"]
-    dispatched = admin.post(f"/api/v1/inspection-tasks/{task_id}:dispatch")
-    assert dispatched.status_code == 200, dispatched.text
+    # 這個專案的成員可能只有查閱角色，不能當指派人；直接把單改成已派出，
+    # 只為了量現場清單的權限查詢（派出規則另有測試）。
+    task = db_session.get(InspectionTask, UUID(task_id))
+    task.status = "PENDING"
+    task.dispatched_at = utc_now()
+    db_session.commit()
     return {"project_id": str(project.id), "task_id": task_id}
 
 
@@ -739,25 +779,28 @@ def _locked_item_patch_selects(
         ):
             per_item += 1
 
+    item_url = f"/api/v1/projects/{project_id}/inspection-items/{item_id}"
+    body = _prepare_item_patch(
+        client,
+        item_url,
+        {
+            "inspection_points": [
+                {
+                    "id": point["id"],
+                    "sequence": point["sequence"],
+                    "title": point["title"],
+                    "instruction": point["instruction"],
+                    "evidence_requirements": [{"min_count": 1}],
+                }
+                for point in points
+            ],
+            "reinspect": False,
+        },
+    )
     engine = get_engine()
     event.listen(engine, "before_cursor_execute", record)
     try:
-        response = client.patch(
-            f"/api/v1/projects/{project_id}/inspection-items/{item_id}",
-            json={
-                "inspection_points": [
-                    {
-                        "id": point["id"],
-                        "sequence": point["sequence"],
-                        "title": point["title"],
-                        "instruction": point["instruction"],
-                        "evidence_requirements": [{"min_count": 1}],
-                    }
-                    for point in points
-                ],
-                "reinspect": False,
-            },
-        )
+        response = client.patch(item_url, json=body)
     finally:
         event.remove(engine, "before_cursor_execute", record)
     assert response.status_code == 200, response.text
@@ -773,9 +816,11 @@ def test_locked_item_patch_batches_evidence_lookup(db_session, make_client):
     counts = []
     for key, size in (("item", 2), ("item_two", 8)):
         item_id = world[key].id
-        saved = admin.patch(
-            f"{base}/inspection-items/{item_id}",
-            json={
+        item_url = f"{base}/inspection-items/{item_id}"
+        body = _prepare_item_patch(
+            admin,
+            item_url,
+            {
                 "inspection_points": [
                     {
                         "sequence": sequence,
@@ -787,6 +832,7 @@ def test_locked_item_patch_batches_evidence_lookup(db_session, make_client):
                 ]
             },
         )
+        saved = admin.patch(item_url, json=body)
         assert saved.status_code == 200, saved.text
         task = admin.post(
             f"{base}/inspection-tasks:create-batch",
@@ -875,14 +921,16 @@ def test_project_item_task_counts_are_only_computed_for_editors(
         response, statements = get_with_sql(client)
         assert response.status_code == 200, response.text
         counts = {
-            row["id"]: row["task_count"] for row in response.json()["items"]
+            row["id"]: row["used_sheet_count"]
+            for row in response.json()["items"]
         }
         assert counts[str(world["item"].id)] == _TASKS
         assert counts[str(world["item_two"].id)] == _TASKS
         assert statements
+        # 使用張數改由一次 JOIN 讀回（不再 GROUP BY）；仍只有編輯者會查。
         assert any(
             "task_inspection_items" in statement.lower()
-            and "group by" in statement.lower()
+            and "join" in statement.lower()
             for statement in statements
         )
 
@@ -891,11 +939,10 @@ def test_project_item_task_counts_are_only_computed_for_editors(
         assert response.status_code == 200, response.text
         assert statements
         assert all(
-            row["task_count"] is None for row in response.json()["items"]
+            row["used_sheet_count"] is None for row in response.json()["items"]
         )
         assert not any(
             "task_inspection_items" in statement.lower()
-            and "group by" in statement.lower()
             for statement in statements
         )
 
@@ -1030,8 +1077,8 @@ def test_completion_select_counts_ignore_points_results_and_tasks(
     detail = (
         data["admin"].get(f"/api/v1/inspection-tasks/{data['task_id']}").json()
     )
-    assert detail["has_defects"] is True
-    assert detail["defect_count"] == 101
+    # 缺失在完成時才登記；進行中的單即使有 101 筆不符合，缺失數仍是 0。
+    assert detail["deficiency"] == {"total": 0, "open": 0}
     assert (
         data["field"].get(paths[0][1]).json()["summary"]["fail_count"] == 101
     )

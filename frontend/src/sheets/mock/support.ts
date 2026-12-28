@@ -20,6 +20,8 @@ export interface MockFailure {
 export interface Ctx {
   world: World
   role(): SheetRole
+  /** 系統管理員：不是專案角色；進貨統計等「明確角色清單」端點對他放行（SHT-R105）。 */
+  isAdmin(): boolean
   me(): Person
   /** 改善照片上傳後的識別，依缺失分組。 */
   uploads: Map<string, Set<string>>

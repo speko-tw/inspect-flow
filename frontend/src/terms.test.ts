@@ -62,6 +62,7 @@ describe('SHT-R91 名詞常數表', () => {
 describe('#1305 共用按鈕詞庫', () => {
   it('固定寫法：處理缺失、暫存離開、下一項、返回＋上一頁名稱', () => {
     expect(BUTTON_COPY.handleDeficiency).toBe('處理缺失')
+    expect(BUTTON_COPY.viewDeficiency).toBe('看缺失')
     expect(BUTTON_COPY.saveAndLeave).toBe('暫存離開')
     expect(BUTTON_COPY.nextItem).toBe('下一項')
     expect(BUTTON_COPY.backTo('我的查驗單')).toBe('返回我的查驗單')

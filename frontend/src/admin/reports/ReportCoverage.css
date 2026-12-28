@@ -1,0 +1,338 @@
+/*
+ * 「本報告收錄」：每張查驗單可展開 → 項次 → 照片，取消勾選即不收（RPT-R03）。
+ * 顏色、字級、圓角只用共用 token。
+ */
+.report-coverage {
+  display: grid;
+  gap: 12px;
+}
+.report-coverage-layout {
+  display: grid;
+  gap: 12px;
+}
+.report-coverage ul {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.report-coverage-list,
+.report-coverage-summary {
+  min-width: 0;
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-bg-surface);
+}
+
+.report-coverage-list-heading label,
+.report-coverage-item-main {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.report-coverage-list-heading span,
+.report-coverage-item-main em,
+.report-coverage-disabled-reason,
+.report-coverage-selection-note {
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-small);
+}
+
+.report-coverage-item {
+  padding-block: var(--space-3);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.report-coverage-item-main {
+  min-height: 44px;
+}
+
+.report-coverage-item-main > span {
+  display: grid;
+  min-width: 0;
+  gap: var(--space-1);
+}
+
+.report-coverage-item-main small {
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.report-coverage-item-main em {
+  margin-inline-start: auto;
+  font-style: normal;
+}
+
+.report-coverage-item > button {
+  min-height: 44px;
+  margin-inline-start: 1.5rem;
+}
+
+.report-coverage-disabled-reason {
+  margin-inline-start: 1.5rem;
+}
+
+.report-coverage-details {
+  margin: var(--space-2) 0 0 1.5rem;
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--color-border);
+}
+
+.report-coverage-details ol {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* 編號不靠原生 list marker：Safari 會把它排進勾選框的位置。 */
+.report-coverage-details ol > li {
+  position: relative;
+  padding-inline-start: 2rem;
+}
+
+.report-coverage-point-no {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-start: 0;
+  display: flex;
+  min-height: 44px;
+  align-items: center;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-text-secondary);
+}
+
+.report-coverage-point-judgment {
+  display: block;
+  margin-block: var(--space-1) var(--space-3);
+}
+
+.report-coverage-details li p {
+  margin-block: var(--space-1);
+}
+
+.report-coverage-child-choice {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  gap: var(--space-1);
+  padding-inline: var(--space-1);
+  cursor: pointer;
+}
+
+.report-coverage-child-choice input {
+  width: 20px;
+  height: 20px;
+  flex: 0 0 auto;
+}
+
+.report-coverage-point-note {
+  margin: var(--space-1) 0 var(--space-1) 1.5rem;
+  border-inline-start: 3px solid var(--color-border-strong);
+  padding-inline-start: var(--space-2);
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.report-coverage-point-note.is-warning {
+  border-color: var(--color-status-warning);
+  color: var(--color-status-warning);
+  font-weight: 600;
+}
+
+.report-coverage-details .report-coverage-point-note {
+  margin-inline-start: 0;
+}
+
+.report-coverage-new {
+  border-radius: var(--radius-sm);
+  padding: 0 var(--space-1);
+  background: var(--color-bg-muted);
+  color: var(--color-text-primary);
+  font-size: var(--font-size-micro);
+}
+
+.report-coverage-summary .notice {
+  margin-block: var(--space-3) 0;
+}
+
+.report-coverage-summary .notice ul {
+  margin: var(--space-1) 0 0;
+  padding-inline-start: 1.25rem;
+}
+
+.report-coverage-photos {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(8rem, 1fr));
+  gap: var(--space-4) var(--space-3);
+  margin-block-start: var(--space-4);
+}
+
+.report-coverage-photos figure {
+  min-width: 0;
+  margin: 0;
+}
+
+.report-coverage-photos button {
+  display: grid;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 44px;
+  gap: var(--space-1);
+  padding: var(--space-1);
+  text-align: center;
+}
+
+.report-coverage-photos .report-coverage-child-choice {
+  white-space: nowrap;
+}
+
+.report-coverage-photos img,
+.report-coverage-photo-unavailable {
+  display: grid;
+  box-sizing: border-box;
+  width: 100%;
+  height: 90px;
+  place-items: center;
+  object-fit: contain;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  padding: 8px;
+  background: var(--color-bg-muted);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-small);
+}
+
+.report-coverage-photos figcaption {
+  padding-block: var(--space-1);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-small);
+  text-align: center;
+}
+
+.report-coverage-photo-dialog {
+  width: min(92vw, 70rem);
+  max-width: 92vw;
+  max-height: 92vh;
+  border: 1px solid var(--color-border);
+  background: var(--color-bg-surface);
+  color: var(--color-text-primary);
+}
+.report-coverage-photo-dialog > img {
+  display: block;
+  max-width: 100%;
+  max-height: 82vh;
+  margin: var(--space-3) auto 0;
+  object-fit: contain;
+}
+
+.report-coverage-summary h3 {
+  margin-top: 0;
+}
+
+.report-coverage-summary dl {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.report-coverage-summary dl div {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding-bottom: var(--space-2);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.report-coverage-summary dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+}
+@media (max-width: 48rem) {
+  .report-coverage-header {
+    align-items: flex-start;
+  }
+  .report-coverage-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .report-coverage-summary {
+    position: static;
+  }
+  .report-coverage-filters input,
+  .report-coverage-filters select {
+    min-height: 48px;
+  }
+  .report-coverage-photos img,
+  .report-coverage-photo-unavailable {
+    height: 72px;
+  }
+  .report-coverage-summary dl {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-1) var(--space-3);
+  }
+}
+@media (max-width: 24rem) {
+  .report-coverage-header {
+    flex-direction: column;
+  }
+}
+
+.report-coverage-photo-excluded {
+  display: block;
+  color: var(--color-text-secondary);
+}
+
+/* 一行摘要兼收合鈕：窄螢幕預設收合，只看這一行。 */
+.report-coverage-toggle {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  min-height: 44px;
+  text-align: start;
+}
+.report-coverage > div[hidden] {
+  display: none;
+}
+.report-coverage > div {
+  display: grid;
+  gap: var(--space-3);
+}
+
+/* 嵌在確認資料表單裡時，表單的通用規則（label 排成格線、input 滿版）
+   不能蓋掉這裡的勾選列：用較高的選擇器優先。 */
+.report-form .report-coverage .report-coverage-item-main,
+.report-form .report-coverage .report-coverage-child-choice {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-weight: 500;
+}
+.report-form .report-coverage .report-coverage-child-choice {
+  display: inline-flex;
+  gap: var(--space-1);
+}
+.report-form .report-coverage input[type='checkbox'] {
+  width: 20px;
+  min-width: 20px;
+  height: 20px;
+  min-height: 0;
+  flex: 0 0 auto;
+}
+.report-form .report-coverage li {
+  color: inherit;
+}
+
+/* 原生 fieldset 一次凍結巢狀收錄操作，避免產製中改動被成功導頁捨棄。 */
+.report-coverage-controls {
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}

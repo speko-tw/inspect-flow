@@ -93,7 +93,7 @@ export interface CoveragePoint {
   satisfied: boolean
 }
 
-/** 覆蓋狀態裡的一個查核項目；總覽照不計入項次覆蓋數。 */
+/** 覆蓋狀態裡的一個檢查表；總覽照不計入項次覆蓋數。 */
 export interface CoverageItem {
   item_id: string
   title: string

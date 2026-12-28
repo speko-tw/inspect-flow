@@ -56,6 +56,7 @@ def photo_report_references(
                 "report_id": str(report.id),
                 "document_number": series.document_number,
                 "revision_label": report.revision_label,
+                "letter": report.revision_label,
             }
         )
     return result

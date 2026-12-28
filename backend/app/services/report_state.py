@@ -351,8 +351,16 @@ def create_draft(
     actor_id: UUID,
     document_number: str | None = None,
     numbering: dict[str, str] | None = None,
+    optional_pages: list[str] | None = None,
 ) -> Report:
     """RPT-R10：保留新系列編號；預設序號含釋放歷史，不因取消倒退。"""
+    from app.services.report_optional_pages import (
+        default_optional_pages,
+        validate_optional_pages,
+    )
+
+    if optional_pages is not None:
+        optional_pages = validate_optional_pages(optional_pages)
     # 樣板鎖在專案鎖之前：移除樣板版本會等報告列，報告列的持有者又會
     # 等專案列；若先鎖專案再等樣板，三方會互相等待。
     _check_template(session, template_version_id, project_id)
@@ -420,7 +428,11 @@ def create_draft(
         )
         if last_sequence >= _MAX_REPORT_SEQUENCE:
             raise ReportStateError("NUMBER_SEQUENCE_EXHAUSTED")
-        sequence = last_sequence + 1
+        from app.models import Project
+
+        project = session.get(Project, project_id)
+        assert project is not None
+        sequence = max(last_sequence + 1, project.report_number_start or 1)
         document_number = (
             "-".join([part for part in parts if part] + [f"{sequence:03d}"])
             if parts is not None
@@ -448,6 +460,11 @@ def create_draft(
         series=series,
         project_id=project_id,
         revision=1,
+        optional_pages=(
+            default_optional_pages(session, project_id)
+            if optional_pages is None
+            else list(optional_pages)
+        ),
         template_version_id=template_version_id,
         preview_stale=False,
         created_by=actor_id,
@@ -455,6 +472,15 @@ def create_draft(
     )
     session.add(report)
     session.flush()
+    from app.models import User
+    from app.services.report_events import append_event
+
+    actor = session.get(User, actor_id)
+    assert actor is not None
+    append_event(session, report, actor, "CREATED")
+    from app.services.report_company_roles import prefill_roles
+
+    prefill_roles(session, report, actor)
     return report
 
 
@@ -667,6 +693,7 @@ def create_revision(
         project_id=current.project_id,
         revision=max(r.revision for r in siblings) + 1,
         template_version_id=active_version.id,
+        optional_pages=list(current.optional_pages or []),
         name_override=current.name_override,
         text_overrides_json=deepcopy(current.text_overrides_json),
         supersedes_report_id=current.id,
@@ -715,6 +742,13 @@ def create_revision(
         ]
     )
     session.flush()
+    from app.services.report_events import derive_numbering, series_rows
+
+    rows, events = series_rows(session, report.series_id)
+    report.letter_index, report.send_no = derive_numbering(
+        report, rows, events
+    )
+    session.flush()
     return report
 
 
@@ -760,6 +794,12 @@ def cancel_draft(
             ReportPhotoReference.issued.is_(False),
         )
     )
+    from app.models import User
+    from app.services.report_events import append_event
+
+    actor = session.get(User, actor_id)
+    assert actor is not None
+    append_event(session, report, actor, "REVISION_CANCELLED")
     session.flush()
     return keys
 
@@ -823,6 +863,13 @@ def allocate_scoped_number(
             sequence = int(match.group(1))
             if sequence <= _MAX_REPORT_SEQUENCE:
                 state.last_sequence = max(state.last_sequence, sequence)
+    from app.models import Project
+
+    project = session.get(Project, project_id)
+    assert project is not None
+    state.last_sequence = max(
+        state.last_sequence, (project.report_number_start or 1) - 1
+    )
     while state.last_sequence < _MAX_REPORT_SEQUENCE:
         state.last_sequence += 1
         state.updated_by = actor_id

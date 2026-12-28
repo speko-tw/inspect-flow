@@ -1,4 +1,5 @@
 {
+  "preview_token": "DEMO-preview-token",
   "completed_sheet_count": 3,
   "open_sheets": [
     {
@@ -9,29 +10,35 @@
         {
           "point_id": "6c1f0e0a-0000-4000-8000-0000000000c9",
           "change": "TEXT_ONLY",
-          "has_result": true
+          "has_result": true,
+          "draft_count": 0
         },
         {
           "point_id": "6c1f0e0a-0000-4000-8000-0000000000ca",
           "change": "STANDARD",
-          "has_result": true
+          "has_result": true,
+          "draft_count": 1
         },
         {
           "point_id": "6c1f0e0a-0000-4000-8000-0000000000cb",
           "change": "STRUCTURAL",
-          "has_result": true
+          "has_result": true,
+          "draft_count": 1
         },
         {
           "point_id": "6c1f0e0a-0000-4000-8000-0000000000cc",
           "change": "REMOVED",
-          "has_result": true
+          "has_result": true,
+          "draft_count": 0
         },
         {
           "point_id": "6c1f0e0a-0000-4000-8000-0000000000cd",
           "change": "ADDED",
-          "has_result": false
+          "has_result": false,
+          "draft_count": 0
         }
       ]
     }
-  ]
+  ],
+  "draft_count": 2
 }

@@ -192,7 +192,9 @@
       "description": "由現行核發版建立新版草稿，不提前取代舊版；不記錄修訂說明內容。",
       "fields": [
         "after.predecessor_id",
-        "after.revision"
+        "after.revision",
+        "after.letter",
+        "after.send_no"
       ],
       "conditions": []
     },
@@ -299,28 +301,54 @@
       "event_type": "project_zone.deleted",
       "entity_type": "project_zone",
       "description": "刪除未使用的一般位置。",
-      "fields": ["before.name"],
+      "fields": [
+        "before.name"
+      ],
       "conditions": []
     },
     {
       "event_type": "project_zone.updated",
       "entity_type": "project_zone",
       "description": "修改位置名稱或樓層，僅記實際異動欄位。",
-      "fields": ["before.name", "after.name", "before.floor", "after.floor"],
+      "fields": [
+        "before.name",
+        "after.name",
+        "before.floor",
+        "after.floor"
+      ],
       "conditions": []
     },
     {
       "event_type": "project_zone.created",
       "entity_type": "project_zone",
       "description": "建立位置，記錄樓層與種類。",
-      "fields": ["after.name", "after.floor", "after.kind"],
+      "fields": [
+        "after.name",
+        "after.floor",
+        "after.kind"
+      ],
       "conditions": []
     },
     {
       "event_type": "project_zone.active_changed",
       "entity_type": "project_zone",
       "description": "位置停用或恢復，記錄啟用狀態前後值。",
-      "fields": ["before.is_active", "after.is_active"],
+      "fields": [
+        "before.is_active",
+        "after.is_active"
+      ],
+      "conditions": []
+    },
+    {
+      "event_type": "inspection_task.checklist_applied",
+      "entity_type": "inspection_task",
+      "description": "每張實際更新的未完成查驗單記錄檢查清單變更摘要與套用選擇。",
+      "fields": [
+        "after.standard_revision",
+        "after.changes",
+        "after.apply_to_open_sheets",
+        "after.reinspect"
+      ],
       "conditions": []
     },
     {
@@ -335,6 +363,120 @@
         "after.place_note",
         "after.description",
         "after.severity"
+      ],
+      "conditions": []
+    },
+    {
+      "event_type": "inspection_task.updated",
+      "entity_type": "inspection_task",
+      "description": "修改未完成查驗單的可改欄位，只列有變動欄位的前後值。",
+      "fields": [
+        "before.name",
+        "after.name",
+        "before.system",
+        "after.system",
+        "before.phase",
+        "after.phase",
+        "before.due_date",
+        "after.due_date",
+        "before.batch_id",
+        "after.batch_id",
+        "before.zone_id",
+        "after.zone_id",
+        "before.location_text",
+        "after.location_text"
+      ],
+      "conditions": []
+    },
+    {
+      "event_type": "inspection_task.basics_corrected",
+      "entity_type": "inspection_task",
+      "description": "已完成查驗單更正基本資料，只列有變動欄位的前後值，並記原因。",
+      "fields": [
+        "before.name",
+        "after.name",
+        "before.zone_id",
+        "after.zone_id",
+        "before.location_text",
+        "after.location_text",
+        "before.delivery_no",
+        "after.delivery_no",
+        "before.inspection_date",
+        "after.inspection_date",
+        "after.reason"
+      ],
+      "conditions": []
+    },
+    {
+      "event_type": "report.sent",
+      "entity_type": "report",
+      "description": "報告登記與設定變更，同交易保留安全欄位。",
+      "fields": [
+        "after.letter",
+        "after.send_no"
+      ],
+      "conditions": []
+    },
+    {
+      "event_type": "report.owner_responded",
+      "entity_type": "report",
+      "description": "報告登記與設定變更，同交易保留安全欄位。",
+      "fields": [
+        "after.letter",
+        "after.send_no",
+        "after.response",
+        "after.reply_channel"
+      ],
+      "conditions": []
+    },
+    {
+      "event_type": "report.paper_returned",
+      "entity_type": "report",
+      "description": "報告登記與設定變更，同交易保留安全欄位。",
+      "fields": [
+        "after.letter",
+        "after.send_no"
+      ],
+      "conditions": []
+    },
+    {
+      "event_type": "report.print_ready_marked",
+      "entity_type": "report",
+      "description": "報告登記與設定變更，同交易保留安全欄位。",
+      "fields": [
+        "after.letter",
+        "after.send_no"
+      ],
+      "conditions": []
+    },
+    {
+      "event_type": "report.event_voided",
+      "entity_type": "report",
+      "description": "報告登記與設定變更，同交易保留安全欄位。",
+      "fields": [
+        "after.letter",
+        "after.send_no",
+        "after.voided_kind"
+      ],
+      "conditions": []
+    },
+    {
+      "event_type": "report.default_template_changed",
+      "entity_type": "report",
+      "description": "報告登記與設定變更，同交易保留安全欄位。",
+      "fields": [
+        "before.default_template_id",
+        "after.default_template_id"
+      ],
+      "conditions": []
+    },
+    {
+      "event_type": "report.number_start_changed",
+      "entity_type": "report",
+      "description": "報告登記與設定變更，同交易保留安全欄位。",
+      "fields": [
+        "before.report_number_start",
+        "after.report_number_start"
       ],
       "conditions": []
     }

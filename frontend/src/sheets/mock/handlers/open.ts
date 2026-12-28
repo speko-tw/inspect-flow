@@ -87,6 +87,16 @@ function validateRows(ctx: Ctx, body: OpenBatchRequest): HttpFieldError[] {
         code: 'inspection_task.invalid_batch',
       })
     }
+    // 後端：來源單不存在（已刪除）回 /rows/N/from_task_id 欄位錯誤。
+    if (
+      row.from_task_id &&
+      !world.sheets.some((item) => item.id === row.from_task_id)
+    ) {
+      fields.push({
+        path: `/rows/${r}/from_task_id`,
+        code: 'field.invalid',
+      })
+    }
     if (row.inspection_type === 'INTAKE' && row.phase) {
       fields.push({ path: `/rows/${r}/phase`, code: 'field.invalid' })
     }

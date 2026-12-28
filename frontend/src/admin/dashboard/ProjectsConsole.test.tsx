@@ -14,6 +14,10 @@ import DashboardPage from './DashboardPage'
 const api = vi.hoisted(() => ({
   listConsole: vi.fn(),
   listOverduePlans: vi.fn(),
+  listOverdueSheets: vi.fn(),
+}))
+vi.mock('./overdueSheetsApi', () => ({
+  listOverdueSheets: api.listOverdueSheets,
 }))
 vi.mock('./consoleApi', () => api)
 vi.mock('./api', async (original) => ({
@@ -201,13 +205,31 @@ it('舊分頁晚回應不混入新搜尋結果', async () => {
   )
 })
 
-it('專案管理顯示逾期查驗單過渡提示，不呼叫舊端點', async () => {
+it('專案管理顯示逾期查驗單明細，用該專案範圍讀取', async () => {
+  api.listOverdueSheets.mockResolvedValue({
+    items: [
+      {
+        project_id: project.project_id,
+        project_name: project.name,
+        sheet_id: 's-overdue',
+        name: 'DEMO 逾期查驗單',
+        due_date: '2026-12-20',
+        overdue_days: 8,
+        status: 'IN_PROGRESS',
+        assignee_name: '林查核',
+      },
+    ],
+    next_cursor: null,
+  })
   setup()
   await screen.findByRole('link', { name: project.name })
   fireEvent.click(screen.getByRole('button', { name: '管理專案' }))
   expect(
     await screen.findByRole('heading', { name: '查核逾期' }),
   ).toBeInTheDocument()
-  expect(screen.getByText('逾期查驗單明細製作中。')).toBeVisible()
+  expect(
+    await screen.findByRole('link', { name: 'DEMO 逾期查驗單' }),
+  ).toBeVisible()
+  expect(api.listOverdueSheets).toHaveBeenCalledWith(project.project_id)
   expect(api.listOverduePlans).not.toHaveBeenCalled()
 })

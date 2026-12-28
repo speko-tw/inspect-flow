@@ -1,7 +1,7 @@
 """RPT-AC09、AC19、AC24：合成資料，經正式 migration 寫入雙資料庫。"""
 
 from contextlib import contextmanager
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from hashlib import sha256
 from io import BytesIO
 from pathlib import Path
@@ -12,7 +12,9 @@ from alembic.config import Config
 from fastapi.testclient import TestClient
 from PIL import Image
 from sqlalchemy import (
+    ColumnDefault,
     Engine,
+    Uuid,
     event,
     func,
     insert,
@@ -38,6 +40,7 @@ from app.models import (
     ProjectInspectionItem,
     Report,
     ReportCompanyRoleMapping,
+    ReportEvent,
     ReportGenerationAttempt,
     ReportPhotoBlob,
     ReportPhotoReference,
@@ -96,6 +99,7 @@ _MODELS = (
     ReportCompanyRoleMapping,
     ReportPhotoBlob,
     ReportPhotoReference,
+    ReportEvent,
 )
 
 
@@ -132,14 +136,42 @@ def world(db_url):
 
 
 @pytest.fixture
-def pre_m1_world(db_url):
+def pre_m1_world(db_url, monkeypatch):
     """在 M1 父版建立報告資料，尚未執行 domain reset。"""
     command.upgrade(Config(str(_CONFIG)), _PRE_M1)
     engine = create_engine_from_settings(db_url)
     with Session(engine) as session:
         actor = create_root_user_with_company(session, "RPT898-HISTORY")
+        from tests.db.historical_models import bind_historical_models
+
+        historical_models: dict = {"Project": Project}
+        historical_models["Report"] = Report
+        bind_historical_models(historical_models, session.connection())
+        historical_project = historical_models["Project"]
+        historical_report = historical_models["Report"]
+        historical_report.__table__.c.issued_by.type = Uuid()
+        default_attribute = "default"
+        setattr(
+            historical_report.__table__.c.text_overrides_json,
+            default_attribute,
+            ColumnDefault(dict),
+        )
+        series_attribute = "series"
+        setattr(
+            historical_report,
+            series_attribute,
+            property(
+                fset=lambda report, series: setattr(
+                    report, "series_id", series.id
+                )
+            ),
+        )
+        from app.services import report_state
+
+        monkeypatch.setattr(report_state, "Report", historical_report)
+        session.info["historical_report_model"] = historical_report
         audit = dict(created_by=actor.id, updated_by=actor.id)
-        project = Project(
+        project = historical_project(
             project_code="RPT898-HISTORY",
             name="示範工程",
             client_name="示範業主",
@@ -166,6 +198,41 @@ def pre_m1_world(db_url):
 
 def _draft(world, number=None):
     session, actor, project, _, version = world
+    historical = session.info.get("historical_report_model")
+    if historical is not None:
+        # 升降版種子只用當時的schema；現行service依賴M3設定及事件，
+        # 不能要求舊資料庫已有未來欄位或表。現行狀態測試仍走正式service。
+        assert number is None
+        audit = dict(created_by=actor.id, updated_by=actor.id)
+        session.add(
+            ReportSequence(
+                project_id=project.id,
+                scope_key="",
+                last_sequence=1,
+                **audit,
+            )
+        )
+        series = ReportSeries(
+            project_id=project.id,
+            document_number="RPT-000001",
+            **audit,
+        )
+        session.add(series)
+        session.flush()
+        report = historical(
+            series_id=series.id,
+            project_id=project.id,
+            revision=1,
+            template_version_id=version.id,
+            status="DRAFT",
+            form_revision=1,
+            preview_stale=False,
+            text_overrides_json={},
+            **audit,
+        )
+        session.add(report)
+        session.flush()
+        return report
     return create_draft(
         session,
         project_id=project.id,
@@ -948,7 +1015,67 @@ def test_schema_fields_and_circular_foreign_keys(world):
     ):
         assert fk in {f["name"] for f in inspector.get_foreign_keys(table)}
     assert "document_number" not in Report.__table__.columns
-    assert len(_MODELS) == 11
+    assert len(_MODELS) == 12
+
+
+def test_print_ready_event_database_constraints(world):
+    """RPT-AC72：PRINT_READY/PRINT 可寫入，錯誤觀眾或槽位會被拒絕。"""
+    session, actor, project, *_ = world
+    report = _draft(world)
+    session.flush()
+    valid = ReportEvent(
+        project_id=project.id,
+        series_id=report.series_id,
+        report_id=report.id,
+        kind="PRINT_READY",
+        audience="INTERNAL",
+        occurred_on=date(2026, 1, 1),
+        slot="PRINT",
+        slot_no=1,
+        actor_id=actor.id,
+        actor_name="示範使用者",
+        created_at=_NOW,
+    )
+    session.add(valid)
+    session.flush()
+
+    with pytest.raises(IntegrityError):
+        with session.begin_nested():
+            session.add(
+                ReportEvent(
+                    project_id=project.id,
+                    series_id=report.series_id,
+                    report_id=report.id,
+                    kind="PRINT_READY",
+                    audience="EXTERNAL",
+                    occurred_on=date(2026, 1, 1),
+                    slot="PRINT",
+                    slot_no=2,
+                    actor_id=actor.id,
+                    actor_name="示範使用者",
+                    created_at=_NOW,
+                )
+            )
+            session.flush()
+
+    with pytest.raises(IntegrityError):
+        with session.begin_nested():
+            session.add(
+                ReportEvent(
+                    project_id=project.id,
+                    series_id=report.series_id,
+                    report_id=report.id,
+                    kind="PRINT_READY",
+                    audience="INTERNAL",
+                    occurred_on=date(2026, 1, 1),
+                    slot="PAPER_RETURN",
+                    slot_no=3,
+                    actor_id=actor.id,
+                    actor_name="示範使用者",
+                    created_at=_NOW,
+                )
+            )
+            session.flush()
 
 
 def test_initial_cancel_reuses_number_with_new_series_and_tombstone(world):
@@ -1417,6 +1544,7 @@ def test_revision_only_supersedes_after_success_and_cancel_rollback(world):
 def test_create_revision_copies_report_form_values_and_selections(world):
     session, actor, *_ = world
     first = _draft(world)
+    first.optional_pages = ["cover", "owner_form"]
     first.name_override = "核發名稱"
     first.text_overrides_json = {"header.project": "核發工程"}
     _issue(world, first)
@@ -1443,6 +1571,8 @@ def test_create_revision_copies_report_form_values_and_selections(world):
     assert revision.id is not None
     revision_id = revision.id
 
+    assert revision.optional_pages == ["cover", "owner_form"]
+    assert revision.optional_pages is not first.optional_pages
     assert revision.name_override == "核發名稱"
     assert revision.text_overrides_json == {"header.project": "核發工程"}
     copied_selection = session.scalar(
@@ -1450,9 +1580,17 @@ def test_create_revision_copies_report_form_values_and_selections(world):
     )
     copied_role = session.scalar(
         select(ReportCompanyRoleMapping).where(
-            ReportCompanyRoleMapping.report_id == revision.id
+            ReportCompanyRoleMapping.report_id == revision.id,
+            ReportCompanyRoleMapping.role_key == "owner",
         )
     )
+    assert set(
+        session.scalars(
+            select(ReportCompanyRoleMapping.role_key).where(
+                ReportCompanyRoleMapping.report_id == revision.id
+            )
+        )
+    ) == {"owner", "contractor", "supervisor"}
     assert copied_selection is not None
     assert (
         copied_selection.source_record_id,
@@ -1832,9 +1970,10 @@ def test_migration_roundtrip_preserves_sources_with_populated_report_tables(
         )
         assert saved_actor == actor_id
     command.upgrade(cfg, _PRE_M1)
-    assert {m.__tablename__ for m in _MODELS} <= set(
-        inspect(engine).get_table_names()
-    )
+    historical_tables = {m.__tablename__ for m in _MODELS} - {
+        ReportEvent.__tablename__
+    }
+    assert historical_tables <= set(inspect(engine).get_table_names())
 
 
 def test_concurrent_reversed_photo_batches_share_blobs_without_deadlock(

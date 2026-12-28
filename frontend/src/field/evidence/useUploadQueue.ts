@@ -44,13 +44,18 @@ export function useUploadQueue(
   useEffect(
     () =>
       subscribe((entry) => {
-        if (entry.taskId === taskId) callback.current?.(entry.localId, entry)
+        if (entry.taskId === taskId && !entry.deficiencyId)
+          callback.current?.(entry.localId, entry)
       }),
     [subscribe, taskId],
   )
 
+  // 改善照片有獨立缺失歸屬，不進一般照片的補項目流程（SHT-R75）。
   const uploads = useMemo(
-    () => queue.entries.filter((entry) => entry.taskId === taskId),
+    () =>
+      queue.entries.filter(
+        (entry) => entry.taskId === taskId && !entry.deficiencyId,
+      ),
     [queue.entries, taskId],
   )
   const enqueue = useCallback(

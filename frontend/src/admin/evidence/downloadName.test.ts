@@ -20,7 +20,7 @@ const photo = {
 
 describe('photoDownloadName', () => {
   it('identifies the source and photo for both versions', () => {
-    const stem = '示範工程_管線檢查_項次1+2_20261002-1100_a1234567'
+    const stem = '示範工程_管線檢查_檢查項目1+2_20261002-1100_a1234567'
     expect(photoDownloadName(photo, 'office')).toBe(`${stem}_內業版.jpg`)
     expect(photoDownloadName(photo, 'field')).toBe(`${stem}_現場版.jpg`)
     expect(
@@ -28,13 +28,13 @@ describe('photoDownloadName', () => {
     ).toContain('_總覽_')
     expect(
       photoDownloadName({ ...photo, point_sequences: [] }, 'office'),
-    ).toContain('_項次未記錄_')
+    ).toContain('_檢查項目未記錄_')
     expect(
       photoDownloadName(
         { ...photo, point_sequences: [], point_ids: [] },
         'office',
       ),
-    ).toContain('_未對應項次_')
+    ).toContain('_未對應檢查項目_')
   })
 
   it('uses the rendered inspection time when capture time is missing', () => {
@@ -43,7 +43,7 @@ describe('photoDownloadName', () => {
     ).toContain('_20261002-1100_a1234567_')
     expect(
       photoDownloadName({ ...photo, point_sequences: [10, 2] }, 'office'),
-    ).toContain('_項次2+10_')
+    ).toContain('_檢查項目2+10_')
   })
 
   it.each([
@@ -89,7 +89,7 @@ describe('photoDownloadName', () => {
     )
     expect(value).not.toMatch(/[\\/:*?"<>|\p{Cc}\p{Cf}]/u)
     expect(value).not.toMatch(/^[ .]|[ .]$/u)
-    expect(value).toContain('_未記錄項目_')
+    expect(value).toContain('_未記錄檢查表_')
     expect(value).not.toMatch(/不應出現在檔名|secret/)
     expect(value.endsWith('_內業版.jpg')).toBe(true)
   })
@@ -114,7 +114,7 @@ describe('photoDownloadName', () => {
     expect(value).not.toMatch(/point-a|point-b/)
     expect(value).toContain('等100項_')
     expect(photoDownloadName({ ...photo, labels: {} }, 'office')).toMatch(
-      /^未記錄工程_未記錄項目_/,
+      /^未記錄工程_未記錄檢查表_/,
     )
   })
 })

@@ -3,12 +3,12 @@ import { projectLockLabel } from '../../projects/lifecycle'
 import type { FieldInspectionResult } from '../api'
 import type { Point } from './resultTypes'
 
-/** 無障礙動作名稱：帶上項次號與標題，讓讀屏使用者分得出是哪一項。 */
+/** 無障礙動作名稱：帶上檢查項目號與標題，讓讀屏使用者分得出是哪一項。 */
 export function pointActionLabel(
   action: string,
   point: Point | undefined,
 ): string {
-  return `${action}，項次 ${point?.sequence}：${point?.title}`
+  return `${action}，檢查項目 ${point?.sequence}：${point?.title}`
 }
 
 /** CMV-R22：完成端點依 Unicode 字元數驗證代登姓名長度。 */
@@ -32,14 +32,17 @@ function joinCopy(...parts: string[]) {
 /** 結果區共用的固定文案。 */
 export const resultCopy = {
   loadError: joinCopy('無法載入查核結果，', '請重新整理後再試。'),
-  conflictError: joinCopy('這個項次已被其他人修改，', '請重新載入後再作答。'),
+  conflictError: joinCopy(
+    '這個檢查項目已被其他人修改，',
+    '請重新載入後再作答。',
+  ),
   saveError: joinCopy(
     '無法儲存，請稍後再試；',
     '你填寫的內容仍保留在畫面上。',
   ),
-  completionNotice: '任務已完成。',
+  completionNotice: '查驗已完成。',
   oldTask: joinCopy(
-    '這筆舊任務在逐項結果功能上線前已完成，',
+    '這張舊查驗單在逐項結果功能上線前已完成，',
     '沒有逐項結果可供查看。',
   ),
   unsavedError: joinCopy(

@@ -7,6 +7,7 @@ import {
   listAllPages as listAllHttpPages,
   request as httpRequest,
   type PageParams,
+  type RequestOptions,
 } from '../http'
 import { ManagementApiError } from '../shared/managementApiError'
 
@@ -271,8 +272,12 @@ export interface BatchUserStatusInput {
   restore?: BatchUserStatusItem[]
 }
 
-export function request<T>(path: string, init?: RequestInit): Promise<T> {
-  return httpRequest<T>(path, init, ManagementApiError)
+export function request<T>(
+  path: string,
+  init?: RequestInit,
+  options?: RequestOptions,
+): Promise<T> {
+  return httpRequest<T>(path, init, ManagementApiError, options)
 }
 
 /** 人員與公司頁寫入的期限：超過就說「還不確定有沒有存到」，不自動重送。 */

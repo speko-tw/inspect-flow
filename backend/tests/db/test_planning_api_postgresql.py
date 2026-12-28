@@ -47,9 +47,11 @@ from tests.api.test_inspection_planning_api import (
 from tests.api.test_planning_query_counts import (
     _create_permission_test_project,
 )
+from tests.api.test_sheet_actions import assert_patch_requires_the_version
 from tests.api.test_task_inspection_level import (
     assert_inspection_level_flow,
 )
+from tests.api.wire_time_guard import guard_clients
 from tests.db.conftest import build_root_user
 
 _BACKEND_DIR = Path(__file__).resolve().parents[2]
@@ -178,6 +180,7 @@ def test_field_task_list_permissions_cursor_and_response_on_database(
         assert response.status_code == 200, response.text
         page = response.json()
         for row in page["items"]:
+            # SHT-R88：現場清單改用 Sheet 子集，仍精確檢查全部公開欄位。
             assert set(row) == {
                 "id",
                 "project_id",
@@ -185,19 +188,23 @@ def test_field_task_list_permissions_cursor_and_response_on_database(
                 "project_lifecycle_state",
                 "name",
                 "status",
-                "dispatched_at",
-                "location",
+                "inspection_type",
+                "system",
+                "zone",
+                "location_text",
+                "assignee",
                 "suggested_assignee",
-                "item_summary",
-                "has_defects",
-                "defect_count",
-                "improved_count",
-                "inspection_date",
+                "started_by",
+                "dispatched_at",
+                "completed_at",
+                "due_date",
+                "overdue",
                 "progress",
-                "row_version",
+                "deficiency",
+                "photo_count",
             }
             assert row["project_lifecycle_state"] == "ACTIVE"
-            assert row["improved_count"] == 0
+            assert row["deficiency"] == {"total": 0, "open": 0}
         seen.extend(row["id"] for row in page["items"])
         cursor = page["next_cursor"]
         if cursor is None:
@@ -254,7 +261,7 @@ def test_project_progress_sort_filters_and_cursors_on_postgresql(
             task.cancelled_by = cancelled_by
         if index in (1, 2, 6):
             # 開單來源不允許 Task 標記需要重新查核；保留當前值作正向
-            # PostgreSQL 持久化檢查，filter 對 true 必須回空集合。
+            # PostgreSQL 持久化檢查；舊重查篩選在下方另驗拒絕。
             item = db_session.scalar(
                 select(TaskInspectionItem).where(
                     TaskInspectionItem.task_id == task_id
@@ -263,21 +270,14 @@ def test_project_progress_sort_filters_and_cursors_on_postgresql(
             assert item is not None and item.needs_reinspection is False
     db_session.commit()
 
-    expected = [
-        task_ids[1],
-        task_ids[0],
-        task_ids[3],
-        task_ids[2],
-        task_ids[6],
-        task_ids[4],
-        task_ids[5],
-    ]
-    # IP-R18：草稿以 created_at 排序，剛好位於頁尾時 cursor 仍須續頁。
-    draft_tail = world["admin"].get(prefix, params={"limit": 2})
+    # SHT-R81：待填優先，進行中與草稿同組，組內依建立時間升冪。
+    # ALL 不包含已作廢；下方另以 VOIDED 驗證它仍保留。
+    expected = [task_ids[i] for i in (1, 6, 5, 0, 2, 3)]
+    # 草稿剛好位於頁尾時，cursor 仍須續到同組的進行中單。
+    draft_tail = world["admin"].get(prefix, params={"limit": 4})
     assert draft_tail.status_code == 200, draft_tail.text
     assert [UUID(row["id"]) for row in draft_tail.json()["items"]] == [
-        task_ids[1],
-        task_ids[0],
+        task_ids[i] for i in (1, 6, 5, 0)
     ]
     assert draft_tail.json()["items"][-1]["dispatched_at"] is None
     after_draft = world["admin"].get(
@@ -285,8 +285,8 @@ def test_project_progress_sort_filters_and_cursors_on_postgresql(
     )
     assert after_draft.status_code == 200, after_draft.text
     assert [UUID(row["id"]) for row in after_draft.json()["items"]] == [
-        task_ids[3],
         task_ids[2],
+        task_ids[3],
     ]
 
     seen: list[UUID] = []
@@ -304,15 +304,9 @@ def test_project_progress_sort_filters_and_cursors_on_postgresql(
     assert seen == expected
 
     for filters, matching in (
-        ({"status": "PENDING"}, [task_ids[1], task_ids[6], task_ids[5]]),
-        (
-            {"needs_reinspection": "true"},
-            [],
-        ),
-        (
-            {"status": "PENDING", "needs_reinspection": "true"},
-            [],
-        ),
+        ({"view": "PENDING"}, [task_ids[i] for i in (1, 6, 5)]),
+        ({"view": "VOIDED"}, [task_ids[4]]),
+        ({"view": "IN_PROGRESS"}, [task_ids[2]]),
     ):
         actual: list[UUID] = []
         filtered_cursor = None
@@ -332,14 +326,23 @@ def test_project_progress_sort_filters_and_cursors_on_postgresql(
         world["admin"].get(prefix, params={"limit": 1}).json()["next_cursor"]
     )
     for filters in (
-        {"status": "PENDING"},
-        {"needs_reinspection": "true"},
-        {"status": "PENDING", "needs_reinspection": "true"},
+        {"view": "PENDING"},
+        {"view": "VOIDED"},
+        {"view": "IN_PROGRESS"},
     ):
         invalid = world["admin"].get(
             prefix, params={**filters, "cursor": all_cursor}
         )
         assert invalid.status_code == 422, invalid.text
+
+    # 計畫層的重查旗標已撤回，不能默默忽略舊篩選。
+    for filters in (
+        {"status": "PENDING"},
+        {"needs_reinspection": "true"},
+        {"status": "PENDING", "needs_reinspection": "true"},
+    ):
+        rejected = world["admin"].get(prefix, params=filters)
+        assert rejected.status_code == 422, rejected.text
 
 
 def test_assignee_candidates_union_and_created_at_id_cursor(
@@ -463,6 +466,19 @@ def _field_task_ids(client, prefix: str, params: dict[str, str]) -> list[str]:
             return seen
 
 
+def _prepare_checklist_patch(client, url: str, payload: dict) -> dict:
+    """用清單開啟版本為相同提案取得真預覽 token。"""
+    list_url = url.rsplit("/", 1)[0]
+    listed = client.get(list_url, params={"include": "points"})
+    assert listed.status_code == 200, listed.text
+    item_id = url.rsplit("/", 1)[1]
+    item = next(row for row in listed.json()["items"] if row["id"] == item_id)
+    body = {**payload, "content_version": item["content_version"]}
+    preview = client.post(url + ":preview-change", json=body)
+    assert preview.status_code == 200, preview.text
+    return {**body, "preview_token": preview.json()["preview_token"]}
+
+
 def test_patch_bound_field_unit_update_preserves_fk_and_snapshot(
     db_session: Session, make_client, request: pytest.FixtureRequest
 ):
@@ -473,9 +489,10 @@ def test_patch_bound_field_unit_update_preserves_fk_and_snapshot(
     admin = world["admin"]
     item = world["item"]
     url = f"/api/v1/projects/{world['project'].id}/inspection-items/{item.id}"
-    created = admin.patch(
+    created_body = _prepare_checklist_patch(
+        admin,
         url,
-        json={
+        {
             "inspection_points": [
                 {
                     "sequence": 1,
@@ -504,6 +521,7 @@ def test_patch_bound_field_unit_update_preserves_fk_and_snapshot(
             ]
         },
     )
+    created = admin.patch(url, json=created_body)
     assert created.status_code == 200, created.text
     point = created.json()["inspection_points"][0]
     field = point["measurement_fields"][0]
@@ -514,10 +532,12 @@ def test_patch_bound_field_unit_update_preserves_fk_and_snapshot(
     # 先建立 Task，驗證 reinspect 更新會重拍且保留欄位來源 ID。
     task = _create_sheet(world, "資料庫任務快照", checklist_id=item.id)
 
-    updated = admin.patch(
+    updated_body = _prepare_checklist_patch(
+        admin,
         url,
-        json={
+        {
             "reinspect": True,
+            "apply_to_open_sheets": True,
             "inspection_points": [
                 {
                     "id": str(point_id),
@@ -544,6 +564,7 @@ def test_patch_bound_field_unit_update_preserves_fk_and_snapshot(
             ],
         },
     )
+    updated = admin.patch(url, json=updated_body)
     assert updated.status_code == 200, updated.text
     updated_point = updated.json()["inspection_points"][0]
     assert UUID(updated_point["id"]) == point_id
@@ -566,37 +587,54 @@ def test_patch_bound_field_unit_update_preserves_fk_and_snapshot(
 
     task_detail = admin.get(f"/api/v1/inspection-tasks/{task['id']}")
     assert task_detail.status_code == 200, task_detail.text
-    snapshot_point = task_detail.json()["items"][0]["current_snapshot"][
-        "inspection_points"
-    ][0]
-    assert snapshot_point["measurement_fields"][0]["id"] == str(field_id)
+    snapshot_point = task_detail.json()["points"][0]
+    assert snapshot_point["measurement_fields"][0]["field_id"] == str(field_id)
     assert snapshot_point["measurement_fields"][0]["unit"] == "cm"
     assert snapshot_point["numeric_standard"]["unit"] == "cm"
-    snapshot_point_row = db_session.scalar(
-        select(TaskSnapshotPoint)
-        .join(
-            TaskRequirementSnapshot,
-            TaskRequirementSnapshot.id == TaskSnapshotPoint.snapshot_id,
-        )
-        .join(
-            TaskInspectionItem,
-            TaskInspectionItem.id
-            == TaskRequirementSnapshot.task_inspection_item_id,
-        )
-        .where(
-            TaskInspectionItem.task_id == UUID(task["id"]),
-            TaskSnapshotPoint.source_point_id == point_id,
+    task_item_id = db_session.scalar(
+        select(TaskInspectionItem.id).where(
+            TaskInspectionItem.task_id == UUID(task["id"])
         )
     )
-    assert snapshot_point_row is not None
-    snapshot_standard = db_session.scalar(
+    assert task_item_id is not None
+    current_snapshot = db_session.scalars(
+        select(TaskRequirementSnapshot).where(
+            TaskRequirementSnapshot.task_inspection_item_id == task_item_id,
+            TaskRequirementSnapshot.is_current.is_(True),
+        )
+    ).one()
+    snapshot_point_row = db_session.scalars(
+        select(TaskSnapshotPoint).where(
+            TaskSnapshotPoint.snapshot_id == current_snapshot.id,
+            TaskSnapshotPoint.source_point_id == point_id,
+        )
+    ).one()
+    snapshot_standard = db_session.scalars(
         select(TaskSnapshotNumericStandard).where(
             TaskSnapshotNumericStandard.point_id == snapshot_point_row.id
         )
-    )
-    assert snapshot_standard is not None
+    ).one()
     assert snapshot_standard.source_measurement_field_id == field_id
     assert snapshot_standard.measurement_field_unit == "cm"
+
+    historical_snapshot = db_session.scalars(
+        select(TaskRequirementSnapshot).where(
+            TaskRequirementSnapshot.task_inspection_item_id == task_item_id,
+            TaskRequirementSnapshot.is_current.is_(False),
+        )
+    ).one()
+    historical_point_row = db_session.scalars(
+        select(TaskSnapshotPoint).where(
+            TaskSnapshotPoint.snapshot_id == historical_snapshot.id,
+            TaskSnapshotPoint.source_point_id == point_id,
+        )
+    ).one()
+    historical_standard = db_session.scalars(
+        select(TaskSnapshotNumericStandard).where(
+            TaskSnapshotNumericStandard.point_id == historical_point_row.id
+        )
+    ).one()
+    assert historical_standard.measurement_field_unit == "mm"
 
 
 def test_task_inspection_level_flow_on_database(
@@ -810,3 +848,11 @@ def test_company_mutation_lock_blocks_competing_writer(
             finally:
                 first.rollback()
             future.result(timeout=3)
+
+
+def test_sheet_patch_requires_the_row_version_on_database(
+    db_session: Session, make_client
+):
+    """T9b：PATCH 必須帶 expected_row_version；舊版本回 409 且不蓋新值。"""
+    world = guard_clients(_planning_world(db_session, make_client))
+    assert_patch_requires_the_version(db_session, world)

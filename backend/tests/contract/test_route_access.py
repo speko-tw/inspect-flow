@@ -170,6 +170,11 @@ def test_issue_275_routes_declare_the_specified_access_levels() -> None:
         "GET",
         "/api/v1/projects/{project_id}/report-preview/sources",
     )
+    report_source_routes = {
+        report_preview_sources,
+        ("POST", "/api/v1/projects/{project_id}/reports:expand"),
+        ("POST", "/api/v1/projects/{project_id}/reports:batch-create"),
+    }
     batch_member_roles = (
         "POST",
         "/api/v1/projects/{project_id}/members:batch-roles",
@@ -288,6 +293,12 @@ def test_issue_275_routes_declare_the_specified_access_levels() -> None:
         assert declaration.level is AccessLevel.PROJECT_PERMISSION
         assert declaration.permission_code == permission
     planning_routes = {
+        ("GET", "/api/v1/projects/{project_id}/templates"),
+        (
+            "POST",
+            "/api/v1/projects/{project_id}/inspection-items/"
+            "{project_inspection_item_id}:preview-change",
+        ),
         ("POST", "/api/v1/projects/{project_id}/zones:batch-create"),
         ("GET", "/api/v1/projects/{project_id}/inspection-batches"),
         ("POST", "/api/v1/projects/{project_id}/inspection-batches"),
@@ -346,26 +357,48 @@ def test_issue_275_routes_declare_the_specified_access_levels() -> None:
         ("POST", issuance_prefix + ":revise"): "report.issue",
         ("GET", issuance_prefix + "/history"): "report.read_history",
         ("GET", issuance_prefix + "/issued.{extension}"): "report.read",
+        ("POST", issuance_prefix + "/events"): "report.issue",
+        ("POST", issuance_prefix + "/events/{event_id}:void"): "report.issue",
+        ("GET", issuance_prefix + "/events"): "report.read_history",
+        (
+            "GET",
+            "/api/v1/projects/{project_id}/report-defaults",
+        ): "report.generate",
+        (
+            "PATCH",
+            "/api/v1/projects/{project_id}/report-defaults",
+        ): "report.issue",
     }
-    assert set(routes) == member_routes | set(
-        company_routes
-    ) | lifecycle_routes | roster_routes | report_routes | set(
-        issuance_routes
-    ) | {
-        manager_assignment,
-        manager_candidates,
-        project_update,
-        create_project,
-        cross_project_list,
-        planning_project_get,
-        workflow_summary,
-        report_preview_sources,
-        batch_member_roles,
-        apply_template,
-        save_template,
-        list_inspection_items,
-        ("POST", "/api/v1/projects/{project_id}/template-suggestions"),
-    } | planning_routes | set(sheet_open_routes)
+    assert (
+        set(routes)
+        == member_routes
+        | set(company_routes)
+        | lifecycle_routes
+        | roster_routes
+        | report_routes
+        | set(issuance_routes)
+        | {
+            manager_assignment,
+            manager_candidates,
+            project_update,
+            create_project,
+            cross_project_list,
+            planning_project_get,
+            workflow_summary,
+            report_preview_sources,
+            batch_member_roles,
+            apply_template,
+            save_template,
+            list_inspection_items,
+            ("POST", "/api/v1/projects/{project_id}/template-suggestions"),
+            # T14：清單統計與進貨數量（進貨數量由處理函式限定經理與查閱）。
+            ("GET", "/api/v1/projects/{project_id}/inspection-task-stats"),
+            ("GET", "/api/v1/projects/{project_id}/intake-quantities"),
+        }
+        | planning_routes
+        | set(sheet_open_routes)
+        | report_source_routes
+    )
     for route, code in company_routes.items():
         declaration = routes[route]
         assert declaration is not None
@@ -439,9 +472,11 @@ def test_issue_275_routes_declare_the_specified_access_levels() -> None:
     declaration = routes[workflow_summary]
     assert declaration is not None
     assert declaration.level is AccessLevel.LOGIN_REQUIRED
-    declaration = routes[report_preview_sources]
-    assert declaration is not None
-    assert declaration.level is AccessLevel.LOGIN_REQUIRED
+    for route in report_source_routes:
+        declaration = routes[route]
+        assert declaration is not None
+        assert declaration.level is AccessLevel.PROJECT_PERMISSION
+        assert declaration.permission_code == "report.generate"
     # ADM-R13 adds batch role replacement under the same project access
     # requirement as individual member role changes.
     declaration = routes[batch_member_roles]
@@ -477,6 +512,9 @@ def test_issue_275_routes_declare_the_specified_access_levels() -> None:
         elif route[0] in {"POST", "PATCH", "DELETE"} and "/zones" in route[1]:
             assert declaration.level is AccessLevel.PROJECT_PERMISSION
             assert declaration.permission_code == "project_zone.manage"
+        elif route == ("GET", "/api/v1/projects/{project_id}/templates"):
+            assert declaration.level is AccessLevel.PROJECT_PERMISSION
+            assert declaration.permission_code == "template.apply"
         elif "/inspection-batches" in route[1]:
             assert declaration.level is AccessLevel.PROJECT_PERMISSION
             assert declaration.permission_code == (
@@ -487,10 +525,17 @@ def test_issue_275_routes_declare_the_specified_access_levels() -> None:
         elif route == ("GET", "/api/v1/projects/{project_id}/zones"):
             assert declaration.level is AccessLevel.PROJECT_PERMISSION
             assert declaration.permission_code == "project_zone.read"
+        elif route in {
+            ("GET", "/api/v1/projects/{project_id}/inspection-tasks"),
+            ("GET", "/api/v1/projects/{project_id}/inspection-task-stats"),
+        }:
+            # T14：清單與統計在路由層就擋掉沒有讀取權限的人。
+            assert declaration.level is AccessLevel.PROJECT_PERMISSION
+            assert declaration.permission_code == "inspection_task.read"
         elif route[0] == "GET" and "/inspection-items/" in route[1]:
             assert declaration.level is AccessLevel.PROJECT_PERMISSION
             assert (
-                declaration.permission_code == "project_inspection_item.edit"
+                declaration.permission_code == "project_inspection_item.read"
             )
         elif route[0] in {"POST", "PATCH", "DELETE"} and (
             "/inspection-items/" in route[1]
@@ -861,6 +906,8 @@ def test_only_complete_route_can_transition_task_to_completed():
     assert routes == {
         ("PATCH", prefix),
         ("DELETE", prefix),
+        # 完成後更正基本資料：只動基本資料與更正紀錄，狀態仍是已完成。
+        ("POST", prefix + ":correct-basics"),
         ("PUT", prefix + "/results/{point_id}"),
         ("POST", prefix + "/results:bulk-na"),
         ("POST", prefix + "/results/{point_id}/deficiencies"),
@@ -895,7 +942,7 @@ def test_only_complete_route_can_transition_task_to_completed():
     }
     schema = create_app().openapi()
     # 通用建立與修改無 status 欄位，不能把 COMPLETED 當成輸入。
-    body = schema["components"]["schemas"]["TaskPatchBody"]
+    body = schema["components"]["schemas"]["SheetPatch"]
     assert body["additionalProperties"] is False
     assert "status" not in body["properties"]
     # SHT-R01：舊建立模型已撤回；開單的狀態由 mode 決定，另驗真實 API。
@@ -954,3 +1001,20 @@ def test_sht_r01_mounted_routes_do_not_reference_retired_permissions():
             route.declaration.permission_code
             not in RETIRED_SHEET_PERMISSION_CODES
         )
+
+
+def test_checklist_reference_route_is_mounted_once():
+    """SHT-R58：引用清單只掛一次，保留專案讀取權限與草稿過濾。"""
+    path = (
+        "/api/v1/projects/{project_id}/inspection-items/"
+        "{project_inspection_item_id}/tasks"
+    )
+    routes = [
+        route
+        for route in iter_route_access(create_app())
+        if route.path == path and route.method == "GET"
+    ]
+    assert len(routes) == 1
+    declaration = routes[0].declaration
+    assert declaration is not None
+    assert declaration.permission_code == "project_inspection_item.read"

@@ -4,7 +4,7 @@ import type { CheckProblem, Point } from './resultTypes'
  * CMV-R09：整理完成前檢查要顯示的缺項。
  *
  * SHT completion-check 以歷史結果推導 `needs_refill`；舊 CMV API 的
- * `needs_reinspection` 仍可安全顯示。兩者遇到同項次缺項時都合併，
+ * `needs_reinspection` 仍可安全顯示。兩者遇到同檢查項目缺項時都合併，
  * 避免重複列出沒有額外操作的項目層級提示。
  */
 export function visibleCompletionProblems(
@@ -23,15 +23,15 @@ export function visibleCompletionProblems(
   )
 }
 
-/** 沒有項次的項目層級缺項，改用白話說明，不再借用項次欄位。 */
+/** 沒有檢查項目的項目層級缺項，改用白話說明，不再借用檢查項目欄位。 */
 export function itemProblemText(
   problem: CheckProblem,
   itemTitle: string,
 ): string {
   return problem.kind === 'needs_refill' ||
     problem.kind === 'needs_reinspection'
-    ? `查核項目「${itemTitle}」因標準變更需要重新查核，請聯絡內業人員。`
-    : `查核項目「${itemTitle}」的資料有誤，請聯絡內業人員處理。`
+    ? `檢查表「${itemTitle}」因標準變更需要重新查核，請聯絡內業人員。`
+    : `檢查表「${itemTitle}」的資料有誤，請聯絡內業人員處理。`
 }
 
 /** CMV-R18：完成前檢查不把後端 JSON Pointer 當畫面文案。 */

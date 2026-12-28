@@ -8,8 +8,8 @@ from tests.api.test_report_r3 import _context
 from tests.api.test_report_source_drift import (  # noqa: F401
     _all_selections,
     _preview_facts,
-    env,
 )
+from tests.api.test_report_source_drift import env as env
 
 
 def _save_selection(db, client, base, world):
@@ -31,8 +31,22 @@ def _save_selection(db, client, base, world):
     assert response.status_code == 200, response.text
 
 
+def _use_custom_mvp(env):
+    """共用資料原本是內建；自訂情境明確改身分，不能靠檔案外觀猜測。"""
+    from app.models import ReportTemplate, ReportTemplateVersion
+
+    db = env["db"]
+    version = db.get(ReportTemplateVersion, env["report"].template_version_id)
+    assert version is not None
+    template = db.get(ReportTemplate, version.template_id)
+    assert template is not None
+    template.is_builtin = False
+    db.commit()
+
+
 def test_workflow_field_key_is_read_by_the_template(env):  # noqa: F811
-    """必修 6：editable_fields 給的鍵存進去，DOCX 必須印出勾選。"""
+    """自訂樣板的欄位鍵存入後，值必須印在它自己的流程儲存格。"""
+    _use_custom_mvp(env)
     detail = env["client"].get(env["base"]).json()
     fields = {f["key"]: f for f in detail["editable_fields"]}
     assert "form.report.workflow" in fields
@@ -41,6 +55,7 @@ def test_workflow_field_key_is_read_by_the_template(env):  # noqa: F811
         "施工中",
         "施工完成",
     ]
+    # 自訂樣板按自己的標記判斷；格式 2 內建抬頭另有真實列印測試。
     assert fields["header.company.client"]["where"] == (
         "目前的樣板不會印出這一欄"
     )
@@ -54,7 +69,9 @@ def test_workflow_field_key_is_read_by_the_template(env):  # noqa: F811
     )
     assert saved.status_code == 200, saved.text
     assert env["client"].post(f"{env['base']}:generate").status_code == 200
-    assert "■施工中" in _preview_facts(env)["text"]
+    # RPT-R38：自訂 MVP 依自己的 {{流程}} 文字欄，不套內建核取樣式。
+    text = _preview_facts(env)["text"]
+    assert "\n施工流程\n施工中\n" in text
 
 
 @pytest.mark.parametrize(
@@ -192,3 +209,83 @@ def test_list_has_content_and_updated_and_fixed_query_count(db_session):
     items = client.get(base).json()["items"]
     assert all(row["updated_at"] for row in items)
     assert {tuple(row["content"].values()) for row in items} >= {(1, 2)}
+
+
+def test_builtin_form_hints_and_source_phase_are_printed(env):
+    """內建版面按快照來源階段列印；表單不可假稱覆寫會印出。"""
+    from app.models import ReportTemplate, ReportTemplateVersion
+
+    db = env["db"]
+    version = db.get(ReportTemplateVersion, env["report"].template_version_id)
+    assert version is not None
+    template = db.get(ReportTemplate, version.template_id)
+    assert template is not None
+    template.is_builtin = True
+    env["world"]["task"].inspection_type = "BUILD"
+    env["world"]["task"].phase = "DURING"
+    env["world"]["project"].client_name = "DEMO 業主"
+    db.commit()
+    detail = env["client"].get(env["base"]).json()
+    options = env["client"].patch(
+        env["base"] + "/form",
+        json={
+            "expected_form_revision": detail["form_revision"],
+            "optional_pages": ["cover", "application"],
+        },
+    )
+    assert options.status_code == 200, options.text
+    detail = env["client"].get(env["base"]).json()
+    fields = {field["key"]: field for field in detail["editable_fields"]}
+    assert fields["header.report.review_note"]["where"] == "印在送審面單"
+    assert (
+        fields["header.report.application_date"]["where"] == "印在查驗申請單"
+    )
+    assert fields["header.company.client"]["where"] == "印在報告抬頭"
+    assert fields["header.project.location"]["where"] == "印在報告抬頭"
+    assert (
+        fields["form.report.workflow"]["where"] == "目前的樣板不會印出這一欄"
+    )
+    saved = env["client"].patch(
+        env["base"] + "/form",
+        json={
+            "expected_form_revision": detail["form_revision"],
+            "text_fields": {
+                "form.report.workflow": "施工前",
+                "header.report.review_note": "DEMO 會簽意見",
+                "header.report.application_date": "2026-12-26",
+            },
+        },
+    )
+    assert saved.status_code == 200, saved.text
+    generated = env["client"].post(env["base"] + ":generate")
+    assert generated.status_code == 200, generated.text
+    text = _preview_facts(env)["text"]
+    assert "施工中" in text and "■施工前" not in text
+    assert "DEMO 業主" in text
+    assert "DEMO 會簽意見" in text and "2026/12/26" in text
+
+
+def test_custom_mvp_page_options_preserve_its_own_body(env):
+    """真 HTTP 產製也不能只因自訂檔內容像 MVP 就套用內建選配頁。"""
+    _use_custom_mvp(env)
+    first = env["client"].post(env["base"] + ":generate")
+    assert first.status_code == 200, first.text
+    before = _preview_facts(env)["text"]
+    detail = env["client"].get(env["base"]).json()
+    assert detail["optional_pages_hint"] == "目前的報告樣板不會因這些選項增頁"
+    patched = env["client"].patch(
+        env["base"] + "/form",
+        json={
+            "expected_form_revision": detail["form_revision"],
+            "optional_pages": ["cover", "owner_form", "application"],
+        },
+    )
+    assert patched.status_code == 200, patched.text
+    second = env["client"].post(env["base"] + ":generate")
+    assert second.status_code == 200, second.text
+    after = _preview_facts(env)["text"]
+    assert before == after
+    assert all(
+        title not in after
+        for title in ("送審面單", "空白業主查驗表", "查驗申請單")
+    )

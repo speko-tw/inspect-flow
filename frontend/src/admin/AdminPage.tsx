@@ -1,3 +1,6 @@
+import ProjectZonesPage from './zones/ProjectZonesPage'
+import ProjectBatchesPage from './batches/ProjectBatchesPage'
+import { useProjectLifecycleState } from './projectHome/ProjectSectionShell'
 import { useProjectOriginTracking } from './projectHome/projectOrigin'
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
@@ -30,7 +33,6 @@ import {
   canAccessRoute,
   nestedRoutePath,
   routeForPath,
-  PLANNED_ROUTES,
   ROUTES,
 } from '../routes'
 import RequireValidRouteIds from '../RequireValidRouteIds'
@@ -39,60 +41,109 @@ import { hasGlobalDashboardAccess } from './dashboard/api'
 import CompaniesPage from './CompaniesPage'
 import PeoplePage, { AccountCreationProvider } from './people/PeoplePage'
 import ProjectHomePage from './projectHome/ProjectHomePage'
+import IntakeQuantitiesPage from './intake/IntakeQuantitiesPage'
 import ProjectEditPage from './projects/ProjectEditPage'
 import ProjectCreatePage from './projects/ProjectCreatePage'
 import ProjectsPage from './projects/ProjectsPage'
 import ProjectSectionPage from './projectHome/ProjectSectionPage'
+import SheetDetailPage from './sheets/detail/SheetDetailPage'
 import { WorkflowSummaryProvider } from './projectHome/WorkflowSummaryProvider'
-import { projectItemApi, projectItemCreateApi } from './projectItems/api'
 import { listMyProjects } from './projects/api'
 import MyProjectsPage from './projects/MyProjectsPage'
 import TemporaryPassword from './TemporaryPassword'
 import { TemplateTabs } from './templates/TemplateTabs'
 
-const PlanningPage = lazy(() => import('./planning/PlanningPage'))
+const OpenSheetPage = lazy(() => import('./sheets/open/OpenSheetPage'))
+const OpenManyPage = lazy(() => import('./sheets/open-many/OpenManyPage'))
+
 const AuditLogPage = lazy(() => import('./audit-log/AuditLogPage'))
 const TemplatesPage = lazy(() => import('./templates/TemplatesPage'))
 const ReportTemplatesPage = lazy(() => import('./reports/ReportTemplatesPage'))
+const ReportHistoryPage = lazy(() => import('./reports/ReportHistoryPage'))
+const ReportWorkspace = lazy(() => import('./reports/ReportWorkspace'))
+const ReportNewPage = lazy(() => import('./reports/new/ReportNewPage'))
 const SuggestionRoutes = lazy(
   () => import('./templates/suggestions/SuggestionRoutes'),
 )
 const ProjectTemplatesPage = lazy(
-  () => import('./projects/ProjectTemplatesPage'),
+  () => import('./checklists/list/ChecklistLibraryPage'),
 )
-const ProjectItemCreatePage = lazy(
-  () => import('./projectItems/ProjectItemCreatePage'),
-)
-const ProjectItemChangePage = lazy(
-  () => import('./projectItems/ProjectItemChangePage'),
+const ChecklistsPage = lazy(() => import('./checklists/list/ChecklistsPage'))
+const ChecklistEditorPage = lazy(
+  () => import('./checklists/editor/ChecklistEditorPage'),
 )
 const DashboardPage = lazy(() => import('./dashboard/DashboardPage'))
 const DashboardTaskPage = lazy(() => import('./dashboard/DashboardTaskPage'))
 
 const PROJECT_PAGE_ROUTES = [
+  ROUTES.projectIntakeQuantities,
   ROUTES.projectHome,
   ROUTES.projectEdit,
   ROUTES.projectMembers,
   ROUTES.projectMemberNew,
   ROUTES.projectMemberEdit,
   ROUTES.projectItems,
+  ROUTES.projectBatches,
   ROUTES.projectZones,
   ROUTES.projectZoneNew,
   ROUTES.projectInspectionTemplates,
   ROUTES.projectItemNew,
-  ROUTES.projectPlanning,
-  ROUTES.projectPlanNew,
-  ROUTES.projectPlan,
-  ROUTES.projectTaskNew,
-  ROUTES.projectTask,
-  ROUTES.projectTaskEdit,
+  ROUTES.projectSheetNew,
+  ROUTES.projectSheetsMany,
   ROUTES.projectProgress,
   ROUTES.projectReports,
   ROUTES.projectProgressTask,
+  ROUTES.projectSheetPhotos,
+  ROUTES.projectSheetDeficiencies,
+  ROUTES.projectSheetLog,
   ROUTES.projectItemChange,
 ]
 
 type DashboardAccessState = { kind: 'allowed' } | { kind: 'denied' }
+
+/** 切單時重建頁面，避免前一張單的狀態或確認框殘留。 */
+function SheetDetailRoute({
+  canCreate,
+  canReadHistory,
+  permissions,
+}: {
+  canCreate: boolean
+  canReadHistory: boolean
+  permissions: readonly string[]
+}) {
+  const { sheetId } = useParams()
+  const lifecycle = useProjectLifecycleState()
+  const { user } = useCurrentUser()
+  return (
+    <SheetDetailPage
+      key={sheetId}
+      userId={user.id}
+      canReadHistory={canReadHistory}
+      permissions={permissions}
+      showMistakes={permissions.includes('inspection_task.inspect')}
+      canCreate={
+        canCreate && lifecycle !== 'CLOSED' && lifecycle !== 'ARCHIVED'
+      }
+    />
+  )
+}
+
+/** 詳情分頁沿用清單的專案守衛，寫入能力由後端提示決定。 */
+function SheetDetailSection() {
+  return (
+    <ProjectSectionPage section="sheets">
+      {(permissions) => (
+        <SheetDetailRoute
+          canCreate={permissions.includes('inspection_task.create')}
+          canReadHistory={permissions.includes(
+            'inspection_result.read_history',
+          )}
+          permissions={permissions}
+        />
+      )}
+    </ProjectSectionPage>
+  )
+}
 
 function AdminRouteSuspense({ children }: { children: ReactNode }) {
   return <Suspense fallback={<p>載入中…</p>}>{children}</Suspense>
@@ -104,12 +155,39 @@ function ProjectEditRoute() {
   return <ProjectEditPage key={projectId} />
 }
 
-function ProjectPlanningRoute() {
-  const { projectId } = useParams()
+/** 開單頁需要目前登入者，才能把「結果未確認」的暫存綁給同一個人。 */
+function OpenSheetRoute({
+  permissions,
+  canApplyTemplates,
+}: {
+  permissions: string[]
+  canApplyTemplates: boolean
+}) {
+  const { user } = useCurrentUser()
   return (
-    <Suspense fallback={<p>載入中…</p>}>
-      <PlanningPage key={projectId} />
-    </Suspense>
+    <OpenSheetPage
+      viewerPermissions={permissions}
+      canApplyTemplates={canApplyTemplates}
+      userId={user.id}
+    />
+  )
+}
+
+/** 一次開多張：同樣需要目前登入者，暫存的未確認送出才只給同一個人。 */
+function OpenManyRoute({
+  permissions,
+  canApplyTemplates,
+}: {
+  permissions: string[]
+  canApplyTemplates: boolean
+}) {
+  const { user } = useCurrentUser()
+  return (
+    <OpenManyPage
+      viewerPermissions={permissions}
+      canApplyTemplates={canApplyTemplates}
+      userId={user.id}
+    />
   )
 }
 
@@ -192,6 +270,10 @@ function ProjectTemplatesRoute() {
 const PROJECT_ROUTES = (
   <Route element={<RequireValidRouteIds />}>
     <Route
+      element={<IntakeQuantitiesPage />}
+      path={nestedRoutePath(ROUTES.projectIntakeQuantities, ROUTES.adminShell)}
+    />
+    <Route
       element={<ProjectHomePage />}
       path={nestedRoutePath(ROUTES.projectHome, ROUTES.adminShell)}
     />
@@ -212,15 +294,30 @@ const PROJECT_ROUTES = (
       path={nestedRoutePath(ROUTES.projectMemberEdit, ROUTES.adminShell)}
     />
     <Route
-      element={<ProjectSectionPage section="checklists" />}
+      element={
+        <ProjectSectionPage section="checklists">
+          {(viewerPermissions, canApplyTemplates) => (
+            <AdminRouteSuspense>
+              <ChecklistsPage
+                viewerPermissions={viewerPermissions}
+                canApplyTemplates={canApplyTemplates}
+              />
+            </AdminRouteSuspense>
+          )}
+        </ProjectSectionPage>
+      }
       path={nestedRoutePath(ROUTES.projectItems, ROUTES.adminShell)}
     />
     <Route
-      element={<ProjectSectionPage section="zones" />}
+      element={<ProjectBatchesPage />}
+      path={nestedRoutePath(ROUTES.projectBatches, ROUTES.adminShell)}
+    />
+    <Route
+      element={<ProjectZonesPage />}
       path={nestedRoutePath(ROUTES.projectZones, ROUTES.adminShell)}
     />
     <Route
-      element={<ProjectSectionPage section="zones" />}
+      element={<ProjectZonesPage />}
       path={nestedRoutePath(ROUTES.projectZoneNew, ROUTES.adminShell)}
     />
     <Route
@@ -231,80 +328,115 @@ const PROJECT_ROUTES = (
       )}
     />
     <Route
-      element={
-        <ProjectSectionPage section="planning">
-          <ProjectPlanningRoute />
-        </ProjectSectionPage>
-      }
-      path={nestedRoutePath(ROUTES.projectPlanning, ROUTES.adminShell)}
-    />
-    <Route
-      element={
-        <ProjectSectionPage section="planning">
-          <ProjectPlanningRoute />
-        </ProjectSectionPage>
-      }
-      path={nestedRoutePath(ROUTES.projectPlanNew, ROUTES.adminShell)}
-    />
-    <Route
-      element={
-        <ProjectSectionPage section="planning">
-          <ProjectPlanningRoute />
-        </ProjectSectionPage>
-      }
-      path={nestedRoutePath(ROUTES.projectPlan, ROUTES.adminShell)}
-    />
-    <Route
-      element={
-        <ProjectSectionPage section="planning">
-          <ProjectPlanningRoute />
-        </ProjectSectionPage>
-      }
-      path={nestedRoutePath(ROUTES.projectTaskNew, ROUTES.adminShell)}
-    />
-    <Route
-      element={
-        <ProjectSectionPage section="planning">
-          <ProjectPlanningRoute />
-        </ProjectSectionPage>
-      }
-      path={nestedRoutePath(ROUTES.projectTask, ROUTES.adminShell)}
-    />
-    <Route
-      element={
-        <ProjectSectionPage section="planning">
-          <ProjectPlanningRoute />
-        </ProjectSectionPage>
-      }
-      path={nestedRoutePath(ROUTES.projectTaskEdit, ROUTES.adminShell)}
-    />
-    <Route
       element={<ProjectSectionPage section="sheets" />}
       path={nestedRoutePath(ROUTES.projectProgress, ROUTES.adminShell)}
     />
     <Route
-      element={<ProjectSectionPage section="reports" />}
+      element={
+        <ProjectSectionPage section="reports">
+          {(permissions) => (
+            <ReportWorkspace
+              canGenerate={permissions.includes('report.generate')}
+              canManage={permissions.includes('report.issue')}
+              canReadHistory={permissions.includes('report.read_history')}
+            />
+          )}
+        </ProjectSectionPage>
+      }
       path={nestedRoutePath(ROUTES.projectReports, ROUTES.adminShell)}
     />
-    {/* 開單頁（T24）掛上前，`/sheets/new` 不能落到 `/sheets/:sheetId` 的單頁詳情
-        去向後端要一張叫 new 的單；先顯示找不到頁面。T24 掛頁時換掉這一條。 */}
     <Route
-      element={<RouteNotFound />}
-      path={nestedRoutePath(PLANNED_ROUTES.projectSheetNew, ROUTES.adminShell)}
+      element={
+        <ProjectSectionPage section="reports">
+          {(permissions) => (
+            <ReportNewPage
+              canGenerate={permissions.includes('report.generate')}
+            />
+          )}
+        </ProjectSectionPage>
+      }
+      path={nestedRoutePath(ROUTES.projectReportNew, ROUTES.adminShell)}
     />
     <Route
-      element={<ProjectSectionPage section="sheets" />}
+      element={
+        <ProjectSectionPage section="reports">
+          {(permissions) => (
+            <ReportWorkspace
+              canGenerate={permissions.includes('report.generate')}
+              canManage={permissions.includes('report.issue')}
+              canReadHistory={permissions.includes('report.read_history')}
+            />
+          )}
+        </ProjectSectionPage>
+      }
+      path={nestedRoutePath(ROUTES.projectReport, ROUTES.adminShell)}
+    />
+    <Route
+      element={
+        <ProjectSectionPage section="reports">
+          <AdminRouteSuspense>
+            <ReportHistoryPage />
+          </AdminRouteSuspense>
+        </ProjectSectionPage>
+      }
+      path={nestedRoutePath(ROUTES.projectReportHistory, ROUTES.adminShell)}
+    />
+    {/* 靜態開單入口先於單頁識別字；寫入權限與專案狀態由頁面覆核。 */}
+    <Route
+      element={
+        <ProjectSectionPage section="sheets">
+          {(permissions, canApplyTemplates) => (
+            <AdminRouteSuspense>
+              <OpenSheetRoute
+                permissions={permissions}
+                canApplyTemplates={canApplyTemplates}
+              />
+            </AdminRouteSuspense>
+          )}
+        </ProjectSectionPage>
+      }
+      path={nestedRoutePath(ROUTES.projectSheetNew, ROUTES.adminShell)}
+    />
+    <Route
+      element={
+        <ProjectSectionPage section="sheets">
+          {(permissions, canApplyTemplates) => (
+            <AdminRouteSuspense>
+              <OpenManyRoute
+                permissions={permissions}
+                canApplyTemplates={canApplyTemplates}
+              />
+            </AdminRouteSuspense>
+          )}
+        </ProjectSectionPage>
+      }
+      path={nestedRoutePath(ROUTES.projectSheetsMany, ROUTES.adminShell)}
+    />
+    <Route
+      element={<SheetDetailSection />}
       path={nestedRoutePath(ROUTES.projectProgressTask, ROUTES.adminShell)}
+    />
+    <Route
+      element={<SheetDetailSection />}
+      path={nestedRoutePath(ROUTES.projectSheetPhotos, ROUTES.adminShell)}
+    />
+    <Route
+      element={<SheetDetailSection />}
+      path={nestedRoutePath(
+        ROUTES.projectSheetDeficiencies,
+        ROUTES.adminShell,
+      )}
+    />
+    <Route
+      element={<SheetDetailSection />}
+      path={nestedRoutePath(ROUTES.projectSheetLog, ROUTES.adminShell)}
     />
     <Route
       element={
         <ProjectSectionPage section="checklists">
           {(viewerPermissions) => (
             <AdminRouteSuspense>
-              <ProjectItemCreatePage
-                api={projectItemCreateApi}
-                viewerPermissions={viewerPermissions}
-              />
+              <ChecklistEditorPage viewerPermissions={viewerPermissions} />
             </AdminRouteSuspense>
           )}
         </ProjectSectionPage>
@@ -314,9 +446,11 @@ const PROJECT_ROUTES = (
     <Route
       element={
         <ProjectSectionPage section="checklists">
-          <AdminRouteSuspense>
-            <ProjectItemChangePage api={projectItemApi} />
-          </AdminRouteSuspense>
+          {(viewerPermissions) => (
+            <AdminRouteSuspense>
+              <ChecklistEditorPage viewerPermissions={viewerPermissions} />
+            </AdminRouteSuspense>
+          )}
         </ProjectSectionPage>
       }
       path={nestedRoutePath(ROUTES.projectItemChange, ROUTES.adminShell)}

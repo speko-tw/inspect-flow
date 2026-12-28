@@ -5,7 +5,7 @@ export function taskIdFromRoute(value) {
   const pathname = new URL(value).pathname
   const fieldRoute = new RegExp(`^/sheets/(${UUID})/?$`, 'i')
   const officeRoute = new RegExp(
-    `^/projects/${UUID}/sheets/planning/${UUID}/tasks/(${UUID})/?$`,
+    `^/projects/${UUID}/sheets/(${UUID})/?$`,
     'i',
   )
   const match = pathname.match(fieldRoute) ?? pathname.match(officeRoute)

@@ -166,7 +166,27 @@ const projectItems = `${base}/projects/${world.project}/checklists`
 
 async function openSourceItem(page, title) {
   await page.goto(`${projectItems}/${world.items[title]}`)
-  await page.getByRole('heading', { name: '修改專案查核項目' }).waitFor()
+  // 檢查表編輯頁；最下面「放進範本庫」區塊是提出建議的入口。
+  await page.getByRole('heading', { name: `修改：${title}` }).waitFor()
+  await page.getByRole('heading', { name: '放進範本庫' }).waitFor()
+}
+
+/** 與畫面相同的修改流程：讀內容版本、預覽、帶預覽憑證儲存。 */
+async function patchChecklist(page, itemId, change) {
+  const path = `/projects/${world.project}/inspection-items/${itemId}`
+  const listed = await api(
+    page,
+    `/projects/${world.project}/inspection-items?limit=100`,
+  )
+  const row = listed.data.items.find((item) => item.id === itemId)
+  const body = { ...change, content_version: row.content_version }
+  const preview = await api(page, `${path}:preview-change`, 'POST', body)
+  assert.equal(preview.status, 200, JSON.stringify(preview.data))
+  return api(page, path, 'PATCH', {
+    ...body,
+    preview_token: preview.data.preview_token,
+    apply_to_open_sheets: false,
+  })
 }
 
 async function propose(page, title) {
@@ -302,7 +322,11 @@ async function flowDesktop() {
 
   const trigger = await propose(linPage, first)
   await snap(linPage, 'desktop-02-confirm-propose')
-  await linPage.getByRole('button', { name: '取消', exact: true }).click()
+  // 編輯頁自己也有「取消」，只按確認框裡的那顆。
+  await linPage
+    .getByRole('group', { name: '確認提出建議' })
+    .getByRole('button', { name: '取消', exact: true })
+    .click()
   assert(await trigger.evaluate((el) => el === document.activeElement))
   await trigger.click()
   await confirmPropose(linPage)
@@ -436,12 +460,9 @@ async function flowDesktop() {
   const approved = await api(wuPage, `/template-suggestions/${firstId}`)
   const templateId = approved.data.approved_template_id
   const templateBefore = await api(adminPage, `/templates/${templateId}`)
-  const patched = await api(
-    adminPage,
-    `/projects/${world.project}/inspection-items/${world.items[first]}`,
-    'PATCH',
-    { title: '來源被改名', reinspect: false },
-  )
+  const patched = await patchChecklist(adminPage, world.items[first], {
+    title: '來源被改名',
+  })
   const removed = await api(
     adminPage,
     `/projects/${world.project}/inspection-items/${world.items[first]}`,

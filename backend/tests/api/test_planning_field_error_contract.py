@@ -18,18 +18,9 @@ from app.api.limits import (
 )
 from tests.api.test_inspection_planning_api import _planning_world
 
-_FIXTURES = (
-    Path(__file__).resolve().parents[3]
-    / "frontend/src/admin/planning/fixtures"
-)
-
 
 def _fixture(name: str) -> dict:
-    root = (
-        _FIXTURES
-        if name == "name-too-long-422.json"
-        else Path(__file__).parents[1] / "fixtures" / "api-errors"
-    )
+    root = Path(__file__).parents[1] / "fixtures" / "api-errors"
     return json.loads((root / name).read_text(encoding="utf-8"))
 
 
@@ -135,6 +126,7 @@ def test_task_location_validation_matches_frontend_fixture(
     response = world["admin"].patch(
         f"/api/v1/inspection-tasks/{task_id}",
         json={
+            "expected_row_version": 1,
             "zone_id": "not-a-uuid",
             "location_text": "址" * (LOCATION_TEXT_MAX + 1),
         },

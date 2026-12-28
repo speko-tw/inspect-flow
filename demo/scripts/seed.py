@@ -323,6 +323,42 @@ def create_templates(admin: Api, templates: list[dict]) -> dict[str, str]:
     return template_ids
 
 
+def set_checklist_types(
+    api: Api, project_id: str, project: dict, items: list[dict]
+) -> None:
+    """檢查表類型跟著用它開的單走，新介面才選得到「進料」「施工」等檢查表。
+
+    範本套用進來的檢查表沒有類型；依示範單的類型補上（同一份檢查表用在
+    不同類型時取第一次出現的）。標準沒有變，但改動一律先預覽再帶
+    `preview_token` 送出，與介面的流程一致。
+    """
+    specs = list(project.get("tasks", []))
+    for plan in project.get("plans", []):
+        specs.extend(plan["tasks"])
+    wanted: dict[str, str] = {}
+    for task in specs:
+        wanted.setdefault(task["item"], task.get("inspection_type", "TEST"))
+    for item in items:
+        kind = wanted.get(item["title"])
+        if kind is None or item.get("inspection_type") == kind:
+            continue
+        path = f"/projects/{project_id}/inspection-items/{item['id']}"
+        body = {
+            "inspection_type": kind,
+            "content_version": item["content_version"],
+        }
+        preview = api.call("POST", path + ":preview-change", body)
+        api.call(
+            "PATCH",
+            path,
+            {
+                **body,
+                "preview_token": preview["preview_token"],
+                "apply_to_open_sheets": False,
+            },
+        )
+
+
 def create_task(
     api: Api,
     project_id: str,
@@ -844,6 +880,7 @@ def seed(base: str, code: str, profile: str = "full") -> dict:
         items = office.call("GET", item_path)["items"]
         item_ids = {item["title"]: item["id"] for item in items}
         project_items[project["key"]] = item_ids
+        set_checklist_types(office, project_id, project, items)
         zone_names = project.get("zones")
         if zone_names is None:
             zone_names = list(dict.fromkeys(task["zone"] for task in project["tasks"]))
@@ -1001,11 +1038,29 @@ def seed(base: str, code: str, profile: str = "full") -> dict:
             item_id = project_items[project_key][task["item"]]
             item_path = f"/projects/{projects[project_key]}"
             item_path += f"/inspection-items/{item_id}"
+            # 與介面一致：先讀目前內容版本，再預覽影響，最後帶著版本與預覽
+            # token 套用（先預覽再套用，並明確選擇要不要更新未完成的單）。
+            current = next(
+                row
+                for row in sessions["office"].call(
+                    "GET", f"/projects/{projects[project_key]}/inspection-items"
+                )["items"]
+                if row["id"] == item_id
+            )
+            change = {
+                "instruction": "DEMO 標準變更：依更新後規範重新查核。",
+                "content_version": current["content_version"],
+            }
+            preview = sessions["office"].call(
+                "POST", item_path + ":preview-change", change
+            )
             sessions["office"].call(
                 "PATCH",
                 item_path,
                 {
-                    "instruction": ("DEMO 標準變更：依更新後規範重新查核。"),
+                    **change,
+                    "preview_token": preview["preview_token"],
+                    "apply_to_open_sheets": True,
                     "reinspect": True,
                 },
             )

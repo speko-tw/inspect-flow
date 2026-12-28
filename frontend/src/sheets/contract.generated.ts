@@ -132,6 +132,14 @@ export const ProblemKind = [
 ] as const
 export type ProblemKind = (typeof ProblemKind)[number]
 
+export const ProjectRoleKey = [
+  'viewer',
+  'inspector',
+  'engineer',
+  'manager',
+] as const
+export type ProjectRoleKey = (typeof ProjectRoleKey)[number]
+
 export const RenderState = [
   'applied',
   'fallback_small',
@@ -220,6 +228,7 @@ export const enums: Record<string, readonly string[]> = {
   Outcome,
   Phase,
   ProblemKind,
+  ProjectRoleKey,
   RenderState,
   ReportState,
   Severity,
@@ -269,6 +278,8 @@ export const SHEET_ERROR_CODES = [
   'project_inspection_item.time_role_duplicate',
   'project_inspection_item.apply_choice_required',
   'project_inspection_item.reinspection_choice_required',
+  'project_inspection_item.preview_stale',
+  'project_inspection_item.changed',
   'project_inspection_item.in_use',
   'template_system.code_conflict',
   'request.validation_failed',
@@ -360,6 +371,12 @@ export interface CancelledInfo {
   by: PersonRef
 }
 
+export interface ChecklistChangedDetails {
+  content_version: string
+  updated_by: PersonRef | null
+  updated_at: string
+}
+
 export interface ChecklistCreate {
   title: string
   instruction: string
@@ -394,6 +411,7 @@ export interface ChecklistOut {
   default_system: SystemRef | null
   is_active: boolean
   standard_revision: number
+  content_version: string
   point_count: number
   used_sheet_count: number | null
   open_sheet_count: number | null
@@ -413,6 +431,8 @@ export interface ChecklistPatch {
   inspection_type?: InspectionType | null
   default_system?: SystemInput | null
   inspection_points?: PointIn[] | null
+  content_version: string
+  preview_token?: string | null
   apply_to_open_sheets?: boolean | null
   reinspect?: boolean | null
 }
@@ -429,8 +449,10 @@ export interface ChecklistPointOut {
 }
 
 export interface ChecklistPreview {
+  preview_token: string
   completed_sheet_count: number
   open_sheets: OpenSheetImpact[]
+  draft_count?: number
 }
 
 export interface ChecklistPreviewBody {
@@ -439,6 +461,14 @@ export interface ChecklistPreviewBody {
   inspection_type?: InspectionType | null
   default_system?: SystemInput | null
   inspection_points?: PointIn[] | null
+  content_version: string
+}
+
+export interface ChecklistPreviewStaleDetails {
+  preview_token: string
+  completed_sheet_count: number
+  open_sheets: OpenSheetImpact[]
+  draft_count?: number
 }
 
 export interface ChecklistRef {
@@ -694,6 +724,7 @@ export interface FieldSheet {
   overdue: OverdueInfo
   progress: Progress
   deficiency: DeficiencySummary
+  photo_count: number
 }
 
 export interface FieldSheetDetail {
@@ -716,6 +747,8 @@ export interface FieldSheetDetail {
   overdue: OverdueInfo
   progress: Progress
   deficiency: DeficiencySummary
+  photo_count: number
+  checklist: ChecklistRef
   points: SheetPoint[]
   started_at: string | null
   inspection_date: string | null
@@ -766,6 +799,7 @@ export interface FollowUpOut {
 }
 
 export interface FollowUpPhotoForm {
+  sha256: string
   capture_source: CaptureSource
   captured_at?: string | null
   caption?: string | null
@@ -864,24 +898,6 @@ export interface LayerLabels {
 export interface LayerRender {
   render_state: RenderState | null
   effective_size: LayerSize | null
-}
-
-export interface LegacyFollowUpLatest {
-  id: string
-  outcome: FollowUpState
-  note: string
-  created_at: string
-}
-
-export interface LegacyFollowUpSummary {
-  status: DeficiencyState
-  count: number
-  latest: LegacyFollowUpLatest | null
-}
-
-export interface LegacyRecordedBy {
-  name_zh: string | null
-  is_me: boolean
 }
 
 export interface LifecycleImpact {
@@ -1088,6 +1104,7 @@ export interface PointChange {
   point_id: string
   change: ChangeKind
   has_result: boolean
+  draft_count?: number
 }
 
 export interface PointFieldOut {
@@ -1156,8 +1173,6 @@ export interface ResultOut {
   comment: string | null
   na_kind: NaKind | null
   na_reason: string | null
-  recorded_by: LegacyRecordedBy
-  follow_up?: LegacyFollowUpSummary | null
   measurements: MeasurementValue[]
   revision: number
   filled_by: Identity
@@ -1215,6 +1230,7 @@ export interface Sheet {
   cancelled: CancelledInfo | null
   progress: Progress
   deficiency: DeficiencySummary
+  photo_count: number
   has_record: boolean
   overdue: OverdueInfo
   report_refs: ReportRef[]
@@ -1253,6 +1269,7 @@ export interface SheetDetail {
   cancelled: CancelledInfo | null
   progress: Progress
   deficiency: DeficiencySummary
+  photo_count: number
   has_record: boolean
   overdue: OverdueInfo
   report_refs: ReportRef[]
@@ -1357,6 +1374,7 @@ export interface SheetStatsQuery {
   zone_id?: string | null
   q?: string | null
   name_exact?: string | null
+  view?: ListView
 }
 
 export interface StoredLayer {
@@ -1393,6 +1411,7 @@ export interface SummaryProject {
 }
 
 export interface SummaryReports {
+  print_ready: number
   pending_issue: number | null
   issued: number
   latest: LatestReport | null
@@ -1504,6 +1523,7 @@ export interface WorkflowSummary {
   can_manage_lifecycle: boolean
   can_apply_templates: boolean
   can_view_intake_quantities: boolean
+  viewer_project_role: ProjectRoleKey | null
   viewer_permission_codes: string[]
   member_count: number
   inspection_item_count: number
@@ -1582,6 +1602,7 @@ export interface Models {
   BulkNaResult: BulkNaResult
   CancelBody: CancelBody
   CancelledInfo: CancelledInfo
+  ChecklistChangedDetails: ChecklistChangedDetails
   ChecklistCreate: ChecklistCreate
   ChecklistInUseDetails: ChecklistInUseDetails
   ChecklistListQuery: ChecklistListQuery
@@ -1591,6 +1612,7 @@ export interface Models {
   ChecklistPointOut: ChecklistPointOut
   ChecklistPreview: ChecklistPreview
   ChecklistPreviewBody: ChecklistPreviewBody
+  ChecklistPreviewStaleDetails: ChecklistPreviewStaleDetails
   ChecklistRef: ChecklistRef
   ChecklistSheet: ChecklistSheet
   ChecklistSheetPage: ChecklistSheetPage
@@ -1649,9 +1671,6 @@ export interface Models {
   LatestReport: LatestReport
   LayerLabels: LayerLabels
   LayerRender: LayerRender
-  LegacyFollowUpLatest: LegacyFollowUpLatest
-  LegacyFollowUpSummary: LegacyFollowUpSummary
-  LegacyRecordedBy: LegacyRecordedBy
   LifecycleImpact: LifecycleImpact
   LocationInput: LocationInput
   MatrixCell: MatrixCell
@@ -1746,7 +1765,7 @@ export const shapes: Record<string, ModelShape> = {
     source_template_name: 'string',
     source_category_name: 'string|null',
     source_system_name: 'string|null',
-    applied_at: 'string',
+    applied_at: 'utc',
   },
   AppliedChecklistList: 'AppliedChecklist[]',
   ApplyChoiceDetails: {
@@ -1803,6 +1822,11 @@ export const shapes: Record<string, ModelShape> = {
     at: 'utc',
     by: 'PersonRef',
   },
+  ChecklistChangedDetails: {
+    content_version: 'string',
+    updated_by: 'PersonRef|null',
+    updated_at: 'utc',
+  },
   ChecklistCreate: {
     title: 'string',
     instruction: 'string',
@@ -1834,6 +1858,7 @@ export const shapes: Record<string, ModelShape> = {
     default_system: 'SystemRef|null',
     is_active: 'bool',
     standard_revision: 'int',
+    content_version: 'string',
     point_count: 'int',
     used_sheet_count: 'int|null',
     open_sheet_count: 'int|null',
@@ -1851,6 +1876,8 @@ export const shapes: Record<string, ModelShape> = {
     inspection_type: 'InspectionType|null?',
     default_system: 'SystemInput|null?',
     inspection_points: 'PointIn[]|null?',
+    content_version: 'string',
+    preview_token: 'string|null?',
     apply_to_open_sheets: 'bool|null?',
     reinspect: 'bool|null?',
   },
@@ -1865,8 +1892,10 @@ export const shapes: Record<string, ModelShape> = {
     evidence_requirements: 'EvidenceRequirementOut[]',
   },
   ChecklistPreview: {
+    preview_token: 'string',
     completed_sheet_count: 'int',
     open_sheets: 'OpenSheetImpact[]',
+    draft_count: 'int?',
   },
   ChecklistPreviewBody: {
     title: 'string|null?',
@@ -1874,6 +1903,13 @@ export const shapes: Record<string, ModelShape> = {
     inspection_type: 'InspectionType|null?',
     default_system: 'SystemInput|null?',
     inspection_points: 'PointIn[]|null?',
+    content_version: 'string',
+  },
+  ChecklistPreviewStaleDetails: {
+    preview_token: 'string',
+    completed_sheet_count: 'int',
+    open_sheets: 'OpenSheetImpact[]',
+    draft_count: 'int?',
   },
   ChecklistRef: {
     id: 'uuid',
@@ -2091,6 +2127,7 @@ export const shapes: Record<string, ModelShape> = {
     overdue: 'OverdueInfo',
     progress: 'Progress',
     deficiency: 'DeficiencySummary',
+    photo_count: 'int',
   },
   FieldSheetDetail: {
     id: 'uuid',
@@ -2112,6 +2149,8 @@ export const shapes: Record<string, ModelShape> = {
     overdue: 'OverdueInfo',
     progress: 'Progress',
     deficiency: 'DeficiencySummary',
+    photo_count: 'int',
+    checklist: 'ChecklistRef',
     points: 'SheetPoint[]',
     started_at: 'utc|null',
     inspection_date: 'date|null',
@@ -2156,6 +2195,7 @@ export const shapes: Record<string, ModelShape> = {
     created_at: 'utc',
   },
   FollowUpPhotoForm: {
+    sha256: 'string',
     capture_source: 'CaptureSource',
     captured_at: 'utc|null?',
     caption: 'string|null?',
@@ -2167,7 +2207,7 @@ export const shapes: Record<string, ModelShape> = {
     is_overview: 'bool',
     point_ids: 'uuid[]',
     caption: 'string|null',
-    captured_at: 'string|null',
+    captured_at: 'utc|null',
     uploaded_at: 'utc',
     image_version: 'string|null',
     capture_source: 'CaptureSource|null',
@@ -2235,27 +2275,12 @@ export const shapes: Record<string, ModelShape> = {
     item_title: 'string|null',
     location: 'string|null',
     uploader_name: 'string|null',
-    uploaded_at: 'string|null',
-    captured_at: 'string|null',
+    uploaded_at: 'utc|null',
+    captured_at: 'utc|null',
   },
   LayerRender: {
     render_state: 'RenderState|null',
     effective_size: 'LayerSize|null',
-  },
-  LegacyFollowUpLatest: {
-    id: 'uuid',
-    outcome: 'FollowUpState',
-    note: 'string',
-    created_at: 'utc',
-  },
-  LegacyFollowUpSummary: {
-    status: 'DeficiencyState',
-    count: 'int',
-    latest: 'LegacyFollowUpLatest|null',
-  },
-  LegacyRecordedBy: {
-    name_zh: 'string|null',
-    is_me: 'bool',
   },
   LifecycleImpact: {
     state: 'string',
@@ -2433,6 +2458,7 @@ export const shapes: Record<string, ModelShape> = {
     point_id: 'string',
     change: 'ChangeKind',
     has_result: 'bool',
+    draft_count: 'int?',
   },
   PointFieldOut: {
     id: 'uuid',
@@ -2492,8 +2518,6 @@ export const shapes: Record<string, ModelShape> = {
     comment: 'string|null',
     na_kind: 'NaKind|null',
     na_reason: 'string|null',
-    recorded_by: 'LegacyRecordedBy',
-    follow_up: 'LegacyFollowUpSummary|null?',
     measurements: 'MeasurementValue[]',
     revision: 'int',
     filled_by: 'Identity',
@@ -2547,6 +2571,7 @@ export const shapes: Record<string, ModelShape> = {
     cancelled: 'CancelledInfo|null',
     progress: 'Progress',
     deficiency: 'DeficiencySummary',
+    photo_count: 'int',
     has_record: 'bool',
     overdue: 'OverdueInfo',
     report_refs: 'ReportRef[]',
@@ -2583,6 +2608,7 @@ export const shapes: Record<string, ModelShape> = {
     cancelled: 'CancelledInfo|null',
     progress: 'Progress',
     deficiency: 'DeficiencySummary',
+    photo_count: 'int',
     has_record: 'bool',
     overdue: 'OverdueInfo',
     report_refs: 'ReportRef[]',
@@ -2678,6 +2704,7 @@ export const shapes: Record<string, ModelShape> = {
     zone_id: 'uuid|null?',
     q: 'string|null?',
     name_exact: 'string|null?',
+    view: 'ListView?',
   },
   StoredLayer: {
     enabled: 'bool',
@@ -2709,6 +2736,7 @@ export const shapes: Record<string, ModelShape> = {
     company_role: 'string',
   },
   SummaryReports: {
+    print_ready: 'int',
     pending_issue: 'int|null',
     issued: 'int',
     latest: 'LatestReport|null',
@@ -2802,6 +2830,7 @@ export const shapes: Record<string, ModelShape> = {
     can_manage_lifecycle: 'bool',
     can_apply_templates: 'bool',
     can_view_intake_quantities: 'bool',
+    viewer_project_role: 'ProjectRoleKey|null',
     viewer_permission_codes: 'string[]',
     member_count: 'int',
     inspection_item_count: 'int',
@@ -3065,6 +3094,9 @@ export const inputConstraints: Record<
     },
   },
   FollowUpPhotoForm: {
+    sha256: {
+      pattern: '^[0-9a-fA-F]{64}$',
+    },
     caption: {
       maxLength: 500,
     },
@@ -4053,5 +4085,11 @@ export const errorDetails: Record<string, string> = {
   'results.bulk_na|inspection_result.bulk_conflict': 'BulkConflictDetails',
   'checklists.update|project_inspection_item.apply_choice_required':
     'ApplyChoiceDetails',
+  'checklists.update|project_inspection_item.preview_stale':
+    'ChecklistPreviewStaleDetails',
+  'checklists.preview_change|project_inspection_item.changed':
+    'ChecklistChangedDetails',
+  'checklists.update|project_inspection_item.changed':
+    'ChecklistChangedDetails',
   'checklists.delete|project_inspection_item.in_use': 'ChecklistInUseDetails',
 }

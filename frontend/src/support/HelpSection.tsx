@@ -78,7 +78,7 @@ export default function HelpSection({
         >
           <span className="support-tag">Q&amp;A</span>
           <strong>常見問題 Q&amp;A</strong>
-          <small>登入與密碼、看不到功能、現場任務、手機與回報</small>
+          <small>登入與密碼、看不到功能、現場查驗、手機與回報</small>
         </Link>
       </div>
     </section>

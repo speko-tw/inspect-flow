@@ -12,6 +12,9 @@ from sqlalchemy.orm import Session
 from app.models import Evidence, TaskInspectionItem, TaskSnapshotPoint
 from tests.api.test_evidence_upload import _jpeg, _upload
 from tests.api.test_evidence_upload_review import _ready
+from tests.api.test_inspection_planning_api import (
+    _patch_item_from_open_version,
+)
 from tests.db.test_evidence_office_postgresql import (
     migrated_url as migrated_url,
 )
@@ -60,6 +63,44 @@ def test_upload_wins_then_kd55_voids_the_committed_photo(
         if not release.wait(20):
             raise TimeoutError("upload was not released")
 
+    listed = world["admin"].get(
+        f"/api/v1/projects/{project_id}/inspection-items",
+        params={"limit": 100, "include": "points"},
+    )
+    assert listed.status_code == 200, listed.text
+    checklist = next(
+        row for row in listed.json()["items"] if row["id"] == str(source_id)
+    )
+    changed_points = [
+        {
+            "id": row["id"],
+            "sequence": row["sequence"],
+            "title": row["title"],
+            "instruction": row["instruction"],
+            "text_standard": {"text": "修改後標準"},
+            "numeric_standard": None,
+            "measurement_fields": [
+                {
+                    "id": field["id"],
+                    "client_id": field["id"],
+                    "name": field["name"],
+                    "field_type": field["field_type"],
+                    "unit": field["unit"],
+                    "required": field["required"],
+                    "time_role": field["time_role"],
+                }
+                for field in row["measurement_fields"]
+            ],
+            # 檢查表項次至少要有一條照片要求；示範項次原本沒有，補一條
+            # 後仍是會作廢現場紀錄的變更（結構或標準），照片都要被作廢。
+            "evidence_requirements": [
+                {"min_count": req["min_count"]}
+                for req in row["evidence_requirements"]
+            ]
+            or [{"min_count": 1}],
+        }
+        for row in checklist["inspection_points"]
+    ]
     event.listen(Session, "before_flush", mark)
     event.listen(Session, "before_commit", pause)
     try:
@@ -68,10 +109,18 @@ def test_upload_wins_then_kd55_voids_the_committed_photo(
                 _upload, world, task, item, point, _jpeg(), uuid4()
             )
             assert ready.wait(15)
+            # 與畫面相同：內容版本 → 預覽 → 明示套用到未完成單。
+            # 只改標題不算標準變更（TEXT_ONLY、不作廢照片），所以這裡
+            # 保留項次識別、只換文字標準，才是 KD-55 要保護的 STANDARD。
             changed = executor.submit(
-                world["admin"].patch,
+                _patch_item_from_open_version,
+                world["admin"],
                 f"/api/v1/projects/{project_id}/inspection-items/{source_id}",
-                json={"title": "修改後標準", "reinspect": True},
+                json={
+                    "inspection_points": changed_points,
+                    "reinspect": True,
+                    "apply_to_open_sheets": True,
+                },
             )
             try:
                 deadline = monotonic() + 15
@@ -98,7 +147,13 @@ def test_upload_wins_then_kd55_voids_the_committed_photo(
                         break
                     sleep(0.05)
                 else:
-                    raise AssertionError("KD-55 did not wait for upload")
+                    early = changed.result(0) if changed.done() else None
+                    raise AssertionError(
+                        "KD-55 did not wait for upload: "
+                        f"{early.status_code} {early.text}"
+                        if early is not None
+                        else "KD-55 did not wait for upload"
+                    )
             finally:
                 release.set()
             response = uploaded.result(25)
@@ -108,6 +163,25 @@ def test_upload_wins_then_kd55_voids_the_committed_photo(
         event.remove(Session, "before_flush", mark)
         event.remove(Session, "before_commit", pause)
     assert response.status_code == 201, response.text
+    # 上傳先提交，預覽時看不到這張照片：儲存必須被擋成「預覽過期」，
+    # 且什麼都沒套用，照片仍有效（不能讓舊預覽默默作廢現場資料）。
+    assert result.status_code == 409, result.text
+    assert result.json()["error"]["code"] == (
+        "project_inspection_item.preview_stale"
+    )
+    db_session.expire_all()
+    pending = db_session.get(Evidence, UUID(response.json()["id"]))
+    assert pending.void_reason is None
+    # 畫面的作法：看新的影響、重新預覽後再明示套用，這次才作廢照片。
+    result = _patch_item_from_open_version(
+        world["admin"],
+        f"/api/v1/projects/{project_id}/inspection-items/{source_id}",
+        json={
+            "inspection_points": changed_points,
+            "reinspect": True,
+            "apply_to_open_sheets": True,
+        },
+    )
     assert result.status_code == 200, result.text
     db_session.expire_all()
     photo = db_session.get(Evidence, UUID(response.json()["id"]))

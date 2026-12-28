@@ -5,7 +5,7 @@ import type { FieldPhoto } from './types'
 import { PhotoReportReferences } from './PhotoReportReferences'
 
 describe('PhotoReportReferences', () => {
-  it('explains photo-only revision and reinspection correction paths', () => {
+  it('說明報告更正、單項更正與判錯重做的實際入口', () => {
     const photo = {
       id: 'photo-1',
       report_references: [
@@ -20,9 +20,9 @@ describe('PhotoReportReferences', () => {
     render(<PhotoReportReferences photo={photo} />)
 
     expect(screen.getByText(/照片放錯、查核判定與實測值正確/)).toBeVisible()
-    expect(screen.getByText(/出新版，並在挑選時取消這張照片/)).toBeVisible()
-    expect(screen.getByText(/判定、實測值或現場查核也要更正/)).toBeVisible()
-    expect(screen.getByText(/內業走重新查核流程/)).toBeVisible()
+    expect(screen.getByText(/請專案經理按「更正這份報告」/)).toBeVisible()
+    expect(screen.getByText(/實測值或備註有誤/)).toBeVisible()
+    expect(screen.getByText(/判定有誤.*照這張再開.*作廢舊單/)).toBeVisible()
     expect(screen.getByText(/舊核發報告保持原內容/)).toBeVisible()
   })
 })

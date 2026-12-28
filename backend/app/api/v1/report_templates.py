@@ -296,8 +296,14 @@ def create_report_template_router(
                 )
             finally:
                 release_template_lease(db, lease_id)
+            template = db.get(ReportTemplate, template_id)
+            builtin = bool(template and template.is_builtin)
+            # Storage／轉檔不持有資料庫交易，樣板身分由資料列授權。
+            db.commit()
             with generation_slot(actor_id):
-                docx = render_template_preview(content)
+                docx = render_template_preview(
+                    content, builtin_template=builtin
+                )
                 pdf = convert_docx_to_pdf(docx, preview=True)
         except ReportTemplateError as exc:
             raise _api_error(exc) from exc

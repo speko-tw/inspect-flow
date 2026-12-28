@@ -257,9 +257,11 @@ describe('product route metadata', () => {
       'src/App.tsx',
       'src/admin/AdminPage.tsx',
     ])
-    // FieldPage 依 pathname 手動分流，兩個頁面不使用 React Router Route。
+    // FieldPage 依 pathname 分流清單、單頁及照片／缺失深連結。
     registrations.names.add('fieldTasks')
     registrations.names.add('fieldTask')
+    registrations.names.add('fieldSheetPhotos')
+    registrations.names.add('fieldSheetDeficiencies')
     for (const name of registrations.indexNames) {
       registrations.names.add(name)
     }
@@ -317,16 +319,22 @@ describe('product route metadata', () => {
       [ROUTES.projectMemberEdit, '/projects/p1/members/u1/edit'],
       [ROUTES.projectItems, '/projects/p1/checklists'],
       [ROUTES.projectZones, '/projects/p1/zones'],
+      [ROUTES.projectBatches, '/projects/p1/batches'],
       [ROUTES.projectZoneNew, '/projects/p1/zones/new'],
       [ROUTES.projectInspectionTemplates, '/projects/p1/checklists/library'],
       [ROUTES.projectItemNew, '/projects/p1/checklists/new'],
-      [ROUTES.projectPlanning, '/projects/p1/sheets/planning'],
       [ROUTES.projectProgress, '/projects/p1/sheets'],
       [ROUTES.projectReports, '/projects/p1/reports'],
+      [ROUTES.projectReport, '/projects/p1/reports/r1'],
+      [ROUTES.projectReportHistory, '/projects/p1/reports/r1/history'],
       [ROUTES.projectProgressTask, '/projects/p1/sheets/t1'],
       [ROUTES.projectItemChange, '/projects/p1/checklists/i1'],
       [ROUTES.fieldTasks, '/sheets'],
       [ROUTES.fieldTask, '/sheets/t1'],
+      [ROUTES.fieldSheetFill, '/sheets/t1/fill/p1'],
+      [ROUTES.fieldSheetReview, '/sheets/t1/review'],
+      [ROUTES.fieldSheetPhotos, '/sheets/t1/photos'],
+      [ROUTES.fieldSheetDeficiencies, '/sheets/t1/deficiencies'],
       [ROUTES.fieldShell, '/sheets/t1/extra'],
     ] as const
 
@@ -369,7 +377,7 @@ describe('product route metadata', () => {
     ).toBe(true)
   })
 
-  it('limits project creation to admins and users with create permission', () => {
+  it('limits project creation to admins and permitted users', () => {
     const creator = { ...noAccess, can_create_project: true }
 
     expect(canVisit(noAccess, '/projects/new')).toBe(false)
@@ -381,79 +389,29 @@ describe('product route metadata', () => {
   })
 })
 
-it('IP-AC28：planning deep links stay beneath the route-id guard', () => {
-  const text = readFileSync('src/admin/AdminPage.tsx', 'utf8')
-  const source = ts.createSourceFile(
-    'AdminPage.tsx',
-    text,
-    ts.ScriptTarget.Latest,
-    true,
-    ts.ScriptKind.TSX,
+it('舊的查核計畫與任務路徑已移除，不做轉址、不對應任何路由', () => {
+  // `/sheets/planning` 現在只會被當成查驗單編號（RequireValidRouteIds 擋下）。
+  expect(routeForPath('/projects/p1/sheets/planning')).toBe(
+    ROUTES.projectProgressTask,
   )
-  const expected = new Set([
-    'projectPlanNew',
-    'projectPlan',
-    'projectTaskNew',
-    'projectTask',
-    'projectTaskEdit',
+  for (const path of [
+    '/projects/p1/sheets/planning/new',
+    '/projects/p1/sheets/planning/plan1',
+    '/projects/p1/sheets/planning/plan1/tasks/new',
+    '/projects/p1/sheets/planning/plan1/tasks/task1',
+    '/projects/p1/sheets/planning/plan1/tasks/task1/edit',
   ])
-  const guarded = new Set<string>()
-  function visit(node: ts.Node, underGuard = false) {
-    if (ts.isJsxElement(node)) {
-      const opening = node.openingElement
-      const guard =
-        opening.tagName.getText(source) === 'Route' &&
-        opening.attributes.properties.some(
-          (prop) =>
-            ts.isJsxAttribute(prop) &&
-            prop.name.getText(source) === 'element' &&
-            prop.initializer
-              ?.getText(source)
-              .includes('<RequireValidRouteIds'),
-        )
-      ts.forEachChild(node, (child) => visit(child, underGuard || guard))
-      return
-    }
-    if (
-      ts.isJsxSelfClosingElement(node) &&
-      node.tagName.getText(source) === 'Route'
-    ) {
-      const path = node.attributes.properties.find(
-        (prop) =>
-          ts.isJsxAttribute(prop) && prop.name.getText(source) === 'path',
-      )
-      if (path && ts.isJsxAttribute(path)) {
-        for (const name of expected) {
-          if (path.initializer?.getText(source).includes(`ROUTES.${name},`)) {
-            expect(underGuard, name).toBe(true)
-            guarded.add(name)
-          }
-        }
-      }
-    }
-    ts.forEachChild(node, (child) => visit(child, underGuard))
-  }
-  visit(source)
-  expect(guarded).toEqual(expected)
-  const paths = [
-    [ROUTES.projectPlanNew, '/projects/p1/sheets/planning/new'],
-    [ROUTES.projectPlan, '/projects/p1/sheets/planning/plan1'],
-    [ROUTES.projectTaskNew, '/projects/p1/sheets/planning/plan1/tasks/new'],
-    [ROUTES.projectTask, '/projects/p1/sheets/planning/plan1/tasks/task1'],
-    [
-      ROUTES.projectTaskEdit,
-      '/projects/p1/sheets/planning/plan1/tasks/task1/edit',
-    ],
-  ] as const
-  for (const [route, path] of paths) {
-    expect(routeForPath(path)).toBe(route)
-    expect(
-      canAccessRoute({ is_admin: false, has_project_access: false }, route),
-    ).toBe(false)
-  }
+    expect(routeForPath(path), path).toBeUndefined()
 })
 
 describe('planned v0.8.0 routes', () => {
+  it('registers the intake quantities page with project access', () => {
+    expect(routeForPath('/projects/demo/intake-quantities')).toBe(
+      ROUTES.projectIntakeQuantities,
+    )
+    expect(ROUTES.projectIntakeQuantities.permission).toBe('project-access')
+  })
+
   it('stay out of ROUTES until their page is mounted', () => {
     const mounted = new Set<string>(
       Object.values(ROUTES).map((route) => route.path),
@@ -464,23 +422,30 @@ describe('planned v0.8.0 routes', () => {
     }
   })
 
-  it('cover every new path of the SHT route table', () => {
+  it('批次頁已啟用，不再留在規劃路由中', () => {
+    expect(PLANNED_ROUTES).not.toHaveProperty('projectBatches')
+    expect(routeForPath('/projects/p1/batches')).toBe(ROUTES.projectBatches)
+  })
+
+  it('T23 的三個詳情分頁已掛載並沿用專案存取守衛', () => {
+    for (const route of [
+      ROUTES.projectSheetPhotos,
+      ROUTES.projectSheetDeficiencies,
+      ROUTES.projectSheetLog,
+    ]) {
+      const path = route.path
+        .replace(':projectId', 'demo-project')
+        .replace(':sheetId', 'demo-sheet')
+      expect(routeForPath(path)).toBe(route)
+      expect(
+        canAccessRoute({ is_admin: false, has_project_access: true }, route),
+      ).toBe(true)
+    }
+  })
+
+  it('cover the remaining unmounted paths of the SHT route table', () => {
     expect(Object.values(PLANNED_ROUTES).map((route) => route.path)).toEqual([
-      '/projects/:projectId/sheets/new',
-      '/projects/:projectId/sheets/new/many',
       '/projects/:projectId/sheets/:sheetId/edit',
-      '/projects/:projectId/sheets/:sheetId/photos',
-      '/projects/:projectId/sheets/:sheetId/deficiencies',
-      '/projects/:projectId/sheets/:sheetId/log',
-      '/projects/:projectId/batches',
-      '/projects/:projectId/intake-quantities',
-      '/projects/:projectId/reports/new',
-      '/projects/:projectId/reports/:reportId',
-      '/projects/:projectId/reports/:reportId/history',
-      '/sheets/:id/photos',
-      '/sheets/:id/deficiencies',
-      '/sheets/:id/fill/:pointId',
-      '/sheets/:id/review',
     ])
   })
 

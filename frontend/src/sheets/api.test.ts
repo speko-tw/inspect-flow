@@ -2,7 +2,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { API_BASE, SESSION_EXPIRED_EVENT } from '../http'
 import {
+  SHEETS_REQUEST_TIMEOUT_MS,
   SheetsApiError,
+  SheetsShapeError,
+  SheetsTimeoutError,
   batchesApi,
   checklistsApi,
   deficienciesApi,
@@ -258,6 +261,65 @@ describe('錯誤與回應檢查', () => {
   })
 })
 
+describe('請求逾時', () => {
+  /** 永遠沒有回應的 fetch；被中止時像真的一樣拒絕。 */
+  function hang() {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        (_url: string, init: RequestInit) =>
+          new Promise((_resolve, reject) => {
+            init.signal?.addEventListener('abort', () =>
+              reject(
+                init.signal?.reason ?? new DOMException('x', 'AbortError'),
+              ),
+            )
+          }),
+      ),
+    )
+  }
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('寫入請求超過時限：丟出逾時錯誤，標明結果不確定', async () => {
+    vi.useFakeTimers()
+    hang()
+    const pending = sheetsApi.dispatch(SAMPLE, {}).catch((e: unknown) => e)
+    await vi.advanceTimersByTimeAsync(SHEETS_REQUEST_TIMEOUT_MS)
+    const error = await pending
+    expect(error).toBeInstanceOf(SheetsTimeoutError)
+    expect(error).not.toBeInstanceOf(SheetsApiError)
+    expect((error as SheetsTimeoutError).uncertain).toBe(true)
+  })
+
+  it('讀取請求逾時：不算「不確定有沒有成功」', async () => {
+    vi.useFakeTimers()
+    hang()
+    const pending = sheetsApi.get(SAMPLE).catch((e: unknown) => e)
+    await vi.advanceTimersByTimeAsync(SHEETS_REQUEST_TIMEOUT_MS)
+    const error = (await pending) as SheetsTimeoutError
+    expect(error).toBeInstanceOf(SheetsTimeoutError)
+    expect(error.uncertain).toBe(false)
+  })
+
+  it('時限內有回應就正常結束，呼叫端自己中止仍是中止錯誤', async () => {
+    vi.useFakeTimers()
+    stubFetch(() => reply(200, fixtureFor('sheets.get', 'response')!.data))
+    await expect(sheetsApi.get(SAMPLE)).resolves.toBeDefined()
+    hang()
+    const controller = new AbortController()
+    const pending = httpTransport('sheets.get', {
+      path: { id: SAMPLE },
+      signal: controller.signal,
+    } as CallArgs<'sheets.get'>).catch((e: unknown) => e)
+    controller.abort()
+    const error = await pending
+    expect(error).not.toBeInstanceOf(SheetsTimeoutError)
+  })
+})
+
 describe('具名函式涵蓋全部端點', () => {
   it('每個端點至少有一個具名函式呼叫它', async () => {
     const called = new Set<string>()
@@ -326,7 +388,7 @@ describe('具名函式涵蓋全部端點', () => {
       deficienciesApi.uploadPhoto(
         SAMPLE,
         SAMPLE,
-        { capture_source: 'camera' },
+        { sha256: 'a'.repeat(64), capture_source: 'camera' },
         file,
         key,
       ),
@@ -336,8 +398,10 @@ describe('具名函式涵蓋全部端點', () => {
         instruction: '',
         inspection_points: [],
       }),
-      checklistsApi.update(SAMPLE, SAMPLE, {}),
-      checklistsApi.previewChange(SAMPLE, SAMPLE, {}),
+      checklistsApi.update(SAMPLE, SAMPLE, { content_version: 'version' }),
+      checklistsApi.previewChange(SAMPLE, SAMPLE, {
+        content_version: 'version',
+      }),
       checklistsApi.deactivate(SAMPLE, SAMPLE),
       checklistsApi.activate(SAMPLE, SAMPLE),
       checklistsApi.remove(SAMPLE, SAMPLE),
@@ -372,6 +436,68 @@ describe('具名函式涵蓋全部端點', () => {
     restore()
     expect(put.created).toBe(true)
     expect(open.replayed).toBe(true)
+  })
+
+  describe('正式版（不開嚴格比對）', () => {
+    beforeEach(() => {
+      vi.stubEnv('DEV', false)
+    })
+    afterEach(() => {
+      vi.unstubAllEnvs()
+    })
+
+    it('讀取回應缺欄位：拋出可辨識的 SheetsShapeError，不讓畫面讀到 undefined', async () => {
+      const list = fixtureFor('zones.list', 'response')!.data as {
+        items: Array<Record<string, unknown>>
+      }
+      const broken = {
+        items: list.items.map((item) => {
+          const rest = { ...item }
+          delete rest.name
+          return rest
+        }),
+      }
+      stubFetch(() => reply(200, broken))
+      await expect(
+        httpTransport('zones.list', {
+          path: { pid: SAMPLE },
+        } as CallArgs<'zones.list'>),
+      ).rejects.toBeInstanceOf(SheetsShapeError)
+    })
+
+    it('讀取回應是舊形狀（整個換掉）也一樣', async () => {
+      stubFetch(() =>
+        reply(200, { items: [{ legacy: true }], next_cursor: null }),
+      )
+      await expect(
+        httpTransport('sheets.list', {
+          path: { pid: SAMPLE },
+        } as CallArgs<'sheets.list'>),
+      ).rejects.toBeInstanceOf(SheetsShapeError)
+    })
+
+    it('後端多出來的鍵不算錯（只有開發時才嚴格）', async () => {
+      const detail = {
+        ...(fixtureFor('zones.list', 'response')!.data as object),
+        stray: true,
+      }
+      stubFetch(() => reply(200, detail))
+      await expect(
+        httpTransport('zones.list', {
+          path: { pid: SAMPLE },
+        } as CallArgs<'zones.list'>),
+      ).resolves.toMatchObject({ status: 200 })
+    })
+
+    it('寫入的回應形狀不對不拋錯：動作已經成功，不能說成失敗', async () => {
+      stubFetch(() => reply(201, { id: 'x' }))
+      await expect(
+        httpTransport('zones.create', {
+          path: { pid: SAMPLE },
+          body: { name: 'DEMO' },
+        } as CallArgs<'zones.create'>),
+      ).resolves.toMatchObject({ status: 201 })
+    })
   })
 })
 

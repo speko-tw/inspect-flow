@@ -1,21 +1,21 @@
 import { withBasePath } from '../../basePath'
 import { request } from '../../http'
 
-/** 報告預覽中單一查核項次的唯讀判定資料。 */
+/** 報告收錄範圍裡一個檢查項目的唯讀判定資料（來自這份報告的來源樹）。 */
 export interface ReportPreviewPoint {
   id: string
   sequence: number
   title: string
   instruction: string
-  /** 此項次的判定結果 id；尚未判定為 null。產生報告時要逐層勾選。 */
+  /** 此檢查項目的判定結果 id；尚未判定為 null。逐層勾選時要一起處理。 */
   result_id: string | null
-  /** 判定結果底下的量測 id；產生報告時要逐層勾選。 */
+  /** 判定結果底下的量測 id；逐層勾選時要一起處理。 */
   measurement_ids: string[]
   judgment: 'PASS' | 'FAIL' | 'NA' | null
   severity: 'MINOR' | 'MODERATE' | 'SEVERE' | null
 }
 
-/** 報告預覽用照片 metadata 與受保護的縮圖／原圖 URL。 */
+/** 收錄範圍裡的照片 metadata 與受保護的縮圖／原圖 URL。 */
 export interface ReportPreviewPhoto {
   id: string
   overview: boolean
@@ -26,16 +26,12 @@ export interface ReportPreviewPhoto {
   image_url: string
 }
 
-/** 專案報告挑選畫面顯示的一筆查核來源及其唯讀摘要。 */
+/** 一份報告可收錄的一個檢查表（查驗單上的一張檢查表）。 */
 export interface ReportPreviewItem {
   id: string
   task_id: string
   task_name: string
-  plan_id: string
-  plan_name: string
-  zone_id: string | null
   zone_name: string | null
-  project_item_id: string
   title: string
   inspection_level: string
   completed_at: string | null
@@ -45,30 +41,53 @@ export interface ReportPreviewItem {
   photos: ReportPreviewPhoto[]
 }
 
-/** 報告預覽 API 支援的專案、日期、分區與計畫篩選條件。 */
-export interface ReportPreviewFilters {
-  completed_from?: string
-  completed_to?: string
-  zone_id?: string
-  work_item_id?: string
-  plan_id?: string
+/** 後端來源列表（一張查驗單一列）裡，取消個別內容要用的部分。 */
+interface CoverageSourceRow {
+  task_id: string
+  name: string
+  location: { name: string | null }
+  inspection_level: 1 | 2
+  /** 這張單含的內部項目；檢查項目與照片各屬一個項目。 */
+  items: {
+    id: string
+    title: string
+    eligible: boolean
+    ineligible_reason: string | null
+    point_ids: string[]
+    photo_ids: string[]
+  }[]
+  points: ReportPreviewPoint[]
+  photos: ReportPreviewPhoto[]
 }
 
-/** 讀取專案報告來源；此 API 僅查詢，不建立報告草稿。 */
-export async function getReportPreviewSources(
+/**
+ * 讀專案的來源列表，攤成「一個項目一筆」（取消檢查項目與照片以項目為單位，
+ * RPT-R03）；此 API 只查詢，不建立也不修改任何資料。
+ */
+export async function getReportCoverage(
   projectId: string,
-  filters: ReportPreviewFilters,
   signal?: AbortSignal,
-): Promise<{ items: ReportPreviewItem[] }> {
-  const query = new URLSearchParams()
-  for (const [key, value] of Object.entries(filters)) {
-    if (!value) continue
-    query.set(key, value)
-  }
-  const suffix = query.size ? `?${query.toString()}` : ''
-  return request(`/projects/${projectId}/report-preview/sources${suffix}`, {
-    signal,
-  })
+): Promise<ReportPreviewItem[]> {
+  const result = await request<{ items: CoverageSourceRow[] }>(
+    `/projects/${projectId}/report-preview/sources`,
+    { signal },
+  )
+  return result.items.flatMap((row) =>
+    row.items.map((item) => ({
+      id: item.id,
+      task_id: row.task_id,
+      task_name: row.name,
+      zone_name: row.location.name,
+      title: item.title,
+      inspection_level:
+        row.inspection_level === 1 ? 'self_inspection' : 'spot_check',
+      completed_at: null,
+      eligible: item.eligible,
+      ineligible_reason: item.ineligible_reason,
+      points: row.points.filter((point) => item.point_ids.includes(point.id)),
+      photos: row.photos.filter((photo) => item.photo_ids.includes(photo.id)),
+    })),
+  )
 }
 
 /** 產生報告時送出的單一來源勾選（對應後端 RPT-R03 的逐層勾選）。 */
@@ -113,10 +132,49 @@ export interface ReportAttempt {
 
 /** 已保存的報告；重新整理與跨頁接續以此為準。 */
 export interface ReportRecord {
+  project_id?: string
+  event_count?: number
+  can_read_history?: boolean
   id: string
   series_id?: string
   current_revision_label?: string | null
   has_working_revision?: boolean
+  send_no?: number | null
+  sent_on?: string | null
+  sent_by_name?: string | null
+  owner_response?: {
+    kind: 'OWNER_ACCEPTED' | 'OWNER_REJECTED'
+    occurred_on: string
+    note?: string | null
+    actor_name?: string | null
+    responder_name?: string | null
+    reply_channel?: 'EMAIL' | 'MESSAGE' | 'PHONE' | 'IN_PERSON' | null
+  } | null
+  /** 後端明確專案角色；未提供時按查閱者處理。 */
+  viewer_project_role?: string | null
+  print_ready?: boolean
+  print_ready_on?: string | null
+  print_action?: {
+    can_mark: boolean
+    reason: string | null
+    accepted_on: string | null
+    accepted_by_name: string | null
+    event_id: string | null
+    expires_on: string | null
+  } | null
+  optional_pages?: string[]
+  paper_returned_on?: string | null
+  numbering?: {
+    letter: string
+    send_no: number
+    provisional: boolean
+  }
+  working?: {
+    report_id: string
+    status: string
+    letter: string
+    send_no: number
+  } | null
   issued_at?: string | null
   issued_by_name?: string | null
   revision_note?: string | null
@@ -124,16 +182,59 @@ export interface ReportRecord {
   status: string
   document_number: string
   revision: number
-  revision_label: string
+  letter?: string
+  /** 舊版 API 使用 revision_label；讀取時由 adapter 正規化為 letter。 */
+  revision_label?: string | null
+  lifecycle?: ReportLifecycle
   preview_stale: boolean
   last_attempt: ReportAttempt | null
   /** 列表「內容」欄：已收錄的項目與照片數。 */
-  content?: { items: number; photos: number }
+  /** 後端有提供檢查表張數才顯示，不以項目數推算。 */
+  content?: { sheets?: number; items: number; photos: number }
   updated_at?: string | null
   /** 預覽過期時一句話說明是表單、查核資料改過或系統已更新。 */
   change_summary?: string | null
   /** 預覽由舊版系統產生（#1270）；不得說成有人改過資料。 */
   system_updated?: boolean
+}
+
+type LegacyReportRecord = Omit<ReportRecord, 'letter'> & {
+  letter?: string
+  revision_label?: string | null
+  lifecycle?: ReportLifecycle
+}
+
+export type ReportLifecycle =
+  | 'CURRENT'
+  | 'SUPERSEDED_SENT'
+  | 'SUPERSEDED_UNSENT'
+  | 'WORKING'
+  | 'GENERATING'
+  | 'CANCELLED'
+
+function lifecycleFromLegacy(record: LegacyReportRecord): ReportLifecycle {
+  if (record.lifecycle) return record.lifecycle
+  if (record.status === 'CANCELLED') return 'CANCELLED'
+  if (record.status === 'GENERATING') return 'GENERATING'
+  if (record.status === 'SUPERSEDED') return 'SUPERSEDED_SENT'
+  if (record.status === 'ISSUED') return 'CURRENT'
+  return 'WORKING'
+}
+
+function normalizeReportRecord(record: LegacyReportRecord): ReportRecord {
+  return {
+    ...record,
+    letter: record.letter ?? record.revision_label ?? '',
+    has_working_revision: record.working ? true : record.has_working_revision,
+    lifecycle: lifecycleFromLegacy(record),
+  }
+}
+
+/** 讀取新舊 API 版次字母；正規化 GET 通常已提供 letter。 */
+export function reportLetter(
+  record: Pick<ReportRecord, 'letter' | 'revision_label'>,
+): string {
+  return record.letter ?? record.revision_label ?? ''
 }
 
 /** 已存勾選與目前查核資料的落差；blocking 的會擋下產生。 */
@@ -158,7 +259,7 @@ export interface SelectionReview {
   not_collected: SelectionSource[]
   /** 上次確認後才出現、還沒決定要不要收錄的內容。 */
   new_sources: SelectionSource[]
-  /** 重新查核後判定不同的項次，不論目前有沒有收錄。 */
+  /** 重新查核後判定不同的檢查項目，不論目前有沒有收錄。 */
   judgment_changes: {
     point_id: string
     before: 'PASS' | 'FAIL' | 'NA'
@@ -234,35 +335,42 @@ export interface ReportDetail extends ReportRecord {
   template_name?: string | null
   template_version?: number | null
   template_is_builtin?: boolean
+  /** 抬頭的公司角色；B4ABC 之前的後端沒有這個欄位。 */
+  company_roles?: ReportCompanyRole[]
+}
+
+/** 報告上的公司角色（RPT-R44）：預填值、來源與本份的逐欄覆寫。 */
+export interface ReportCompanyRole {
+  role_key: string
+  company_id: string | null
+  company_name: string | null
+  /** 預填來源：專案相關公司、報告人所屬公司、手動，或沒有。 */
+  source: 'PROJECT' | 'OWN_COMPANY' | 'MANUAL' | 'EMPTY'
+  field_overrides: Record<string, string | null>
 }
 
 /** 以 cursor 續接報告列表，不在前端全量分頁。 */
-export function listReports(projectId: string, cursor?: string) {
+export function listReports(
+  projectId: string,
+  cursor?: string,
+  printReady = false,
+) {
   const query = new URLSearchParams({ limit: '30' })
+  if (printReady) query.set('print_ready', 'true')
   if (cursor) query.set('cursor', cursor)
-  return request<{ items: ReportRecord[]; next_cursor: string | null }>(
+  return request<{ items: LegacyReportRecord[]; next_cursor: string | null }>(
     `/projects/${projectId}/reports?${query}`,
-  )
+  ).then((page) => ({
+    ...page,
+    items: page.items.map(normalizeReportRecord),
+  }))
 }
 
 /** 讀取草稿或預覽，包括目前表單與產製當時的文字。 */
 export function getReport(projectId: string, reportId: string) {
-  return request<ReportDetail>(`/projects/${projectId}/reports/${reportId}`)
-}
-
-/** 下一步才建立草稿與配號；選取與草稿在同一交易保存。 */
-export function createReportDraft(
-  projectId: string,
-  selections: ReportSelectionEntry[],
-  templateVersionId?: string,
-) {
-  return request<ReportRecord>(`/projects/${projectId}/reports`, {
-    method: 'POST',
-    body: JSON.stringify({
-      selections,
-      ...(templateVersionId ? { template_version_id: templateVersionId } : {}),
-    }),
-  })
+  return request<ReportDetail & LegacyReportRecord>(
+    `/projects/${projectId}/reports/${reportId}`,
+  ).then((report) => ({ ...report, ...normalizeReportRecord(report) }))
 }
 
 /** 送出期望版次以防止覆蓋另一人的表單；省略欄位維持原值。 */
@@ -272,12 +380,26 @@ export function saveReportForm(
   expected_form_revision: number,
   name: string,
   text_fields: Record<string, string>,
+  extras: {
+    optional_pages?: string[]
+    company_roles?: {
+      role_key: string
+      company_id: string | null
+      field_overrides: Record<string, string | null>
+    }[]
+  } = {},
 ) {
   return request<{ form_revision: number }>(
     `/projects/${projectId}/reports/${reportId}/form`,
     {
       method: 'PATCH',
-      body: JSON.stringify({ expected_form_revision, name, text_fields }),
+      body: JSON.stringify({
+        expected_form_revision,
+        name,
+        text_fields,
+        // 沒改的不送，舊後端（沒有這兩個欄位）也不會因此被拒。
+        ...extras,
+      }),
     },
   )
 }
@@ -400,10 +522,12 @@ export function reviseReport(
   projectId: string,
   reportId: string,
   revision_note: string,
+  options?: { previous_sent?: boolean; previous_sent_on?: string },
 ) {
+  const body = options ? { revision_note, ...options } : { revision_note }
   return request<{ report_id: string }>(
     `/projects/${projectId}/reports/${reportId}:revise`,
-    { method: 'POST', body: JSON.stringify({ revision_note }) },
+    { method: 'POST', body: JSON.stringify(body) },
   )
 }
 
@@ -411,12 +535,14 @@ export function reviseReport(
 export interface ReportVersion {
   report_id: string
   revision: number
-  revision_letter: string
+  letter: string
+  lifecycle: ReportLifecycle
   status: string
   issued_by_name: string | null
   issued_at: string | null
+  sent_on?: string | null
   revision_note: string | null
-  is_current: boolean
+  file_names?: { docx: string | null; pdf: string | null } | null
 }
 
 /** 版次歷史有界分頁；查閱人員不呼叫此入口。 */
@@ -426,7 +552,136 @@ export function reportHistory(
   cursor?: string,
 ) {
   const query = cursor ? `?${new URLSearchParams({ cursor })}` : ''
-  return request<{ items: ReportVersion[]; next_cursor: string | null }>(
-    `/projects/${projectId}/reports/${reportId}/history${query}`,
+  return request<{
+    items: (Omit<ReportVersion, 'letter' | 'lifecycle'> & {
+      letter?: string
+      revision_letter?: string
+      lifecycle?: ReportLifecycle
+      is_current?: boolean
+    })[]
+    next_cursor: string | null
+  }>(`/projects/${projectId}/reports/${reportId}/history${query}`).then(
+    (page) => ({
+      ...page,
+      items: page.items.map((item) => ({
+        ...item,
+        letter: item.letter ?? item.revision_letter ?? '',
+        lifecycle:
+          item.lifecycle ??
+          (item.status === 'CANCELLED'
+            ? 'CANCELLED'
+            : item.status === 'GENERATING'
+              ? 'GENERATING'
+              : item.status === 'SUPERSEDED'
+                ? item.sent_on
+                  ? 'SUPERSEDED_SENT'
+                  : 'SUPERSEDED_UNSENT'
+                : item.status === 'ISSUED'
+                  ? 'CURRENT'
+                  : 'WORKING'),
+      })),
+    }),
   )
+}
+
+/** 讀取單一報告系列的對外與內部事件歷程（RPT-R36）。 */
+export function fetchReportEvents(
+  projectId: string,
+  reportId: string,
+  options: { audience?: 'EXTERNAL' | 'INTERNAL'; cursor?: string } = {},
+) {
+  const query = new URLSearchParams()
+  if (options.audience) query.set('audience', options.audience)
+  if (options.cursor) query.set('cursor', options.cursor)
+  const suffix = query.size ? `?${query}` : ''
+  return request<{ items: ReportEvent[]; next_cursor: string | null }>(
+    `/projects/${projectId}/reports/${reportId}/events${suffix}`,
+  )
+}
+
+/** 作廢登記事件；原事件保留，原因寫入追加的作廢事件。 */
+export function voidReportEvent(
+  projectId: string,
+  reportId: string,
+  eventId: string,
+  note: string,
+) {
+  return request(
+    `/projects/${projectId}/reports/${reportId}/events/${eventId}:void`,
+    { method: 'POST', body: JSON.stringify({ note }) },
+  )
+}
+
+/** 報告系列歷程中的追加事件。 */
+export interface ReportEvent {
+  id: string
+  kind: string
+  created_at: string
+  occurred_on?: string
+  expires_on?: string | null
+  actor_name: string | null
+  note: string | null
+  audience: 'EXTERNAL' | 'INTERNAL'
+  responder_name?: string | null
+  reply_channel?: 'EMAIL' | 'MESSAGE' | 'PHONE' | 'IN_PERSON' | null
+  voided?: boolean
+  void_of_event_id?: string | null
+  report_id?: string | null
+  letter?: string
+  send_no?: number | null
+  preview_no?: number | null
+  file: { downloadable: boolean; name: string | null }
+}
+
+/** RPT-R33：沿用既有登記事件端點，不改寫報告狀態。 */
+export function registerReportEvent(
+  projectId: string,
+  reportId: string,
+  input: import('./delivery/types').EventInput,
+) {
+  return request(`/projects/${projectId}/reports/${reportId}/events`, {
+    method: 'POST',
+    body: JSON.stringify(input),
+  })
+}
+
+/** RPT-R46：缺少或未知角色時少給不多給，不從歷程權限反推角色。 */
+export function isReportViewer(
+  report: Pick<ReportRecord, 'viewer_project_role'>,
+) {
+  return !['manager', 'engineer', 'inspector'].includes(
+    report.viewer_project_role ?? '',
+  )
+}
+
+/** RPT-R37：專案預設欄位由既有設定端點讀取。 */
+export function getReportDefaults(projectId: string) {
+  return request<import('./delivery/types').ReportDefaults>(
+    `/projects/${projectId}/report-defaults`,
+  )
+}
+
+/** 只PATCH改過的欄位，未編輯的序號不參與驗證或清除。 */
+export function patchReportDefaults(
+  projectId: string,
+  patch: Partial<import('./delivery/types').ReportDefaults>,
+) {
+  return request<import('./delivery/types').ReportDefaults>(
+    `/projects/${projectId}/report-defaults`,
+    { method: 'PATCH', body: JSON.stringify(patch) },
+  )
+}
+
+/** 版次以字母進位顯示；實際配號仍由後端交易決定。 */
+export function nextReportLetter(letter: string): string {
+  if (!/^[A-Z]+$/.test(letter)) return '下一版'
+  const chars = [...letter]
+  for (let i = chars.length - 1; i >= 0; i--) {
+    if (chars[i] !== 'Z') {
+      chars[i] = String.fromCharCode(chars[i].charCodeAt(0) + 1)
+      return chars.join('')
+    }
+    chars[i] = 'A'
+  }
+  return 'A' + chars.join('')
 }

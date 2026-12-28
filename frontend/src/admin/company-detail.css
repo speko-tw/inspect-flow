@@ -349,8 +349,10 @@
   min-height: 44px;
 }
 
+/* fixed table 依表頭配欄；選取欄須容納 44px 點按範圍與兩側內距。 */
+.companies-table th:first-child,
 .companies-table td:first-child {
-  width: 3rem;
+  width: 4.5rem;
 }
 
 /* 名稱欄要夠寬才不會一個字一行；數字欄靠右、窄欄固定，操作鈕不折行。 */
@@ -365,7 +367,7 @@
 
   .companies-table th:nth-child(5),
   .companies-table th:nth-child(6) {
-    width: 6.5rem;
+    width: 5rem;
   }
 
   .companies-table th:nth-child(7) {
@@ -485,6 +487,10 @@
     min-width: 0;
     padding: var(--space-1) 0;
     border: 0;
+  }
+
+  .company-people-table td[data-label='狀態'] > .badge {
+    justify-self: start;
   }
 
   .company-people-table tbody tr:last-child > * {

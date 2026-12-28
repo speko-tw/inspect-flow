@@ -1,0 +1,503 @@
+/*
+ * T23 查驗單清單與單張頁：只放版面（排列、間距、顯示與否）。
+ * 顏色、字級、圓角一律來自共用層（token、.item-name、.meta-data、
+ * .text-note、.group-heading 等）；共用層做不到的回報協調者，不在這裡蓋。
+ */
+.sheets-page {
+  min-width: 0;
+  max-width: 100%;
+  padding-bottom: var(--space-6);
+}
+.sheets-page h1 {
+  overflow-wrap: anywhere;
+}
+.sheet-subline {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.sheet-filters {
+  margin: var(--space-2) 0;
+}
+.sheet-filter-layout > [role='group'] {
+  margin-bottom: var(--space-2);
+}
+.sheet-filters > summary,
+.sheet-info summary,
+.sheet-more-filters > summary,
+.sheet-voided > summary {
+  min-height: 44px;
+  align-content: center;
+  cursor: pointer;
+  font-weight: 700;
+}
+.sheet-filters > summary,
+.sheet-more-filters > summary {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  padding-inline: var(--space-3);
+  width: fit-content;
+}
+.sheet-filter-fields,
+.sheet-extra-fields,
+.sheet-form-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-3);
+  margin: var(--space-2) 0;
+}
+.sheet-filter-fields {
+  grid-template-columns:
+    minmax(0, 1fr) minmax(0, 1fr)
+    minmax(0, 2fr) auto;
+  align-items: center;
+}
+.sheets-page label {
+  min-width: 0;
+}
+.sheet-filter-fields > label,
+.sheet-extra-fields > label {
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+}
+.sheets-page select,
+.sheets-page input,
+.sheets-page textarea {
+  max-width: 100%;
+  min-width: 0;
+}
+.sheets-page .sheet-check {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 44px;
+}
+.sheets-page input[type='checkbox'] {
+  flex-shrink: 0;
+  margin: 0;
+}
+.sheet-condition-row,
+.sheet-row-title {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.sheet-condition-row {
+  flex-wrap: wrap;
+  margin: var(--space-2) 0;
+}
+.sheet-system {
+  margin: 0 0 var(--space-4);
+}
+.sheet-system > .group-heading {
+  overflow-wrap: anywhere;
+}
+.sheet-row-meta {
+  margin-top: var(--space-1);
+}
+.sheets-page .sheet-select-control {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  min-width: 44px;
+  flex: none;
+}
+.sheet-selection-help {
+  margin: var(--space-2) 0;
+  line-height: 1.5;
+}
+.sheet-info,
+.sheet-voided {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-bg-surface);
+  padding: var(--space-2) var(--space-4);
+  margin: var(--space-3) 0;
+}
+.sheet-info-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-1) var(--space-6);
+  margin: var(--space-1) 0;
+}
+.sheet-info-grid:empty {
+  display: none;
+}
+.sheet-info-grid > dl {
+  margin: 0;
+}
+.sheet-missing {
+  margin: var(--space-2) 0 var(--space-1);
+  overflow-wrap: anywhere;
+}
+.sheet-detail > .back-link {
+  display: block;
+  margin-bottom: var(--space-3);
+}
+.sheet-detail > .data-table-actions {
+  align-items: stretch;
+  margin-bottom: var(--space-4);
+}
+.sheet-detail > .data-table-actions > a:not(.btn) {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
+.sheet-events li {
+  padding: var(--space-3) 0;
+  border-bottom: 1px solid var(--color-divider);
+}
+.sheet-events time {
+  white-space: nowrap;
+}
+.sheet-sentence {
+  display: block;
+}
+.sheet-sentence + .sheet-sentence {
+  margin-top: var(--space-1);
+}
+.sheet-guidance {
+  margin-block: var(--space-2);
+  line-height: 1.6;
+}
+.sheet-quantity-row {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  gap: var(--space-4);
+}
+.sheet-selection-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+  margin-block: var(--space-2);
+}
+.sheet-selection-row .sheet-selection-help {
+  flex: 1 1 28rem;
+  margin: 0;
+}
+.sheet-selection-row > .data-table-actions {
+  margin-top: 0;
+}
+.sheet-selection-explanation {
+  flex: 1;
+  min-width: 0;
+}
+.sheet-selection-explanation > summary {
+  cursor: pointer;
+  min-height: 44px;
+  align-content: center;
+}
+.sheet-row-next > span {
+  min-width: 5em;
+  white-space: normal;
+}
+.sheet-row-next {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
+}
+/* 單列動作衝突的說明放在該列「下一步」欄，不撐寬整欄。 */
+.sheet-row-note {
+  flex: 1 0 100%;
+  max-width: 16em;
+  white-space: normal;
+}
+.sheet-item-instruction {
+  display: block;
+  margin-top: var(--space-1);
+}
+.sheet-item-note {
+  margin: var(--space-1) 0 0;
+}
+.sheet-outcome-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  margin-top: var(--space-1);
+}
+.sheet-outcome-pass {
+  color: var(--color-status-success);
+}
+.sheet-outcome-fail {
+  color: var(--color-status-danger);
+}
+.sheet-measurement {
+  margin-block: var(--space-1);
+}
+.sheet-items td {
+  vertical-align: top;
+}
+.sheet-item-seq {
+  display: none;
+}
+.sheet-toolbar {
+  display: contents;
+}
+.sheet-dialog-context {
+  margin: 0;
+}
+
+/* 名稱連結延伸到整列（電腦與手機都一樣），點按區不只是一行字；
+   勾選與列內按鈕保有獨立點擊範圍。 */
+.sheet-system tbody tr {
+  position: relative;
+}
+.sheet-system .sheet-row-title a::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+.sheet-system .sheet-select-control,
+.sheet-system .data-table-actions {
+  position: relative;
+  z-index: 1;
+}
+
+@media (min-width: 40rem) {
+  .sheet-filter-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: var(--space-3);
+  }
+  .sheet-filter-layout > [role='group'] {
+    grid-column: 1 / -1;
+  }
+  .sheet-more-filters {
+    margin-block: var(--space-2);
+  }
+  .sheet-more-filters[open] {
+    grid-column: 1 / -1;
+  }
+  .sheet-filters > summary,
+  .sheet-selection-explanation > summary {
+    display: none;
+  }
+  .sheet-items th:nth-child(2) {
+    width: 21%;
+  }
+  .sheet-items th:nth-child(3) {
+    width: 18%;
+  }
+  .sheet-items th:nth-child(4) {
+    width: 22%;
+  }
+}
+
+@media (max-width: 39.999rem) {
+  .sheet-filter-fields,
+  .sheet-extra-fields,
+  .sheet-info-grid,
+  .sheet-form-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-3);
+  }
+  .sheet-filter-fields > label,
+  .sheet-extra-fields > label {
+    grid-template-columns: 4em minmax(0, 1fr);
+  }
+  /* 基本資料：一行一筆，左標籤右值（同示範頁），不是標籤疊在值上面。 */
+  .sheet-info-grid dl > div {
+    grid-template-columns: 6rem minmax(0, 1fr);
+    gap: var(--space-2);
+    padding-block: var(--space-1);
+  }
+  .sheet-list {
+    position: relative;
+  }
+  .sheet-filters[open] {
+    margin: var(--space-2) 0;
+  }
+  .sheet-system {
+    margin-top: 0;
+  }
+  .sheet-results {
+    display: flex;
+    flex-direction: column;
+  }
+  .sheet-detail > .data-table-actions {
+    display: flex;
+    flex-wrap: wrap;
+  }
+  .sheet-detail > .data-table-actions > * {
+    flex: 0 1 auto;
+    min-width: 0;
+    max-width: 100%;
+  }
+  .sheet-detail > .data-table-actions > a:not(.btn) {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .sheet-items .data-table td {
+    grid-template-columns: 4em minmax(0, 1fr);
+    gap: var(--space-2);
+    padding-block: var(--space-1);
+  }
+  .sheet-items .data-table tr {
+    padding-block: var(--space-2);
+  }
+  /* 序號併進標題；沒有內容的備註與標準不佔一列。 */
+  .sheet-item-seq {
+    display: inline;
+    font-weight: 700;
+  }
+  .sheet-items .data-table td[data-label='檢查項目'] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .sheet-items .data-table td[data-label='檢查項目']::before {
+    display: none;
+  }
+  .sheet-items .data-table td[data-label='#'],
+  .sheet-items .data-table td:has(.sheet-empty-dash) {
+    display: none;
+  }
+  .sheet-items .data-table-value {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  /* 手機：「篩選」與「全選這 N 張」同一列，已選條件在下一列。 */
+  .sheet-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2) var(--space-3);
+    margin: var(--space-2) 0;
+  }
+  .sheet-toolbar > .sheet-filters {
+    flex: 0 0 auto;
+    order: 1;
+    margin: 0;
+  }
+  .sheet-toolbar > .sheet-filters[open] {
+    flex-basis: 100%;
+  }
+  .sheet-toolbar > .sheet-toolbar-actions {
+    order: 2;
+    margin-left: auto;
+  }
+  .sheet-toolbar-actions > .data-table-actions {
+    margin-top: 0;
+  }
+  .sheet-toolbar > .sheet-condition-row {
+    flex: 1 0 100%;
+    order: 3;
+    margin: 0;
+  }
+}
+
+/* 清單在 1000px 以下由共用 DataTable 改成列卡（patterns.css），所以表格版的
+   排版從 1001px 起才生效，勾選框與名稱縮排不會在平板寬度疊在文字上。 */
+@media (min-width: 62.5625rem) {
+  .sheet-system th[data-card-area='title'] {
+    padding-left: 64px;
+  }
+  .sheet-system .sheet-row-title,
+  .sheet-system .sheet-row-meta {
+    padding-left: 48px;
+  }
+  /* 勾選框以整列為基準，垂直置中。 */
+  .sheet-system .sheet-select-control {
+    position: absolute;
+    left: var(--space-4);
+    top: 50%;
+    transform: translateY(-50%);
+  }
+  .sheets-page .sheet-mobile-tag {
+    display: none;
+  }
+  .sheet-system .sheet-row-next {
+    flex-wrap: nowrap;
+  }
+  .sheet-system td[data-card-area='action'] {
+    width: 1%;
+    white-space: nowrap;
+  }
+  /* 每列內容垂直置中；項目表的多行內容維持靠上。 */
+  .sheet-system .data-table td {
+    vertical-align: middle;
+  }
+  /* 狀態欄的徽章（含逾期）同一行，不折到下面。 */
+  .sheet-system .data-table td .badge-row {
+    flex-wrap: nowrap;
+  }
+}
+@media (max-width: 62.5rem) {
+  /* 44px 勾選區已含兩側內距，名稱不再額外縮窄。 */
+  .sheet-system .sheet-row-title {
+    gap: 0;
+  }
+}
+
+/* 分頁放不下時，還有內容的那一端淡出（同頁首導覽列的提示）。 */
+.sheet-tabs-hint[data-more-end] {
+  -webkit-mask-image: linear-gradient(
+    to right,
+    black calc(100% - 28px),
+    transparent
+  );
+  mask-image: linear-gradient(to right, black calc(100% - 28px), transparent);
+}
+.sheet-tabs-hint[data-more-start] {
+  -webkit-mask-image: linear-gradient(
+    to left,
+    black calc(100% - 28px),
+    transparent
+  );
+  mask-image: linear-gradient(to left, black calc(100% - 28px), transparent);
+}
+.sheet-tabs-hint[data-more-start][data-more-end] {
+  -webkit-mask-image: linear-gradient(
+    to right,
+    transparent,
+    black 28px,
+    black calc(100% - 28px),
+    transparent
+  );
+  mask-image: linear-gradient(
+    to right,
+    transparent,
+    black 28px,
+    black calc(100% - 28px),
+    transparent
+  );
+}
+
+/* 單項更正與更正紀錄（P02）。 */
+.sheet-item-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+.sheet-corrections,
+.sheet-voided {
+  margin-top: var(--space-2);
+}
+.sheet-voided {
+  margin-top: var(--space-4);
+}
+.sheet-corrections ol,
+.sheet-voided ol {
+  display: grid;
+  gap: var(--space-2);
+  margin: var(--space-2) 0 0;
+  padding-inline-start: var(--space-5);
+}
+.sheet-correction-change,
+.sheet-correction-reason {
+  display: block;
+  color: var(--color-text-secondary);
+}
+
+/* 四個含張數的篩選在手機分兩列，保留完整字詞與選中符號。 */
+@media (max-width: 40rem) {
+  .sheet-detail .segmented-filter {
+    flex-wrap: wrap;
+  }
+  .sheet-detail .segmented-filter .segmented-filter-option {
+    flex: 1 0 calc(50% - var(--space-2));
+    white-space: nowrap;
+  }
+}

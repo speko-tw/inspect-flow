@@ -9,6 +9,7 @@ from zipfile import ZIP_DEFLATED, BadZipFile, ZipFile, ZipInfo
 from docx import Document
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
+from lxml.etree import XMLParser, XMLSyntaxError, fromstring, tostring
 
 from app.services.report_layout import (
     CHECKLIST_HEADER_MIN_CM,
@@ -22,6 +23,7 @@ from app.services.report_layout import (
     set_table_borders,
     set_table_widths,
 )
+from app.services.report_ooxml import append_ordered, normalize_xml_properties
 
 BUILTIN_TEMPLATE_ZIP_TIMESTAMP = (1980, 1, 1, 0, 0, 0)
 # 損壞、截斷或加密的 ZIP 會拋這些例外；正規化失敗一律視為
@@ -54,21 +56,37 @@ def canonicalize_docx_package(content: bytes) -> bytes:
     return output.getvalue()
 
 
+def _template_fingerprint(content: bytes) -> str:
+    """格式修正只重排屬性，不使已保存的同一內建樣板誤判為自訂。"""
+    digest = hashlib.sha256()
+    with ZipFile(BytesIO(content)) as package:
+        for name in sorted(package.namelist()):
+            raw = package.read(name)
+            if name.endswith(".xml"):
+                root = fromstring(
+                    raw,
+                    XMLParser(resolve_entities=False, no_network=True),
+                )
+                normalize_xml_properties(root)
+                raw = tostring(root)
+            for value in (name.encode(), raw):
+                digest.update(len(value).to_bytes(8, "big"))
+                digest.update(value)
+    return digest.hexdigest()
+
+
 @lru_cache(maxsize=1)
 def builtin_template_sha256() -> str:
-    """回傳預設內建樣板穩定封裝後的內容摘要。"""
-    return hashlib.sha256(
-        canonicalize_docx_package(build_mvp_template())
-    ).hexdigest()
+    """回傳內建樣板的完整內容摘要，忽略 ZIP metadata 與屬性先後。"""
+    return _template_fingerprint(build_mvp_template())
 
 
 def is_builtin_mvp_template(content: bytes) -> bool:
-    """只依完整正規化內容辨識預設內建樣板。"""
+    """仍比較完整內容，不以檔名、識別屬性或標記集合冒充內建。"""
     try:
-        canonical = canonicalize_docx_package(content)
-    except DOCX_PACKAGE_ERRORS:
+        return _template_fingerprint(content) == builtin_template_sha256()
+    except (*DOCX_PACKAGE_ERRORS, XMLSyntaxError):
         return False
-    return hashlib.sha256(canonical).hexdigest() == builtin_template_sha256()
 
 
 def build_mvp_template(
@@ -106,7 +124,7 @@ def build_mvp_template(
     info.cell(0, 0).text = "工程名稱"
     info.cell(0, 1).merge(info.cell(0, 3)).text = ""
     rows = (
-        ("查核項目", "{{分項}}", "任務名稱", "{{任務名稱}}"),
+        ("檢查表", "{{分項}}", "分項名稱", "{{任務名稱}}"),
         ("位置", "{{查核位置}}", "日期", "{{查核日期}}"),
         ("檢查人員", "{{檢查人員}}", "業務編號", "{{業務編號}}"),
         ("施工流程", "{{流程}}", "", ""),
@@ -122,7 +140,7 @@ def build_mvp_template(
     set_table_widths(table, POINT_WIDTHS_CM)
     set_table_borders(table)
     headers = (
-        "項次",
+        "序號",
         "檢查項目",
         "檢查標準",
         "實測值",
@@ -147,8 +165,10 @@ def build_mvp_template(
     set_row_min_height(table.rows[1], CHECKLIST_ROW_MIN_CM)
     repeat = OxmlElement("w:tblHeader")
     repeat.set(qn("w:val"), "true")
-    table.rows[0]._tr.get_or_add_trPr().append(repeat)
-    table.rows[1]._tr.get_or_add_trPr().append(OxmlElement("w:cantSplit"))
+    append_ordered(table.rows[0]._tr.get_or_add_trPr(), repeat)
+    append_ordered(
+        table.rows[1]._tr.get_or_add_trPr(), OxmlElement("w:cantSplit")
+    )
     document.add_paragraph("{{統計}}")
     document.add_paragraph("檢查人員簽名：{{簽名欄}}")
     document.add_paragraph("工地主任簽名：")
@@ -162,12 +182,12 @@ def build_mvp_template(
     table.cell(0, 1).text = "照片資訊"
     table.cell(1, 0).text = "{{#照片}}{{照片}}"
     table.cell(1, 1).text = (
-        "{{照片編號}}\n查核項目\n項次：{{照片項次}}"
+        "{{照片編號}}\n檢查表\n檢查項目：{{照片項次}}"
         "\n檢查位置：{{照片位置}}\n{{照片時間標籤}}：{{照片日期}}"
         "\n註記：{{照片註記}}\n結果：{{照片結果}}{{/照片}}"
     )
     photo_row = table.rows[1]._tr
-    photo_row.get_or_add_trPr().append(OxmlElement("w:cantSplit"))
+    append_ordered(photo_row.get_or_add_trPr(), OxmlElement("w:cantSplit"))
     for cell in table.rows[1].cells:
         for paragraph in cell.paragraphs:
             paragraph.paragraph_format.keep_together = True
@@ -176,7 +196,7 @@ def build_mvp_template(
         document.add_paragraph("缺失複查頁", style="Title")
         table = document.add_table(rows=2, cols=2)
         table.style = "Table Grid"
-        table.cell(0, 0).text = "缺失項次"
+        table.cell(0, 0).text = "缺失序號"
         table.cell(0, 1).text = "缺失說明"
         table.cell(1, 0).text = "{{#項次}}{{缺失項次}}"
         table.cell(1, 1).text = "{{缺失說明}}{{/項次}}"

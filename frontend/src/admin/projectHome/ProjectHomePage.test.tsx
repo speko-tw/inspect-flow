@@ -14,6 +14,7 @@ import { currentUserFixture } from '../../testing/contractFixtures'
 import type { Project } from '../projects/api'
 import { ManagementApiError } from '../api'
 import ProjectHomePage from './ProjectHomePage'
+import sheetSummary from '../../sheets/fixtures/summary.get.response.json'
 import ProjectSectionPage from './ProjectSectionPage'
 import { WorkflowSummaryProvider } from './WorkflowSummaryProvider'
 import type { WorkflowSummary } from './api'
@@ -56,10 +57,15 @@ function summary(overrides: Partial<WorkflowSummary> = {}): WorkflowSummary {
       name: '示範工程',
       company_role: 'contractor',
     },
+    cards: sheetSummary.cards,
+    matrix: { ...sheetSummary.matrix, types: ['INTAKE', 'BUILD', 'TEST'] },
+    reports: sheetSummary.reports,
+    onboarding: sheetSummary.onboarding,
+    can_view_intake_quantities: false,
     member_count: 2,
     inspection_item_count: 3,
     zone_count: 1,
-    plan_count: 1,
+
     task_counts: {
       DRAFT: 4,
       PENDING: 2,
@@ -68,17 +74,10 @@ function summary(overrides: Partial<WorkflowSummary> = {}): WorkflowSummary {
       CANCELLED: 0,
     },
     pending_reinspection_task_count: 1,
-    next_steps: [
-      { code: 'add_members', count: 2, pending: false },
-      { code: 'add_inspection_items', count: 3, pending: false },
-      { code: 'create_plan', count: 1, pending: false },
-      { code: 'dispatch_draft_tasks', count: 4, pending: true },
-      { code: 'complete_reinspection', count: 1, pending: true },
-    ],
-    primary_step: 'dispatch_draft_tasks',
+
     task_counts_visible: true,
     can_apply_templates: false,
-    draft_tasks_missing_assignee: 2,
+
     viewer_permission_codes: [
       'project_member.manage',
       'project_inspection_item.edit',
@@ -116,10 +115,10 @@ function renderAt(
               切換專案
             </Link>
             <Link
-              aria-label="測試導覽至計畫區段"
-              to="/projects/project-1/sheets/planning"
+              aria-label="測試導覽至查驗單區段"
+              to="/projects/project-1/sheets"
             >
-              開啟計畫區段
+              開啟查驗單區段
             </Link>
             <Link
               aria-label="測試導覽至報告區段"
@@ -155,10 +154,6 @@ function renderAt(
               <Route
                 element={<ProjectSectionPage section="zones" />}
                 path="/projects/:projectId/zones"
-              />
-              <Route
-                element={<ProjectSectionPage section="planning" />}
-                path="/projects/:projectId/sheets/planning"
               />
               <Route
                 element={<ProjectSectionPage section="sheets" />}
@@ -202,15 +197,6 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
-/** 沒有可執行的下一步時，整張「下一步」卡（含標題與說明）都不存在。 */
-function expectNoNextStepCard() {
-  expect(
-    screen.queryByRole('heading', { name: '下一步' }),
-  ).not.toBeInTheDocument()
-  expect(screen.queryByText(/下一步/)).not.toBeInTheDocument()
-  expect(screen.queryByText('追蹤進度')).not.toBeInTheDocument()
-}
-
 describe('project home', () => {
   // ADM-AC40：首頁顯示本公司角色標籤，資料取自流程摘要，不另呼叫專案詳情。
   it.each([
@@ -230,153 +216,13 @@ describe('project home', () => {
 
     renderAt()
 
+    fireEvent.click(await screen.findByText('專案資料與相關公司'))
     expect(await screen.findByText(label)).toBeVisible()
     expect(screen.getByText(/本公司角色：/)).toBeVisible()
     expect(
       screen.getByText('這是專案設定的本公司角色，與成員所屬公司無關。'),
     ).toBeVisible()
     expect(mocks.getProject).not.toHaveBeenCalled()
-  })
-
-  it('唯讀成員不會看到新增查核項目的誤導文案或入口', async () => {
-    mocks.getProject.mockResolvedValue(project)
-    mocks.getWorkflowSummary.mockResolvedValue(
-      summary({
-        primary_step: 'add_inspection_items',
-        viewer_permission_codes: [
-          'project.read',
-          'project_inspection_item.read',
-        ],
-      }),
-    )
-
-    renderAt('/projects/project-1', {
-      has_office_access: true,
-      has_field_access: true,
-    })
-
-    const heading = await screen.findByRole('heading', {
-      name: 'DEMO-001｜示範工程',
-    })
-    // 代號（含「｜」）與名稱拆成兩個區塊，窄螢幕斷點只會落在「｜」後。
-    expect(heading.querySelector('.project-title-code')).toHaveTextContent(
-      'DEMO-001｜',
-    )
-    expect(heading.querySelector('.project-title-name')).toHaveTextContent(
-      '示範工程',
-    )
-    expectNoNextStepCard()
-    expect(screen.queryByText('新增查核項目')).not.toBeInTheDocument()
-    expect(
-      screen.queryByRole('link', { name: '前往新增查核項目' }),
-    ).not.toBeInTheDocument()
-  })
-
-  // #713：外部協作（專案查閱人員）只有唯讀權限，不論下一步是哪一項，
-  // 都不能出現會被後端擋下的寫入入口。
-  it.each([
-    ['add_members', '加入專案成員'],
-    ['add_inspection_items', '新增查核項目'],
-    ['create_plan', '新增第一份查核計畫'],
-    ['create_tasks', '建立查核任務'],
-    ['dispatch_draft_tasks', '完成草稿任務並派出'],
-  ] as const)('外部協作看不到「%s」的寫入入口', async (step, label) => {
-    mocks.getProject.mockResolvedValue(project)
-    mocks.getWorkflowSummary.mockResolvedValue(
-      summary({
-        primary_step: step,
-        viewer_permission_codes: [
-          'project.read',
-          'project_inspection_item.read',
-          'project_zone.read',
-          'inspection_task.read',
-          'inspection_task.read',
-        ],
-      }),
-    )
-
-    renderAt('/projects/project-1', {
-      has_office_access: true,
-      has_field_access: false,
-    })
-
-    await screen.findByRole('heading', { name: 'DEMO-001｜示範工程' })
-    expectNoNextStepCard()
-    expect(screen.queryByText(label)).not.toBeInTheDocument()
-    expect(
-      screen.queryByRole('link', { name: `前往${label}` }),
-    ).not.toBeInTheDocument()
-    expect(screen.getByRole('link', { name: '成員' })).toBeVisible()
-  })
-
-  it.each([
-    ['add_members', 'project_member.manage', '/members'],
-    ['create_plan', 'inspection_task.create', '/sheets/planning'],
-    ['create_tasks', 'inspection_task.create', '/sheets/planning'],
-    ['dispatch_draft_tasks', 'inspection_task.dispatch', '/sheets/planning'],
-  ] as const)('「%s」只在有 %s 時顯示入口', async (step, code, suffix) => {
-    mocks.getProject.mockResolvedValue(project)
-    mocks.getWorkflowSummary.mockResolvedValue(
-      summary({
-        primary_step: step,
-        viewer_permission_codes: [
-          'project.read',
-          'inspection_task.read',
-          code,
-        ],
-      }),
-    )
-
-    renderAt('/projects/project-1', {
-      has_office_access: true,
-      has_field_access: false,
-    })
-
-    const link = await screen.findByRole('link', { name: /^前往/ })
-    expect(link).toHaveAttribute('href', `/projects/project-1${suffix}`)
-  })
-
-  it('可編輯查核項目的成員會看到新增文案與入口', async () => {
-    mocks.getProject.mockResolvedValue(project)
-    mocks.getWorkflowSummary.mockResolvedValue(
-      summary({
-        primary_step: 'add_inspection_items',
-        can_apply_templates: true,
-      }),
-    )
-
-    renderAt('/projects/project-1', {
-      has_office_access: true,
-      has_field_access: true,
-    })
-
-    expect(await screen.findByText('新增查核項目')).toBeVisible()
-    expect(
-      screen.getByRole('link', { name: '前往新增查核項目' }),
-    ).toHaveAttribute('href', '/projects/project-1/checklists')
-  })
-
-  // 查核項目頁只有「從範本新增」；有專案編輯權但不能套用範本
-  // （缺範本或查核模組）的人點進去沒有可用入口，所以不顯示。
-  it('有專案編輯權但不能套用範本時不顯示新增查核項目入口', async () => {
-    mocks.getProject.mockResolvedValue(project)
-    mocks.getWorkflowSummary.mockResolvedValue(
-      summary({
-        primary_step: 'add_inspection_items',
-        can_apply_templates: false,
-      }),
-    )
-
-    renderAt('/projects/project-1', {
-      has_office_access: true,
-      has_field_access: true,
-    })
-
-    await screen.findByRole('heading', { name: 'DEMO-001｜示範工程' })
-    expectNoNextStepCard()
-    expect(
-      screen.queryByRole('link', { name: '前往新增查核項目' }),
-    ).not.toBeInTheDocument()
   })
 
   it('leaves the role blank while the label list is loading', async () => {
@@ -390,6 +236,7 @@ describe('project home', () => {
 
     renderAt()
 
+    fireEvent.click(await screen.findByText('專案資料與相關公司'))
     expect(await screen.findByText(/本公司角色：/)).toBeVisible()
     // 登記表還沒回來：不顯示英文值，也沒有中文標籤。
     expect(screen.queryByText('contractor')).toBeNull()
@@ -412,6 +259,7 @@ describe('project home', () => {
 
     renderAt()
 
+    fireEvent.click(await screen.findByText('專案資料與相關公司'))
     expect(await screen.findByText('contractor')).toBeVisible()
   })
 
@@ -422,10 +270,10 @@ describe('project home', () => {
     renderAt()
 
     await screen.findByRole('heading', { name: 'DEMO-001｜示範工程' })
-    fireEvent.click(screen.getByRole('link', { name: '測試導覽至計畫區段' }))
+    fireEvent.click(screen.getByRole('link', { name: '測試導覽至查驗單區段' }))
 
     expect(
-      await screen.findByRole('heading', { name: '查核計畫' }),
+      await screen.findByRole('heading', { name: '查驗單' }),
     ).toBeVisible()
     expect(mocks.getWorkflowSummary).toHaveBeenCalledTimes(1)
   })
@@ -438,14 +286,14 @@ describe('project home', () => {
 
     await screen.findByRole('heading', { name: 'DEMO-001｜示範工程' })
     fireEvent.click(screen.getByRole('link', { name: '查驗單' }))
-    await screen.findByRole('heading', { name: '進度' })
+    await screen.findByRole('heading', { name: '查驗單' })
     fireEvent.click(screen.getByRole('link', { name: '成員' }))
 
     await waitFor(() =>
       expect(screen.getByRole('heading', { name: '成員' })).toBeVisible(),
     )
-    // 首頁 1 次、查驗單頁自己再取 1 次（進度頁用摘要判斷草稿權限）、成員頁 1 次。
-    expect(mocks.getWorkflowSummary).toHaveBeenCalledTimes(3)
+    // 首頁 1 次、成員頁 1 次；新的查驗單清單由區段殼帶權限，不再自己取摘要。
+    expect(mocks.getWorkflowSummary).toHaveBeenCalledTimes(2)
   })
 
   it('clears the summary after leaving and returning to a project route', async () => {
@@ -478,12 +326,12 @@ describe('project home', () => {
     await waitFor(() =>
       expect(mocks.getWorkflowSummary).toHaveBeenCalledTimes(1),
     )
-    fireEvent.click(screen.getByRole('link', { name: '測試導覽至計畫區段' }))
+    fireEvent.click(screen.getByRole('link', { name: '測試導覽至查驗單區段' }))
     expect(mocks.getWorkflowSummary).toHaveBeenCalledTimes(1)
     resolveSummary(summary())
 
     expect(
-      await screen.findByRole('heading', { name: '查核計畫' }),
+      await screen.findByRole('heading', { name: '查驗單' }),
     ).toBeVisible()
     expect(mocks.getWorkflowSummary).toHaveBeenCalledTimes(1)
   })
@@ -542,12 +390,11 @@ describe('project home', () => {
     vi.setSystemTime(new Date(30_001))
     fireEvent.click(screen.getByRole('link', { name: '查驗單' }))
 
-    expect(await screen.findByRole('heading', { name: '進度' })).toBeVisible()
-    // 過期後區段殼重取 1 次；查驗單頁（進度頁）另用摘要判斷草稿權限。
-    // 進度頁的讀取在標題顯示後的 effect 才送出，必須等它發生再計次。
-    await waitFor(() =>
-      expect(mocks.getWorkflowSummary).toHaveBeenCalledTimes(3),
-    )
+    expect(
+      await screen.findByRole('heading', { name: '查驗單' }),
+    ).toBeVisible()
+    // 過期後區段殼重取 1 次；查驗單清單沿用區段殼的權限，不另取摘要。
+    expect(mocks.getWorkflowSummary).toHaveBeenCalledTimes(2)
   })
 
   it('retries after a failed home summary instead of reusing the failure', async () => {
@@ -561,37 +408,12 @@ describe('project home', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(
       '無法連線到伺服器，請稍後再試。',
     )
-    fireEvent.click(screen.getByRole('link', { name: '測試導覽至計畫區段' }))
+    fireEvent.click(screen.getByRole('link', { name: '測試導覽至查驗單區段' }))
 
     expect(
-      await screen.findByRole('heading', { name: '查核計畫' }),
+      await screen.findByRole('heading', { name: '查驗單' }),
     ).toBeVisible()
     expect(mocks.getWorkflowSummary).toHaveBeenCalledTimes(2)
-  })
-
-  it('shows the project identity, primary draft action and key numbers', async () => {
-    mocks.getProject.mockResolvedValue(project)
-    mocks.getWorkflowSummary.mockResolvedValue(summary())
-
-    renderAt()
-
-    expect(
-      await screen.findByRole('heading', { name: 'DEMO-001｜示範工程' }),
-    ).toBeVisible()
-    expect(screen.getAllByRole('main')).toHaveLength(1)
-    expect(screen.getByText('完成草稿任務並派出')).toBeVisible()
-    expect(
-      screen.getByRole('link', {
-        name: '前往完成草稿任務並派出',
-      }),
-    ).toHaveAttribute('href', '/projects/project-1/sheets/planning')
-    expect(screen.getByText('啟用成員', { selector: 'dt' })).toBeVisible()
-    expect(screen.getByText('2 人')).toBeVisible()
-    expect(screen.getByText('3 項')).toBeVisible()
-    expect(screen.getByText('4 件')).toBeVisible()
-    expect(screen.getByText('草稿任務').parentElement).toHaveTextContent(
-      '4 件未指派 2 件',
-    )
   })
 
   describe('專案狀態區塊（DOM-R94）', () => {
@@ -620,17 +442,29 @@ describe('project home', () => {
       ).toHaveAttribute('href', '/projects/project-1/edit')
     })
 
-    it('結案與封存是少用操作：放在概況最下方，不擋在下一步之前', async () => {
+    it('五卡、矩陣與報告卡在前，生命週期是報告下面獨立一塊', async () => {
       mocks.getWorkflowSummary.mockResolvedValue(managed('ACTIVE'))
       renderAt()
-      const next = await screen.findByRole('heading', { name: '下一步' })
+      const matrix = await screen.findByRole('heading', {
+        name: '進度',
+      })
       const state = screen.getByRole('heading', { name: '專案狀態' })
-      const numbers = screen.getByLabelText('專案關鍵數字')
       expect(
-        next.compareDocumentPosition(state) & Node.DOCUMENT_POSITION_FOLLOWING,
+        screen.getByText('工程做完後可以結案。結案前會先列出還沒做完的事。'),
+      ).toBeVisible()
+      const cards = screen.getByRole('list', { name: '專案進度摘要' })
+      // 結案是經理會找的動作：獨立一塊，不收進「專案資料與相關公司」。
+      expect(state.closest('details')).toBeNull()
+      expect(
+        state.compareDocumentPosition(screen.getByText('專案資料與相關公司')) &
+          Node.DOCUMENT_POSITION_FOLLOWING,
       ).toBeTruthy()
       expect(
-        numbers.compareDocumentPosition(state) &
+        matrix.compareDocumentPosition(state) &
+          Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy()
+      expect(
+        cards.compareDocumentPosition(matrix) &
           Node.DOCUMENT_POSITION_FOLLOWING,
       ).toBeTruthy()
     })
@@ -675,7 +509,7 @@ describe('project home', () => {
     ['/projects/project-1', '概況'],
     ['/projects/project-1/members', '成員'],
     ['/projects/project-1/checklists', '檢查表'],
-    ['/projects/project-1/sheets/planning', '查驗單'],
+    ['/projects/project-1/sheets', '查驗單'],
   ])('marks only %s as the current project section', async (path, label) => {
     mocks.getProject.mockResolvedValue(project)
     mocks.getWorkflowSummary.mockResolvedValue(summary())
@@ -761,150 +595,6 @@ describe('project home', () => {
     ).not.toBeInTheDocument()
   })
 
-  it.each([
-    ['add_members', '加入專案成員', '前往加入專案成員'],
-    ['add_inspection_items', '新增查核項目', '前往新增查核項目'],
-    ['create_plan', '新增第一份查核計畫', '前往新增查核計畫'],
-    ['create_tasks', '建立查核任務', '前往建立查核任務'],
-    ['dispatch_draft_tasks', '完成草稿任務並派出', '前往完成草稿任務並派出'],
-    ['complete_reinspection', '追蹤任務進度', '前往追蹤任務進度'],
-  ] as const)('uses primary step %s', async (code, label, action) => {
-    mocks.getProject.mockResolvedValue(project)
-    mocks.getWorkflowSummary.mockResolvedValue(
-      summary({ primary_step: code, can_apply_templates: true }),
-    )
-
-    renderAt()
-
-    expect(await screen.findByText(label)).toBeVisible()
-    expect(screen.getByRole('link', { name: action })).toBeVisible()
-  })
-
-  it('shows no task access instead of presenting hidden task counts as zero', async () => {
-    mocks.getProject.mockResolvedValue(project)
-    mocks.getWorkflowSummary.mockResolvedValue(
-      summary({ task_counts_visible: false }),
-    )
-
-    renderAt()
-
-    await screen.findByText('啟用成員')
-    expect(screen.queryByText('無權查看任務')).toBeNull()
-    expect(screen.queryByText('任務數字')).toBeNull()
-    expect(screen.queryByText('草稿任務')).not.toBeInTheDocument()
-    expect(screen.queryByText('待重查')).not.toBeInTheDocument()
-  })
-
-  it('shows visible task counts without progress links when read access is absent', async () => {
-    mocks.getWorkflowSummary.mockResolvedValue(
-      summary({
-        viewer_permission_codes: ['project.read', 'inspection_task.inspect'],
-      }),
-    )
-
-    renderAt('/projects/project-1', {
-      has_office_access: true,
-      has_field_access: false,
-    })
-
-    expect(await screen.findByText('待重查')).toBeVisible()
-    expect(screen.queryByText('草稿任務')).not.toBeInTheDocument()
-    expect(screen.queryByText('4 件')).not.toBeInTheDocument()
-    const dispatchedCount = screen.getByText('已派出未完成').parentElement
-    expect(dispatchedCount).toHaveTextContent('待開始 2')
-    expect(dispatchedCount).toHaveTextContent('進行中 1')
-    expect(
-      within(screen.getByLabelText('專案關鍵數字')).queryByRole('link'),
-    ).not.toBeInTheDocument()
-  })
-
-  it('links each homepage task count to its matching progress filter', async () => {
-    mocks.getWorkflowSummary.mockResolvedValue(summary())
-    renderAt()
-
-    expect(
-      await screen.findByRole('link', { name: '待開始 2' }),
-    ).toHaveAttribute('href', '/projects/project-1/sheets?status=PENDING')
-    expect(screen.getByRole('link', { name: '進行中 1' })).toHaveAttribute(
-      'href',
-      '/projects/project-1/sheets?status=IN_PROGRESS',
-    )
-    expect(screen.getByRole('link', { name: '4 件' })).toHaveAttribute(
-      'href',
-      '/projects/project-1/sheets?status=DRAFT',
-    )
-    expect(screen.getByRole('link', { name: '1 件' })).toHaveAttribute(
-      'href',
-      '/projects/project-1/sheets?status=reinspection',
-    )
-  })
-
-  it('uses sheets for a read-only reinspection step', async () => {
-    mocks.getWorkflowSummary.mockResolvedValue(
-      summary({
-        primary_step: 'complete_reinspection',
-        viewer_permission_codes: ['project.read', 'inspection_task.read'],
-      }),
-    )
-    renderAt()
-    expect(
-      await screen.findByRole('link', {
-        name: '前往追蹤任務進度',
-      }),
-    ).toHaveAttribute('href', '/projects/project-1/sheets?status=reinspection')
-  })
-
-  it('sends all-complete projects to progress', async () => {
-    mocks.getProject.mockResolvedValue(project)
-    mocks.getWorkflowSummary.mockResolvedValue(summary({ primary_step: null }))
-
-    renderAt()
-
-    expect(await screen.findByText('目前沒有待處理的下一步。')).toBeVisible()
-    expect(screen.getByRole('link', { name: '追蹤進度' })).toHaveAttribute(
-      'href',
-      '/projects/project-1/sheets',
-    )
-  })
-
-  // ADM-R16：全部完成但沒有任何進度相關讀取權限時，不放空卡。
-  it('全部完成且沒有進度或計畫讀取權限時不顯示下一步卡', async () => {
-    mocks.getProject.mockResolvedValue(project)
-    mocks.getWorkflowSummary.mockResolvedValue(
-      summary({
-        primary_step: null,
-        viewer_permission_codes: ['project.read'],
-      }),
-    )
-
-    renderAt('/projects/project-1', {
-      has_office_access: true,
-      has_field_access: false,
-    })
-
-    await screen.findByRole('heading', { name: 'DEMO-001｜示範工程' })
-    expectNoNextStepCard()
-  })
-
-  it('全部完成時內業唯讀成員可追蹤查驗單進度', async () => {
-    mocks.getProject.mockResolvedValue(project)
-    mocks.getWorkflowSummary.mockResolvedValue(
-      summary({
-        primary_step: null,
-        viewer_permission_codes: ['project.read', 'inspection_task.read'],
-      }),
-    )
-
-    renderAt('/projects/project-1', {
-      has_office_access: true,
-      has_field_access: false,
-    })
-
-    expect(
-      await screen.findByRole('link', { name: '追蹤進度' }),
-    ).toHaveAttribute('href', '/projects/project-1/sheets')
-  })
-
   it('routes field-only permission sets to Field and skips project detail reads', async () => {
     mocks.getWorkflowSummary.mockResolvedValue(
       summary({
@@ -919,123 +609,6 @@ describe('project home', () => {
 
     expect(await screen.findByText('Field 工作台')).toBeVisible()
     expect(mocks.getProject).not.toHaveBeenCalled()
-  })
-
-  it('uses the filtered summary after project module access is revoked', async () => {
-    mocks.getWorkflowSummary.mockResolvedValue(
-      summary({
-        viewer_permission_codes: ['project.read'],
-        task_counts_visible: false,
-        primary_step: null,
-      }),
-    )
-
-    renderAt('/projects/project-1', {
-      has_office_access: false,
-      has_field_access: true,
-    })
-
-    expect(await screen.findByRole('heading', { name: '概況' })).toBeVisible()
-    expect(screen.queryByText('無權查看任務')).toBeNull()
-    expect(screen.queryByText('任務數字')).toBeNull()
-    expect(screen.queryByText('Field 工作台')).not.toBeInTheDocument()
-  })
-
-  // IP-R09：外部協作的專案查閱人員看不到草稿，但仍可查看未指派、
-  // 待重查的已派出任務數字，且沒有任何
-  // 寫入入口（沒有下一步卡、也沒有前往規劃頁的連結）。
-  it('外部協作看得到任務數字但沒有可點的寫入入口', async () => {
-    mocks.getProject.mockResolvedValue(project)
-    mocks.getWorkflowSummary.mockResolvedValue(
-      summary({
-        primary_step: 'dispatch_draft_tasks',
-        viewer_permission_codes: [
-          'project.read',
-          'project_inspection_item.read',
-          'project_zone.read',
-          'inspection_task.read',
-          'inspection_task.read',
-        ],
-      }),
-    )
-
-    renderAt('/projects/project-1', {
-      has_office_access: true,
-      has_field_access: false,
-    })
-
-    await screen.findByRole('heading', { name: 'DEMO-001｜示範工程' })
-    expectNoNextStepCard()
-    const numbers = within(screen.getByLabelText('專案關鍵數字'))
-    expect(numbers.getByText('已派出未完成')).toBeVisible()
-    expect(numbers.queryByText('草稿任務')).not.toBeInTheDocument()
-    expect(numbers.getByText('待重查')).toBeVisible()
-    for (const link of numbers.queryAllByRole('link')) {
-      expect(link.getAttribute('href')).not.toMatch(/planning|members/)
-    }
-    expect(
-      screen.queryByRole('link', { name: /^前往/ }),
-    ).not.toBeInTheDocument()
-  })
-
-  it('單有 inspection_task.read 的人看不到草稿任務', async () => {
-    mocks.getProject.mockResolvedValue(project)
-    mocks.getWorkflowSummary.mockResolvedValue(
-      summary({
-        viewer_permission_codes: [
-          'project.read',
-          'inspection_task.read',
-          'inspection_task.read',
-        ],
-      }),
-    )
-
-    renderAt('/projects/project-1', {
-      has_office_access: true,
-      has_field_access: false,
-    })
-
-    expect(await screen.findByLabelText('專案關鍵數字')).toBeVisible()
-    expect(screen.queryByText('草稿任務')).not.toBeInTheDocument()
-    expect(screen.getByText('待重查')).toBeVisible()
-  })
-
-  it('有 inspection_task.dispatch 的工程師可見草稿任務', async () => {
-    mocks.getProject.mockResolvedValue(project)
-    mocks.getWorkflowSummary.mockResolvedValue(
-      summary({
-        viewer_permission_codes: [
-          'inspection_task.read',
-          'inspection_task.dispatch',
-        ],
-      }),
-    )
-
-    renderAt('/projects/project-1', {
-      has_office_access: true,
-      has_field_access: false,
-    })
-
-    const draft = await screen.findByText('草稿任務')
-    expect(draft).toBeVisible()
-    expect(draft.parentElement).toHaveTextContent('4 件未指派 2 件')
-    expect(draft.parentElement?.querySelector('a')).toHaveAttribute(
-      'href',
-      '/projects/project-1/sheets?status=DRAFT',
-    )
-  })
-
-  it('complete_reinspection step opens the reinspection filter', async () => {
-    mocks.getProject.mockResolvedValue(project)
-    mocks.getWorkflowSummary.mockResolvedValue(
-      summary({ primary_step: 'complete_reinspection' }),
-    )
-
-    renderAt()
-
-    expect(
-      await screen.findByRole('link', { name: '前往追蹤任務進度' }),
-    ).toHaveAttribute('href', '/projects/project-1/sheets?status=reinspection')
   })
 
   it('office access alone keeps field users on task home', async () => {
@@ -1191,108 +764,49 @@ describe('project home', () => {
   })
 })
 
-it('B4a T34-1 以 API 可見性隱藏整組任務 KPI，保留可讀的成員與項目', async () => {
-  mocks.getWorkflowSummary.mockResolvedValue(
-    summary({
-      task_counts_visible: false,
-      task_counts: {
-        DRAFT: 0,
-        PENDING: 0,
-        IN_PROGRESS: 0,
-        COMPLETED: 0,
-        CANCELLED: 0,
-      },
-      primary_step: null,
-      viewer_permission_codes: ['project.read'],
-    }),
-  )
-  renderAt()
-  await screen.findByText('啟用成員')
-  const numbers = screen.getByLabelText('專案關鍵數字')
-  expect(within(numbers).getByText('2 人')).toBeVisible()
-  expect(within(numbers).getByText('3 項')).toBeVisible()
-  expect(numbers.querySelectorAll(':scope > div')).toHaveLength(2)
-  for (const label of ['草稿任務', '已派出未完成', '待重查', '任務數字']) {
-    expect(within(numbers).queryByText(label)).toBeNull()
+it('結案回應成功即更新全頁狀態，摘要重讀完成前不能再開單', async () => {
+  const active = summary({
+    can_manage_lifecycle: true,
+    project: { ...summary().project, lifecycle_state: 'ACTIVE' },
+  })
+  const closed: WorkflowSummary = {
+    ...active,
+    project: { ...active.project, lifecycle_state: 'CLOSED' },
   }
+  let finish!: (value: WorkflowSummary) => void
+  mocks.getWorkflowSummary
+    .mockResolvedValueOnce(active)
+    .mockImplementationOnce(
+      () =>
+        new Promise<WorkflowSummary>((resolve) => {
+          finish = resolve
+        }),
+    )
+    .mockResolvedValue(closed)
+  const { lifecycleApi } = await import('../../sheets')
+  vi.spyOn(lifecycleApi, 'get').mockResolvedValue({
+    state: 'ACTIVE',
+    archived_at: null,
+    revision: 0,
+    unfinished_task_count: 0,
+    member_count: 1,
+    completed_unreported_task_count: 0,
+    pending_issue_report_count: 0,
+  })
+  const management = await import('../api')
+  vi.spyOn(management, 'request').mockResolvedValue({ state: 'CLOSED' })
+  renderAt()
+  fireEvent.click(await screen.findByRole('button', { name: '結案專案' }))
+  const box = await screen.findByRole('dialog', { name: '結案專案？' })
+  fireEvent.click(within(box).getByRole('button', { name: '確認結案' }))
+  await screen.findByText('專案已結案。')
+  expect(screen.getByText('已結案', { exact: true })).toBeVisible()
+  expect(screen.queryByRole('link', { name: /＋ 開查驗單/ })).toBeNull()
+  expect(screen.queryByRole('button', { name: '結案專案' })).toBeNull()
+  finish(closed)
+  await waitFor(() =>
+    expect(mocks.getWorkflowSummary).toHaveBeenCalledTimes(2),
+  )
+  fireEvent.click(screen.getByRole('link', { name: '測試導覽至查驗單區段' }))
+  expect(await screen.findByText(/專案已結案/)).toBeVisible()
 })
-
-// #1248：四角色沿用後端權限；低角色獲得可執行者說明。
-it.each(['viewer', 'inspector', 'engineer', 'manager'])(
-  '完成查核後 %s 的報告下一步不形成死路',
-  async (role) => {
-    const canGenerate = ['engineer', 'manager'].includes(role)
-    mocks.getWorkflowSummary.mockResolvedValue(
-      summary({
-        primary_step: 'create_report',
-        viewer_permission_codes: canGenerate
-          ? ['project.read', 'report.generate']
-          : ['project.read'],
-        next_steps: [{ code: 'create_report', count: 1, pending: true }],
-      }),
-    )
-    renderAt()
-    expect(await screen.findByText('可以出報告了')).toBeVisible()
-    if (canGenerate) {
-      expect(screen.getByRole('link', { name: '前往報告' })).toHaveAttribute(
-        'href',
-        '/projects/project-1/reports',
-      )
-    } else {
-      expect(
-        screen.getByText('請專案工程師或專案經理產生報告。'),
-      ).toBeVisible()
-      expect(screen.queryByRole('link', { name: '前往報告' })).toBeNull()
-    }
-  },
-)
-
-it.each(['viewer', 'inspector', 'engineer', 'manager'])(
-  '#1253 R1：草稿與待出報告同時存在時 %s 的次要提示遵守權限',
-  async (role) => {
-    const canGenerate = ['engineer', 'manager'].includes(role)
-    mocks.getWorkflowSummary.mockResolvedValue(
-      summary({
-        primary_step: 'dispatch_draft_tasks',
-        viewer_permission_codes: canGenerate
-          ? ['project.read', 'report.generate', 'inspection_task.dispatch']
-          : ['project.read', 'inspection_task.read'],
-        next_steps: [
-          { code: 'dispatch_draft_tasks', count: 1, pending: true },
-          { code: 'create_report', count: 3, pending: true },
-        ],
-      }),
-    )
-    renderAt()
-    await screen.findByRole('heading', { name: 'DEMO-001｜示範工程' })
-    if (canGenerate) {
-      const primary = screen.getByRole('region', { name: '下一步' })
-      expect(within(primary).getByText('完成草稿任務並派出')).toBeVisible()
-      expect(screen.getByText('可以出報告了')).toBeVisible()
-      expect(screen.getAllByRole('link', { name: '前往報告' })).toHaveLength(1)
-      expect(screen.getByRole('link', { name: '前往報告' })).toHaveAttribute(
-        'href',
-        '/projects/project-1/reports',
-      )
-    } else {
-      expect(screen.queryByText('可以出報告了')).toBeNull()
-      expect(screen.queryByRole('link', { name: '前往報告' })).toBeNull()
-    }
-  },
-)
-
-it.each(['CLOSED', 'ARCHIVED'])(
-  '#1253 R1：%s 不顯示次要報告提示',
-  async (state) => {
-    const value = summary({
-      primary_step: 'dispatch_draft_tasks',
-      viewer_permission_codes: ['project.read', 'report.generate'],
-      next_steps: [{ code: 'create_report', count: 3, pending: true }],
-    })
-    value.project.lifecycle_state = state as 'CLOSED' | 'ARCHIVED'
-    mocks.getWorkflowSummary.mockResolvedValue(value)
-    renderAt()
-    await screen.findByRole('heading', { name: 'DEMO-001｜示範工程' })
-    expect(screen.queryByText('可以出報告了')).toBeNull()
-  },
-)

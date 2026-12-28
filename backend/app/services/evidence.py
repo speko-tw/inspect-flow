@@ -15,6 +15,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.api.errors import APIError, ErrorCode
+from app.api.time_format import format_utc
 from app.db.base import uuid7
 from app.db.clock import utc_now
 from app.models import (
@@ -44,6 +45,7 @@ from app.services.evidence_labels import (
     build_label_source,
     field_upload_time,
     uploader_label_name,
+    wire_labels,
 )
 from app.services.project_lifecycle import require_task_writable
 from app.services.storage_cleanup import cleanup_new_files
@@ -115,7 +117,8 @@ def _response(session: Session, evidence: Evidence) -> dict:
     links = list(
         session.scalars(
             select(EvidencePointLink).where(
-                EvidencePointLink.evidence_id == evidence.id
+                EvidencePointLink.evidence_id == evidence.id,
+                EvidencePointLink.voided_at.is_(None),
             )
         )
     )
@@ -135,18 +138,14 @@ def _response(session: Session, evidence: Evidence) -> dict:
         "point_ids": [str(link.source_point_id) for link in links],
         "caption": evidence.caption,
         "captured_at": (
-            evidence.captured_at.isoformat().replace("+00:00", "Z")
-            if evidence.captured_at
-            else None
+            format_utc(evidence.captured_at) if evidence.captured_at else None
         ),
-        "uploaded_at": field_upload_time(
-            evidence.label_source, evidence.created_at
-        )
-        .isoformat()
-        .replace("+00:00", "Z"),
+        "uploaded_at": format_utc(
+            field_upload_time(evidence.label_source, evidence.created_at)
+        ),
         "capture_source": evidence.capture_source,
         "layer": evidence.label_layer,
-        "labels": evidence.label_source,
+        "labels": wire_labels(evidence.label_source),
         "label_timezone": label_timezone(),
         "layer_render": {
             key: rule.get(key) for key in ("render_state", "effective_size")
@@ -549,6 +548,32 @@ def upload_evidence(
         )
         if status != expected_status:
             raise _api_error(ErrorCode.EVIDENCE_TASK_LOCKED, 409)
+        if follow_up_result_id is not None:
+            # 改善照片的目標列（有效的不符合結果與缺失）在取得寫鎖後重驗：
+            # 渲染期間若被標準變更失效或被刪除，不得掛上照片。
+            still_valid = session.execute(
+                select(InspectionResult.id, ResultDeficiency.id)
+                .select_from(InspectionResult)
+                .outerjoin(
+                    ResultDeficiency,
+                    and_(
+                        ResultDeficiency.id == deficiency_id,
+                        ResultDeficiency.result_id == InspectionResult.id,
+                        ResultDeficiency.task_id == task_id,
+                    ),
+                )
+                .where(
+                    InspectionResult.id == follow_up_result_id,
+                    InspectionResult.task_id == task_id,
+                    InspectionResult.outcome == "FAIL",
+                    InspectionResult.voided_at.is_(None),
+                )
+                .execution_options(populate_existing=True)
+            ).first()
+            if still_valid is None or still_valid[1] is None:
+                raise _api_error(
+                    ErrorCode.INSPECTION_RESULT_FOLLOW_UP_TARGET_INVALID, 422
+                )
         if (current_id, current_revision) != (snapshot.id, snapshot.revision):
             raise _api_error(ErrorCode.EVIDENCE_REQUIREMENT_CHANGED, 409)
         commit_attempted = True
@@ -699,7 +724,8 @@ def mutate_photo(
             str(value)
             for value in session.scalars(
                 select(EvidencePointLink.source_point_id).where(
-                    EvidencePointLink.evidence_id == photo.id
+                    EvidencePointLink.evidence_id == photo.id,
+                    EvidencePointLink.voided_at.is_(None),
                 )
             )
         )
@@ -712,6 +738,7 @@ def mutate_photo(
                 "evidence.photo_deleted",
                 entity_id=photo.id,
                 project_id=photo.project_id,
+                task_id=photo.task_id,
                 before={
                     "task_id": str(task_id),
                     "item_id": str(photo.task_inspection_item_id),
@@ -768,26 +795,53 @@ def mutate_photo(
                 updated = sorted(str(value) for value in target)
                 if points != updated:
                     before["point_ids"], after["point_ids"] = points, updated
-                    session.execute(
-                        delete(EvidencePointLink).where(
-                            EvidencePointLink.evidence_id == photo.id
+                    existing_links = {
+                        link.source_point_id: link
+                        for link in session.scalars(
+                            select(EvidencePointLink).where(
+                                EvidencePointLink.evidence_id == photo.id
+                            )
                         )
-                    )
-                    session.add_all(
-                        EvidencePointLink(
-                            evidence_id=photo.id,
-                            source_point_id=value,
-                            created_by=user.id,
-                            updated_by=user.id,
+                    }
+                    target_ids = set(target)
+                    removed_ids = {
+                        point_id
+                        for point_id, link in existing_links.items()
+                        if point_id not in target_ids
+                        and link.voided_at is None
+                    }
+                    if removed_ids:
+                        session.execute(
+                            delete(EvidencePointLink).where(
+                                EvidencePointLink.evidence_id == photo.id,
+                                EvidencePointLink.source_point_id.in_(
+                                    removed_ids
+                                ),
+                                EvidencePointLink.voided_at.is_(None),
+                            )
                         )
-                        for value in target
-                    )
+                    for point_id in target:
+                        link = existing_links.get(point_id)
+                        if link is None:
+                            session.add(
+                                EvidencePointLink(
+                                    evidence_id=photo.id,
+                                    source_point_id=point_id,
+                                    created_by=user.id,
+                                    updated_by=user.id,
+                                )
+                            )
+                        elif link.voided_at is not None:
+                            link.voided_at = None
+                            link.void_reason = None
+                            link.updated_by = user.id
             if after:
                 record_audit_event(
                     session,
                     "evidence.photo_updated",
                     entity_id=photo.id,
                     project_id=photo.project_id,
+                    task_id=photo.task_id,
                     before=before,
                     after=after,
                 )
@@ -799,6 +853,13 @@ def mutate_photo(
         raise
     if delete_photo:
         return None
-    body = photo_response(session, photo, can_read=can_read)
+    from app.services.evidence_office import can_edit_photos
+
+    body = photo_response(
+        session,
+        photo,
+        can_read=can_read,
+        can_edit=can_edit_photos(session, user.id, photo.project_id),
+    )
     body["uploaded_by"]["is_me"] = photo.created_by == user.id
     return body

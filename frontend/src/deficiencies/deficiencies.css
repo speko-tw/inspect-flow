@@ -1,0 +1,260 @@
+.deficiencies-tab {
+  padding-block-start: var(--space-4);
+  min-width: 0;
+  color: var(--color-text-primary);
+}
+
+.deficiencies-heading,
+.deficiency-card-header,
+.deficiency-history-heading,
+.deficiency-badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+}
+
+.deficiencies-heading {
+  justify-content: space-between;
+  margin-block-end: var(--space-4);
+}
+
+.deficiencies-heading h2,
+.deficiency-card-header h3 {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.deficiency-card-header h3 {
+  flex: 1 1 18rem;
+  font-size: var(--font-size-name);
+  line-height: 1.6;
+}
+
+.deficiency-cards {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.deficiency-card {
+  min-width: 0;
+  padding: var(--space-5);
+}
+
+.deficiency-card h4 {
+  margin: var(--space-5) 0 var(--space-2);
+  font-size: var(--font-size-body);
+}
+
+.deficiency-card p {
+  margin-block: var(--space-2);
+  overflow-wrap: anywhere;
+}
+
+.deficiency-location,
+.deficiency-history-heading {
+  color: var(--color-text-secondary);
+}
+
+.deficiency-description {
+  white-space: pre-wrap;
+  line-height: 1.7;
+}
+
+.deficiency-photos {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(100px, 140px));
+  gap: var(--space-3);
+  margin-block: var(--space-3);
+}
+
+.deficiency-photo-large {
+  margin: var(--space-3) 0 0;
+}
+
+.deficiency-photo-large img {
+  display: block;
+  width: 100%;
+  max-height: 70vh;
+  object-fit: contain;
+  border-radius: var(--radius-lg);
+  background: var(--color-bg-muted);
+}
+
+.deficiency-photo-large figcaption {
+  margin-block-start: var(--space-2);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-small);
+}
+
+.deficiency-photos > * {
+  min-width: 0;
+}
+
+.deficiency-photos figure {
+  margin: 0;
+}
+
+.deficiency-history {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.deficiency-history > li {
+  margin-block-start: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  background: var(--color-bg-muted);
+  border-radius: var(--radius-md);
+}
+
+.deficiency-history-heading > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.deficiency-history-heading time {
+  white-space: nowrap;
+}
+
+.deficiency-card-action {
+  display: flex;
+  justify-content: flex-end;
+  margin-block: var(--space-2);
+}
+
+.deficiency-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: grid;
+  place-items: center;
+  padding: var(--space-5);
+}
+
+.deficiency-modal .confirm-box-modal {
+  position: static;
+  border: 1px solid var(--color-border);
+  transform: none;
+  display: flex;
+  flex-direction: column;
+  flex-wrap: nowrap;
+  align-items: stretch;
+  width: min(100%, 660px);
+  max-height: calc(100dvh - 2 * var(--space-5));
+  overflow: visible;
+  margin: 0;
+}
+
+.deficiency-modal .confirm-box-title {
+  flex: none;
+  overflow-wrap: anywhere;
+  line-height: 1.6;
+}
+
+/* 長說明只捲動主內容，操作列不覆蓋欄位與提示（SHT-R96）。 */
+.deficiency-modal .confirm-box-body {
+  flex: 1 1 auto;
+  display: grid;
+  gap: var(--space-4);
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--space-1);
+}
+
+.deficiency-modal :is(select, textarea) {
+  width: 100%;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+.deficiency-result-options,
+.deficiency-photo-picker {
+  padding: 0;
+  border: 0;
+  min-width: 0;
+  margin: 0;
+}
+
+.deficiency-result-options legend,
+.deficiency-photo-picker legend {
+  padding: 0;
+  margin-block-end: var(--space-2);
+  font-weight: 600;
+}
+
+.deficiency-modal .deficiency-result-options label {
+  display: inline-flex;
+  align-items: flex-start;
+  min-height: 44px;
+  gap: var(--space-2);
+  margin-inline-end: var(--space-5);
+}
+
+.deficiency-result-options input[type='radio'] {
+  margin: 2px 0 0;
+}
+
+.deficiency-photo-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-2);
+}
+
+.deficiency-field-error,
+.deficiency-photo-hint {
+  color: var(--color-status-danger);
+}
+
+.deficiency-modal .confirm-box-actions {
+  flex: none;
+  position: static;
+  background: var(--color-bg-surface);
+  padding-block: var(--space-3);
+  margin-block-start: var(--space-4);
+  margin-block-end: calc(-1 * var(--space-3));
+}
+
+@media (max-width: 640px) {
+  .deficiency-card {
+    padding: var(--space-4);
+  }
+
+  .deficiency-card-action > button {
+    width: 100%;
+  }
+
+  .deficiency-modal {
+    align-items: end;
+    padding: var(--space-2);
+  }
+
+  .deficiency-modal .confirm-box-modal {
+    max-height: calc(100dvh - 2 * var(--space-2));
+    padding: var(--space-4);
+    padding-block-end: max(var(--space-4), env(safe-area-inset-bottom));
+  }
+
+  .deficiency-modal .confirm-box-actions {
+    display: grid;
+    grid-template-columns: 1fr 2fr;
+    gap: var(--space-2);
+  }
+}
+
+/* 全域 label 的排列不可讓結果、選填與必填欄位的左緣分歧。 */
+.deficiency-modal .form-pattern-label {
+  justify-content: flex-start;
+}
+
+.deficiency-modal .confirm-box > .field-hint {
+  color: var(--color-status-danger);
+  margin-block: var(--space-3);
+}
+
+.deficiency-field-error::before,
+.deficiency-photo-hint::before {
+  content: '⚠ ';
+}

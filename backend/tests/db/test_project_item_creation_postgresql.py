@@ -3,6 +3,7 @@
 from collections.abc import Generator
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from uuid import UUID
 
 import pytest
 from alembic.config import Config
@@ -23,8 +24,12 @@ from app.models import (
     TemplateItem,
     TemplateSystem,
 )
+from tests.api.test_inspection_planning_api import (
+    _patch_item_from_open_version,
+)
 from tests.api.test_project_item_creation import (
     creation_world,
+    item_body,
     test_audit_failure_rolls_back_item_all_children_and_event,
     test_duplicate_names_include_inactive_and_unicode_casefold,
     test_null_source_can_be_saved_proposed_and_approved,
@@ -95,7 +100,7 @@ def test_direct_creation_serializes_with_other_name_writers(
     """固定交錯並確認 pg_stat_activity 等鎖，涵蓋配號與名稱競爭。"""
     world = postgres_world
     url = f"/api/v1/projects/{world.project_id}/inspection-items"
-    seed = world.admin.post(url, json={"title": "可改名的來源"})
+    seed = world.admin.post(url, json=item_body("可改名的來源"))
     assert seed.status_code == 201, seed.text
     other_name = " TARGET NAME " if same_name else "Other name"
     category = TemplateCategory(
@@ -127,12 +132,14 @@ def test_direct_creation_serializes_with_other_name_writers(
 
     def call(action):
         if action == "create":
-            return world.office.post(url, json={"title": " target name "})
+            return world.office.post(url, json=item_body(" target name "))
         if other_action == "create":
-            return world.admin.post(url, json={"title": other_name})
+            return world.admin.post(url, json=item_body(other_name))
         if other_action == "rename":
-            return world.admin.patch(
-                f"{url}/{seed.json()['id']}", json={"title": other_name}
+            return _patch_item_from_open_version(
+                world.admin,
+                f"{url}/{seed.json()['id']}",
+                json={"title": other_name},
             )
         return world.admin.post(
             url + ":apply-template", json={"template_id": template_id}
@@ -184,7 +191,11 @@ def test_direct_creation_serializes_with_other_name_writers(
             expected_sequences.append(11)
         else:
             expected = max(expected_sequences) + 1
-            assert response.json()["sequence"] == expected
+            # 現行回應不公開內部配號；同一 id 的 DB 列仍須精確驗證。
+            stored = db_session.get(
+                ProjectInspectionItem, UUID(response.json()["id"])
+            )
+            assert stored is not None and stored.sequence == expected
             expected_sequences.append(expected)
     assert sorted(sequence for _, sequence in rows) == sorted(
         expected_sequences

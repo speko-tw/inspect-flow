@@ -121,3 +121,4 @@ def test_upgrade_chain_matches_expectations(
 
     # 模型與資料庫沒有漂移（AC09 要求結構原樣、alembic check 無差異）。
     command.check(config)
+    command.check(config)

@@ -23,24 +23,6 @@
     "radius": 0,
     "clearedBy": "內業照片編修（FEV 照片頁）"
   },
-  "admin/projectItems/ProjectItemCreatePage.css": {
-    "color": 3,
-    "fontSize": 0,
-    "radius": 1,
-    "clearedBy": "該頁所屬的管理端畫面作者"
-  },
-  "admin/reports/ReportPreviewPage.css": {
-    "color": 2,
-    "fontSize": 0,
-    "radius": 1,
-    "clearedBy": "報告頁（RPT 報告各頁）"
-  },
-  "admin/reports/ReportWorkspace.css": {
-    "color": 1,
-    "fontSize": 0,
-    "radius": 0,
-    "clearedBy": "報告頁（RPT 報告各頁）"
-  },
   "admin/templates/PointGrid.css": {
     "color": 37,
     "fontSize": 19,
@@ -71,12 +53,6 @@
     "radius": 1,
     "clearedBy": "現場畫面（#1307 現場流程各頁）"
   },
-  "field/field-redesign.css": {
-    "color": 0,
-    "fontSize": 3,
-    "radius": 0,
-    "clearedBy": "現場畫面（#1307 現場流程各頁）"
-  },
   "support/manual/manual.css": {
     "color": 0,
     "fontSize": 2,
@@ -88,5 +64,11 @@
     "fontSize": 4,
     "radius": 1,
     "clearedBy": "支援頁作者（#964）"
+  },
+  "admin/reports/ReportWorkspace.css": {
+    "color": 1,
+    "fontSize": 0,
+    "radius": 0,
+    "clearedBy": "報告頁（RPT 報告各頁）"
   }
 }

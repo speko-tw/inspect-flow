@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 
-import { statusLabel, templateLabel } from './format'
+import { statusLabel, templateLabel, formatReportDate } from './format'
 
 it('內建與否看後端旗標，改名後仍標示內建，名稱相像也不誤認', () => {
   expect(
@@ -36,4 +36,13 @@ it('系統更新造成的過期不叫「資料已變動」', () => {
   expect(statusLabel({ status: 'ISSUED', system_updated: true })).toBe(
     '已核發',
   )
+})
+
+it.each([
+  ['2026-12-22', '2026/12/22'],
+  ['2026-12-21T18:00:00Z', '2026/12/22'],
+  [null, '—'],
+  [undefined, '—'],
+])('報告日期 %s 統一顯示 %s，不替日期值補時刻', (value, expected) => {
+  expect(formatReportDate(value)).toBe(expected)
 })

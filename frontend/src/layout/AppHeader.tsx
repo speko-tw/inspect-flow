@@ -158,9 +158,6 @@ export function memberNavItems(user: HeaderUser): HeaderNavItem[] {
 
 /** 依目前捲動位置設定兩端的漸層提示（`data-more-start`／`data-more-end`）。 */
 function updateScrollHints(el: HTMLElement) {
-  const max = el.scrollWidth - el.clientWidth
-  el.toggleAttribute('data-more-start', el.scrollLeft > 1)
-  el.toggleAttribute('data-more-end', el.scrollLeft < max - 1)
   const wrap = el.closest('.app-header-nav-wrap')
   const active = document.activeElement
   const focusedArrow =
@@ -169,12 +166,23 @@ function updateScrollHints(el: HTMLElement) {
     active.hasAttribute('data-nav-scroll')
       ? active
       : null
+  const arrows = wrap?.querySelectorAll<HTMLButtonElement>('[data-nav-scroll]')
+  // 先收起方向鈕再量；手機可收回占位，桌機仍依原樣保留方向鈕空間。
+  arrows?.forEach((button) => {
+    button.hidden = true
+  })
+  const overflow = el.scrollWidth > el.clientWidth + 1
+  arrows?.forEach((button) => {
+    button.hidden = !overflow
+  })
+  const max = el.scrollWidth - el.clientWidth
+  el.toggleAttribute('data-more-start', el.scrollLeft > 1)
+  el.toggleAttribute('data-more-end', el.scrollLeft < max - 1)
   for (const direction of ['start', 'end']) {
     const button = wrap?.querySelector<HTMLButtonElement>(
       `[data-nav-scroll="${direction}"]`,
     )
     if (!button) continue
-    button.hidden = max <= 1
     button.disabled =
       direction === 'start' ? el.scrollLeft <= 1 : el.scrollLeft >= max - 1
   }

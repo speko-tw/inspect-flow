@@ -1,3 +1,4 @@
+import { newIdempotencyKey } from '../../field/uploadQueue/idempotencyKey'
 import { fieldErrorMessage } from '../../ui/fieldErrors'
 import type { InspectionPoint, MeasurementField, TemplateItem } from './api'
 
@@ -31,7 +32,7 @@ export function blankPoint(
   options: { stableClientKey?: boolean } = {},
 ): InspectionPoint {
   return {
-    ...(options.stableClientKey ? { clientKey: crypto.randomUUID() } : {}),
+    ...(options.stableClientKey ? { clientKey: newIdempotencyKey() } : {}),
     sequence,
     title: '',
     instruction: '',
@@ -82,7 +83,7 @@ export function localizeInspectionPoints(
     return {
       ...point,
       ...(stablePointKeys
-        ? { clientKey: point.clientKey ?? point.id ?? crypto.randomUUID() }
+        ? { clientKey: point.clientKey ?? point.id ?? newIdempotencyKey() }
         : {}),
       measurement_fields: fields.map((field) =>
         fillBoundFieldUnit &&
@@ -125,7 +126,7 @@ export function numberFields(point: InspectionPoint): MeasurementField[] {
 
 export function localizeField(field: MeasurementField): MeasurementField {
   const clientKey =
-    field.clientKey ?? field.client_id ?? field.id ?? crypto.randomUUID()
+    field.clientKey ?? field.client_id ?? field.id ?? newIdempotencyKey()
   return {
     ...field,
     client_id: field.client_id ?? field.id ?? clientKey,
@@ -142,7 +143,7 @@ export function boundField(
 }
 
 export function addNumberField(point: InspectionPoint): InspectionPoint {
-  const clientKey = crypto.randomUUID()
+  const clientKey = newIdempotencyKey()
   const field: MeasurementField = {
     client_id: clientKey,
     clientKey,

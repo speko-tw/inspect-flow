@@ -127,7 +127,7 @@ def test_each_write_checks_role_before_project_state(perm_world, state):
     assert {(r["method"], r["path"]) for r in pinned} == {
         (r["method"], r["path"])
         for r in inventory
-        if r["policy"] in {"inspection", "report", "companies"}
+        if r["policy"] in {"inspection", "report", "companies", "read_only"}
     }
     policies = {(r["method"], r["path"]): r["policy"] for r in inventory}
     order = [role.value for role in ROLE_ORDER]
@@ -167,6 +167,12 @@ def test_each_write_checks_role_before_project_state(perm_world, state):
                     else ErrorCode.PERMISSION_DENIED
                 )
                 assert error == expected_code.value, detail
+            elif policies[(row["method"], row["path"])] == "read_only":
+                assert response.status_code != 403, detail
+                assert error not in {
+                    ErrorCode.PROJECT_CLOSED.value,
+                    ErrorCode.PROJECT_ARCHIVED.value,
+                }, detail
             elif state == "CLOSED" and policies[
                 (row["method"], row["path"])
             ] in {"report", "companies"}:
@@ -178,6 +184,25 @@ def test_each_write_checks_role_before_project_state(perm_world, state):
             else:
                 assert response.status_code == 409, detail
                 assert error == "project." + state.lower(), detail
+
+
+@pytest.mark.parametrize("state", ["CLOSED", "ARCHIVED"])
+def test_zone_batch_create_checks_permission_before_project_state(
+    perm_world, state
+):
+    """新增批次位置入口也要先驗角色，再驗專案生命週期。"""
+    world = perm_world
+    _state(world, state)
+    path = f"/api/v1/projects/{world.project.id}/zones:batch-create"
+    body = {"rows": [{"name": "DEMO zone"}]}
+
+    denied = world.client("viewer").post(path, json=body)
+    assert denied.status_code == 403, denied.text
+    assert denied.json() == {"error": {"code": "permission.denied"}}
+
+    blocked = world.client("manager").post(path, json=body)
+    assert blocked.status_code == 409, blocked.text
+    assert blocked.json() == {"error": {"code": f"project.{state.lower()}"}}
 
 
 @pytest.mark.parametrize("state", ["ACTIVE", "CLOSED", "ARCHIVED"])

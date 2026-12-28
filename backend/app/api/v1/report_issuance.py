@@ -1,13 +1,14 @@
 """R4：專案範圍核發、出新版、正式下載與版次歷史。"""
 
 import hashlib
+from datetime import date
 from typing import Literal
 from urllib.parse import quote
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query
 from fastapi.responses import Response
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import Session
 
@@ -22,12 +23,12 @@ from app.auth.access import (
 from app.auth.dependencies import get_db
 from app.models import Report, User
 from app.services.permissions import calculate_effective_access
+from app.services.report_events import file_names, lifecycle
 from app.services.report_issuance import (
     issue_report,
     revise_report,
     scoped_report,
 )
-from app.services.report_numbering import revision_label
 from app.storage import LocalStorage, get_storage_settings
 
 router = APIRouter(tags=["report-issuance"])
@@ -59,6 +60,18 @@ class RevisionBody(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
     revision_note: str | None = Field(default=None, max_length=2000)
+    previous_sent: bool | None = Field(default=None, strict=True)
+    previous_sent_on: date | None = None
+
+    @field_validator("previous_sent_on", mode="before")
+    @classmethod
+    def _calendar_day(cls, value):
+        """更正補登同樣只收日曆日。"""
+        if value is not None and (
+            not isinstance(value, str) or len(value) != 10
+        ):
+            raise ValueError("日期須為 YYYY-MM-DD")
+        return value
 
 
 @router.post("/projects/{project_id}/reports/{report_id}:issue")
@@ -98,6 +111,9 @@ def revise_project_report(
         report_id=report_id,
         actor_id=user.id,
         revision_note=body.revision_note,
+        previous_sent=body.previous_sent,
+        previous_sent_provided="previous_sent" in body.model_fields_set,
+        previous_sent_on=body.previous_sent_on,
     )
 
 
@@ -156,7 +172,12 @@ def report_history(
             {
                 "report_id": row.id,
                 "revision": row.revision,
-                "revision_letter": revision_label(row.revision),
+                "revision_letter": row.revision_label,
+                "letter": row.revision_label,
+                "send_no": row.send_no,
+                "sent_on": row.sent_on.isoformat() if row.sent_on else None,
+                "lifecycle": lifecycle(row),
+                "file_names": file_names(row),
                 "status": row.status,
                 "issued_by_name": row.issued_by_name,
                 "issued_at": format_utc(row.issued_at)
@@ -192,7 +213,7 @@ def download_issued_report(
     key = getattr(report, f"issued_{extension}_storage_key")
     digest = getattr(report, f"issued_{extension}_sha256")
     filename = (
-        f"{report.document_number}_{revision_label(report.revision)}"
+        f"{report.document_number}_{report.revision_label}_第{report.send_no}次送出"
         f".{extension}"
     )
     db.commit()

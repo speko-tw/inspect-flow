@@ -16,17 +16,15 @@ from tests.api.test_results_read import (
     test_voided_results_are_separate_and_cursor_has_no_gaps,
 )
 from tests.api.test_results_voiding import (
-    test_cancelled_records_change_only_when_restored,
+    test_cancelled_sheet_ignores_checklist_changes_and_restore_keeps_records,
     test_changed_item_must_be_refilled_before_completion,
     test_completed_source_change_preserves_results_photos_and_identity,
     test_failure_rolls_back_source_results_photos_and_snapshots,
     test_has_result_and_pending_reinspection_use_real_records,
     test_impact_and_standard_update_batch_results_across_tasks,
     test_legacy_completed_without_results_is_not_reopened,
-    test_restore_batches_result_voiding_across_changed_items,
+    test_restore_after_checklist_changes_does_not_touch_results,
     test_standard_and_result_overlap_voids_committed_old_point,
-    test_standard_change_action_uses_locked_task_status,
-    test_standard_change_omits_draft_deleted_before_lock,
     test_text_correction_retains_measurements_and_rejects_structure_edits,
 )
 from tests.api.test_results_write import (
@@ -44,6 +42,13 @@ from tests.api.test_results_write import (
     test_standard_replacement_rejects_old_point_and_wrong_task,
     test_status_matrix_and_draft_hiding,
 )
+from tests.db.test_checklist_sheet_apply import (
+    test_standard_change_action_uses_locked_task_status,
+    test_standard_change_omits_draft_deleted_before_lock,
+)
+from tests.db.test_checklist_sheet_apply import (
+    world as world,
+)
 from tests.db.test_evidence_office_postgresql import (
     migrated_url,
 )
@@ -57,7 +62,7 @@ from tests.db.test_evidence_upload_postgresql import (
 # CMV-AC34：API suite 固定 SQLite；此入口套用現有隔離 schema fixture，
 # 由 make check-postgres 以真 PostgreSQL 重跑相同 HTTP 行為及鎖順序。
 __all__ = [
-    "test_cancelled_records_change_only_when_restored",
+    "test_cancelled_sheet_ignores_checklist_changes_and_restore_keeps_records",
     "test_changed_item_must_be_refilled_before_completion",
     "test_fill_routes_return_shared_frontend_contract",
     "test_completed_source_change_preserves_results_photos_and_identity",
@@ -65,7 +70,7 @@ __all__ = [
     "test_has_result_and_pending_reinspection_use_real_records",
     "test_impact_and_standard_update_batch_results_across_tasks",
     "test_legacy_completed_without_results_is_not_reopened",
-    "test_restore_batches_result_voiding_across_changed_items",
+    "test_restore_after_checklist_changes_does_not_touch_results",
     "test_standard_change_action_uses_locked_task_status",
     "test_standard_change_omits_draft_deleted_before_lock",
     "test_standard_and_result_overlap_voids_committed_old_point",
@@ -101,7 +106,7 @@ __all__ = [
 def _show_new_postgresql_cases(request, capsys, engine):
     """CI 保留新案例名稱，避免僅有模組點數而無法核對實際收集範圍。"""
     if engine.dialect.name == "postgresql" and request.node.originalname in {
-        "test_cancelled_records_change_only_when_restored",
+        "test_cancelled_sheet_ignores_checklist_changes_and_restore_keeps_records",
         "test_changed_item_must_be_refilled_before_completion",
         "test_fill_routes_return_shared_frontend_contract",
         "test_completed_source_change_preserves_results_photos_and_identity",
@@ -109,7 +114,7 @@ def _show_new_postgresql_cases(request, capsys, engine):
         "test_has_result_and_pending_reinspection_use_real_records",
         "test_impact_and_standard_update_batch_results_across_tasks",
         "test_legacy_completed_without_results_is_not_reopened",
-        "test_restore_batches_result_voiding_across_changed_items",
+        "test_restore_after_checklist_changes_does_not_touch_results",
         "test_standard_change_action_uses_locked_task_status",
         "test_standard_change_omits_draft_deleted_before_lock",
         "test_standard_and_result_overlap_voids_committed_old_point",

@@ -16,6 +16,7 @@ from app.db.clock import utc_now
 from app.models import (
     AuditLog,
     Evidence,
+    EvidencePointLink,
     EvidenceVariant,
     InspectionResult,
     InspectionTask,
@@ -963,12 +964,8 @@ def test_completed_cannot_add_delete_cancel_or_correct_missing_result(
     )
     assert response.status_code == 409, response.text
     assert w["admin"].delete(_photo_path(w)).status_code == 409
-    assert (
-        w["admin"]
-        .post(f"/api/v1/inspection-tasks/{w['task_id']}:cancel")
-        .status_code
-        == 409
-    )
+    # SHT-R43：已完成的單改由經理作廢，不再回 409；作廢的規則與測試在
+    # test_sheet_actions，這裡只留「不能增刪結果與照片」的守衛。
     missing = _path(w).rsplit("/", 1)[0] + "/" + str(uuid4())
     response = w["field"].patch(
         missing,
@@ -1050,6 +1047,29 @@ def test_replacement_multipart_contract_and_cannot_retarget(
     assert response.request.headers["content-type"].startswith(
         "multipart/form-data;"
     )
+
+
+def test_replacement_accepts_the_current_effective_photo_links(
+    db_session,
+    make_client,
+    monkeypatch,
+    tmp_path,
+):
+    """更正回送的 point_ids 只比對照片目前有效的項次連結。"""
+    w = _world(db_session, make_client, monkeypatch, tmp_path)
+    links = db_session.scalars(
+        select(EvidencePointLink).where(
+            EvidencePointLink.evidence_id == UUID(w["photo"]["id"])
+        )
+    ).all()
+    assert len(links) == 2
+    links[0].voided_at = utc_now()
+    links[0].void_reason = "STANDARD_CHANGED"
+    db_session.commit()
+
+    active_ids = [str(links[1].source_point_id)]
+    response = _replacement(w, point_ids=active_ids)
+    assert response.status_code == 200, response.text
 
 
 def test_replacement_capture_flag_uses_current_field_upload_time(
@@ -1440,19 +1460,15 @@ def test_trial_correction_preserves_answerer_in_active_and_voided_results(
         },
     )
     assert response.status_code == 200, response.text
-    assert response.json()["recorded_by"] == {
-        "name_zh": original["name_zh"],
-        "is_me": False,
-    }
+    assert response.json()["filled_by"]["name_zh"] == original["name_zh"]
+    assert response.json()["filled_by_me"] is False
     active = w["field"].get(
         f"/api/v1/field/inspection-tasks/{w['task_id']}/results"
     )
     assert active.status_code == 200, active.text
     answer = active.json()["items"][0]["points"][0]["result"]
-    assert answer["recorded_by"] == {
-        "name_zh": original["name_zh"],
-        "is_me": True,
-    }
+    assert answer["filled_by"]["name_zh"] == original["name_zh"]
+    assert answer["filled_by_me"] is True
     assert _history(w)["items"][0]["corrected_by"]["name_zh"] == (
         w["admin_user"].name_zh
     )
@@ -1463,10 +1479,9 @@ def test_trial_correction_preserves_answerer_in_active_and_voided_results(
         f"/api/v1/inspection-tasks/{w['task_id']}/voided-results"
     )
     assert old.status_code == 200, old.text
-    assert old.json()["items"][0]["recorded_by"] == {
-        "name_zh": original["name_zh"],
-        "is_me": False,
-    }
+    row = old.json()["items"][0]
+    assert row["filled_by"]["name_zh"] == original["name_zh"]
+    assert row["filled_by_me"] is False
 
 
 @pytest.mark.parametrize("target", ["result", "caption", "field"])

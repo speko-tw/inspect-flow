@@ -14,7 +14,12 @@ import { useCurrentUser } from '../../auth/useCurrentUser'
 import { BackLink } from '../../layout/BackLink'
 import { ProjectNotFound } from '../../RouteNotFound'
 import { ConfirmBox } from '../../ui/ConfirmBox'
-import { FormErrorSummary, FormField, FormGroup } from '../../components'
+import {
+  FormErrorSummary,
+  FormField,
+  FormGroup,
+  BottomBar,
+} from '../../components'
 import { FieldError, FormSubmitButton, RequiredMark } from '../../ui/Form'
 import { fieldErrorMessage, mapFieldErrors } from '../../ui/fieldErrors'
 import { blockImeEnter, useSubmitGuard } from '../../ui/submitGuard'
@@ -783,7 +788,7 @@ export default function ProjectEditPage() {
                 」嗎？
               </p>
               <p>
-                之後新增的查核任務改為新的檢查層級，既有查核任務與已產生的報告維持原樣。
+                之後新增的查驗單改為新的檢查層級，既有查驗單與已產生的報告維持原樣。
               </p>
               <label htmlFor="edit-company-role-reason">
                 <span className="required-label">
@@ -821,7 +826,10 @@ export default function ProjectEditPage() {
               正在載入角色選項，完成後即可儲存。
             </p>
           )}
-          <div className="project-edit-actions" aria-label="專案表單操作">
+          <BottomBar
+            className="project-edit-actions"
+            aria-label="專案表單操作"
+          >
             <button
               className="btn"
               disabled={saving || confirmRoleChangeOpen}
@@ -847,7 +855,7 @@ export default function ProjectEditPage() {
             >
               {saving ? '儲存中…' : '儲存專案'}
             </FormSubmitButton>
-          </div>
+          </BottomBar>
         </section>
         <ProjectCompanies
           projectId={projectId}

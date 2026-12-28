@@ -21,6 +21,7 @@ from app.storage import LocalStorage
 from tests.api.test_evidence_upload import _jpeg, _upload
 from tests.api.test_inspection_planning_api import (
     _dispatched_field_task,
+    _patch_item_from_open_version,
     _planning_world,
 )
 
@@ -115,9 +116,11 @@ def test_sqlite_snapshot_change_during_render_rolls_back_and_cleans_files(
 
     def render(*args):
         # 固定在讀取快照後、寫入照片前提交真正的 KD-55 變更，不靠 sleep。
-        response = world["admin"].patch(
+        response = _patch_item_from_open_version(
+            world["admin"],
             f"/api/v1/projects/{project}/inspection-items/{source_item}",
             json={
+                "apply_to_open_sheets": True,
                 "inspection_points": [
                     {
                         "sequence": 1,

@@ -1,4 +1,5 @@
 import type { ProjectLifecycleState } from '../projects/lifecycle'
+import type { ResultOut } from '../sheets/types'
 // Field 清單請求使用同站 Cookie；回應欄位在此檢查後交給畫面。
 
 import { HttpError, request } from '../http'
@@ -36,24 +37,6 @@ export interface FieldTask {
    * 省略時視為沒有缺失，只在已完成任務才會顯示「有缺失」。
    */
   has_defects?: boolean
-}
-
-/** FUI-R05 的近期已完成列項，和未完成清單使用獨立狀態型別。 */
-export interface CompletedFieldTask extends Omit<FieldTask, 'status'> {
-  status: 'COMPLETED'
-  completed_at: string
-}
-
-export interface FieldTaskPage {
-  items: FieldTask[]
-  next_cursor: string | null
-}
-
-/** FUI-R05 的已完成分頁，包含供區塊標題顯示的總筆數。 */
-export interface CompletedFieldTaskPage {
-  items: CompletedFieldTask[]
-  next_cursor: string | null
-  total_count: number
 }
 
 /** 詳情只給顯示名稱、啟用狀態與「是否為本人」，不給 ID 或帳號。 */
@@ -100,7 +83,7 @@ export interface FieldTaskDetail extends Omit<
       measurement_fields: Array<{
         id: string
         name: string
-        field_type: 'text' | 'number'
+        field_type: 'text' | 'number' | 'datetime'
         unit: string | null
       }>
       evidence_requirements: Array<{
@@ -113,7 +96,7 @@ export interface FieldTaskDetail extends Omit<
   }>
 }
 
-/** 任務快照中查核項目的型別。 */
+/** 任務快照中檢查表的型別。 */
 type FieldTaskItem = FieldTaskDetail['items'][number]
 
 /** 任務快照中的單一項次定義。 */
@@ -228,7 +211,8 @@ function parseFieldResultTable(value: unknown): FieldResultTable | null {
                     field.id === field.field_id)) &&
                 typeof field.name === 'string' &&
                 (field.field_type === 'text' ||
-                  field.field_type === 'number') &&
+                  field.field_type === 'number' ||
+                  field.field_type === 'datetime') &&
                 optionalText(field.unit),
             ) &&
             (point.result === null || isFieldInspectionResult(point.result)),
@@ -406,12 +390,21 @@ export async function correctFieldResult(
     reason?: string
   },
 ): Promise<FieldInspectionResult> {
-  return request<FieldInspectionResult>(
+  const result = await request<FieldInspectionResult | ResultOut>(
     `/inspection-tasks/${encodeURIComponent(taskId)}/results/` +
       encodeURIComponent(pointId),
     { method: 'PATCH', body: JSON.stringify(body) },
     FieldApiError,
   )
+  // SHT-R10：沿用更正畫面，將新的身分快照轉為它既有的顯示欄位。
+  if ('recorded_by' in result) return result
+  return {
+    ...result,
+    recorded_by: {
+      name_zh: result.filled_by.name_zh,
+      is_me: result.filled_by_me,
+    },
+  }
 }
 
 /** 讀取任務的更正歷程，保留原檢查人比對結果。 */
@@ -489,16 +482,6 @@ function isFieldTask(value: unknown): value is FieldTask {
   )
 }
 
-function isCompletedFieldTask(value: unknown): value is CompletedFieldTask {
-  // FUI-R05：只在專用查詢驗證 COMPLETED，未完成清單仍拒絕此狀態。
-  return (
-    isRecord(value) &&
-    value.status === 'COMPLETED' &&
-    typeof value.completed_at === 'string' &&
-    isFieldTask({ ...value, status: 'IN_PROGRESS' })
-  )
-}
-
 function isNumericStandard(value: unknown): boolean {
   if (value === null) return true
   if (
@@ -539,7 +522,9 @@ function isPoint(value: unknown): boolean {
         isRecord(field) &&
         typeof field.id === 'string' &&
         typeof field.name === 'string' &&
-        (field.field_type === 'text' || field.field_type === 'number') &&
+        (field.field_type === 'text' ||
+          field.field_type === 'number' ||
+          field.field_type === 'datetime') &&
         optionalText(field.unit),
     ) &&
     Array.isArray(value.evidence_requirements) &&
@@ -639,61 +624,5 @@ export async function startFieldTask(
   return {
     id: body.id,
     status: body.status as FieldTaskDetail['status'],
-  }
-}
-
-export async function fetchFieldTasks(params: {
-  assignedToMe: boolean
-  status: FieldTask['status'] | null
-  cursor?: string | null
-  limit?: number
-}): Promise<FieldTaskPage> {
-  const query = new URLSearchParams({
-    assigned_to_me: String(params.assignedToMe),
-    limit: String(params.limit ?? 10),
-  })
-  if (params.status) query.set('status', params.status)
-  if (params.cursor) query.set('cursor', params.cursor)
-  const body = await getJson<unknown>(`/field/inspection-tasks?${query}`)
-  if (
-    !isRecord(body) ||
-    !Array.isArray(body.items) ||
-    !body.items.every(isFieldTask) ||
-    !optionalText(body.next_cursor)
-  ) {
-    throw new Error('Field task list response has an unexpected shape')
-  }
-  return { items: body.items, next_cursor: body.next_cursor }
-}
-
-/** 讀取相同權限範圍內最近 N 天完成的 Field Task（FUI-R05）。 */
-export async function fetchRecentCompletedTasks(params: {
-  assignedToMe: boolean
-  completedWithinDays?: number
-  cursor?: string | null
-  limit?: number
-}): Promise<CompletedFieldTaskPage> {
-  const query = new URLSearchParams({
-    assigned_to_me: String(params.assignedToMe),
-    status: 'COMPLETED',
-    completed_within_days: String(params.completedWithinDays ?? 14),
-    limit: String(params.limit ?? 10),
-  })
-  if (params.cursor) query.set('cursor', params.cursor)
-  const body = await getJson<unknown>(`/field/inspection-tasks?${query}`)
-  if (
-    !isRecord(body) ||
-    !Array.isArray(body.items) ||
-    !body.items.every(isCompletedFieldTask) ||
-    !optionalText(body.next_cursor) ||
-    !Number.isInteger(body.total_count) ||
-    Number(body.total_count) < 0
-  ) {
-    throw new Error('Completed field task response has an unexpected shape')
-  }
-  return {
-    items: body.items,
-    next_cursor: body.next_cursor,
-    total_count: Number(body.total_count),
   }
 }

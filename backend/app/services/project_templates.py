@@ -107,6 +107,13 @@ def _copy_template_item(
         sequence=template.sequence,
         title=template.title,
         instruction=template.instruction,
+        inspection_type=template.inspection_type,
+        default_system_name=source_system_name,
+        default_system_code=(
+            system.code
+            if (system := db.get(TemplateSystem, template.system_id))
+            else None
+        ),
         source_template_name=source_name,
         source_category_name=source_category_name,
         source_system_name=source_system_name,
@@ -167,6 +174,9 @@ def _copy_template_item(
                     project_inspection_item_id=copy.id,
                     name=template_field.name,
                     field_type=template_field.field_type,
+                    required=template_field.required,
+                    value_format=template_field.value_format,
+                    time_role=template_field.time_role,
                     unit=template_field.unit,
                     sort_order=template_field.sort_order,
                     created_by=operator_id,
