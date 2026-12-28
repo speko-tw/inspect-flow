@@ -1,4 +1,4 @@
-import { ROLE_LABELS, TERMS, type ProjectRoleKey } from '../../terms'
+import { ROLE_LABELS, type ProjectRoleKey } from '../../terms'
 import { isForbidden } from '../../http'
 
 import { ManagementApiError, managementErrorMessage } from '../api'
@@ -144,15 +144,7 @@ export function projectMemberRoleLabel(
     : (fallback ?? '')
 }
 
-/** SHT-R91：舊角色目錄仍帶舊名詞時，只換畫面用詞，不改能力或 API。 */
+/** 後端角色描述已使用全站詞彙，前端直接顯示原文。 */
 export function projectMemberRoleDescription(description: string): string {
   return description
-    .replaceAll('查核計畫、', '')
-    .replaceAll(
-      '規劃查核項目與分區',
-      `編修${TERMS.checklist}與${TERMS.locShort}`,
-    )
-    .replaceAll('新增計畫與任務', TERMS.open)
-    .replaceAll('查核項目', TERMS.checklist)
-    .replaceAll('派出任務', `派出${TERMS.sheet}`)
 }

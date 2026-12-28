@@ -17,6 +17,41 @@ import { PENDING_WARNING } from './format'
 import { suggestionErrorMessage } from './messages'
 import { projectSuggestionsPath, type SuggestionNavState } from './paths'
 
+async function readCompleteList(
+  projectId: string,
+): Promise<SuggestionSummary[]> {
+  return withSuggestionReadDeadline(
+    (async () => {
+      const allItems: SuggestionSummary[] = []
+      const seenCursors = new Set<string>()
+      let cursor: string | undefined
+      while (true) {
+        const page = await listMySuggestions({
+          source_project_id: projectId,
+          limit: 100,
+          cursor,
+        })
+        allItems.push(...page.items)
+        if (!page.next_cursor) return allItems
+        if (seenCursors.has(page.next_cursor)) {
+          throw new Error('本人建議清單的分頁游標重複。')
+        }
+        seenCursors.add(page.next_cursor)
+        cursor = page.next_cursor
+      }
+    })(),
+  )
+}
+
+function readAttemptStartedAt(key: string): number | null {
+  try {
+    const value = Number(window.sessionStorage.getItem(key))
+    return Number.isFinite(value) && value > 0 ? value : null
+  } catch {
+    return null
+  }
+}
+
 /**
  * 專案檢查表列上的「建議加入範本庫」（TPL-R29、TPL-R36）。
  *
@@ -45,6 +80,8 @@ export function ProposeSuggestion({
   const [verificationError, setVerificationError] = useState('')
   const lockKey = `template-suggestion-create:${projectId}:${itemId}`
   const reviewedKey = `${lockKey}:reviewed`
+  const attemptKey = `${lockKey}:attempt-started-at`
+  const attemptStartedAtRef = useRef(readAttemptStartedAt(attemptKey))
   const [manualRetryAuthorized, setManualRetryAuthorized] = useState(false)
   const [reviewedList, setReviewedList] = useState(() => {
     try {
@@ -92,41 +129,30 @@ export function ProposeSuggestion({
     setVerificationBusy(true)
     setVerificationError('')
     try {
-      const items = await withSuggestionReadDeadline(
-        (async () => {
-          const allItems: SuggestionSummary[] = []
-          const seenCursors = new Set<string>()
-          let cursor: string | undefined
-          while (true) {
-            const page = await listMySuggestions({
-              source_project_id: projectId,
-              limit: 100,
-              cursor,
+      const items = await readCompleteList(projectId)
+      const attemptStartedAt = attemptStartedAtRef.current
+      const match =
+        attemptStartedAt === null
+          ? undefined
+          : items.find((item) => {
+              const submittedAt = Date.parse(item.last_submitted_at)
+              return (
+                item.source_project_id === projectId &&
+                item.source_item_id === itemId &&
+                Number.isFinite(submittedAt) &&
+                submittedAt >= attemptStartedAt
+              )
             })
-            allItems.push(...page.items)
-            if (!page.next_cursor) break
-            if (seenCursors.has(page.next_cursor)) {
-              throw new Error('本人建議清單的分頁游標重複。')
-            }
-            seenCursors.add(page.next_cursor)
-            cursor = page.next_cursor
-          }
-          return allItems
-        })(),
-      )
-      const match = items.find(
-        (item) =>
-          item.source_project_id === projectId &&
-          item.source_item_id === itemId,
-      )
       if (match) {
         writeUncertainRef.current = false
         setWriteUncertain(false)
         setManualRetryAuthorized(false)
         setReviewedList(false)
+        attemptStartedAtRef.current = null
         try {
           window.sessionStorage.removeItem(lockKey)
           window.sessionStorage.removeItem(reviewedKey)
+          window.sessionStorage.removeItem(attemptKey)
         } catch {
           // 儲存空間不可用時仍以目前畫面的狀態處理。
         }
@@ -134,6 +160,10 @@ export function ProposeSuggestion({
         setOpen(false)
         setNotice('已在完整清單找到同一來源項目的建議，請核對最新狀態。')
         onProposed()
+        return
+      }
+      if (attemptStartedAt === null) {
+        setVerificationError('無法確認送出時間基準；請查看清單後再決定。')
         return
       }
       setReviewedList(true)
@@ -163,14 +193,24 @@ export function ProposeSuggestion({
     setManualRetryAuthorized(false)
     setError('')
     setWriteBusy(true)
+    // 以送出前時間排除 timeout 後清單中早已存在的舊建議。
+    const attemptStartedAt = Date.now()
+    attemptStartedAtRef.current = attemptStartedAt
+    try {
+      window.sessionStorage.setItem(attemptKey, String(attemptStartedAt))
+    } catch {
+      // 記錄失敗時仍保留本次掛載的送出基準。
+    }
     try {
       await createSuggestion(projectId, itemId)
     } catch (caught) {
       if (caught instanceof SuggestionWriteTimeoutError) {
         writeUncertainRef.current = true
         setWriteUncertain(true)
+        setReviewedList(false)
         try {
           window.sessionStorage.setItem(lockKey, 'uncertain')
+          window.sessionStorage.removeItem(reviewedKey)
         } catch {
           // 儲存空間不可用時仍保留這個已掛載確認框的寫入鎖。
         }
@@ -187,9 +227,11 @@ export function ProposeSuggestion({
     writeUncertainRef.current = false
     setWriteUncertain(false)
     setReviewedList(false)
+    attemptStartedAtRef.current = null
     try {
       window.sessionStorage.removeItem(lockKey)
       window.sessionStorage.removeItem(reviewedKey)
+      window.sessionStorage.removeItem(attemptKey)
     } catch {
       // 成功回應已確認寫入，記憶體狀態仍解除舊鎖。
     }
@@ -293,6 +335,9 @@ export function ProposeSuggestion({
             不改來源、不複製查核結果或照片，送出即進入待審。
             {PENDING_WARNING}
           </p>
+          {writeUncertain && manualRetryAuthorized && (
+            <p>剛才那次可能已經送出，再送會多一件待審。</p>
+          )}
           {duplicate && (
             <p className="notice-info">
               提醒：同一來源項目已有待審或退回件；仍可繼續提出另一件建議。

@@ -3243,7 +3243,7 @@ describe('admin project members', () => {
       '查看資料並執行查核、拍照與填寫結果，適合現場人員。',
     )
     expect(screen.getByLabelText('專案工程師')).toHaveAccessibleDescription(
-      '查看資料、執行查核，並開查驗單與派出任務、產生報告，適合內業人員。',
+      '查看資料、執行查核，並開查驗單、派出、產生報告，適合內業人員。',
     )
     expect(screen.queryAllByText('可執行查核')).toHaveLength(0)
     expect(document.body.textContent).not.toMatch(/inspection_|project_/)

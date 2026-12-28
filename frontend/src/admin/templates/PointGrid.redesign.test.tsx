@@ -6,7 +6,7 @@ import { blankPointRow, type PointRow } from './batchRows'
 import { PointGrid } from './PointGrid'
 
 const MODE_KEY = 'inspect-flow:project-item-grid-mode'
-const EMPTY_ERROR = '請至少填寫一個項次（名稱與判定）'
+const EMPTY_ERROR = '請至少填寫一個檢查項目（名稱與判定）'
 
 // 本組只驗輸入流程；維持 callback 身分，才能沿用真實列元件的 memo。
 const ignoreValidation = () => undefined
@@ -104,7 +104,9 @@ describe('PointGrid 定案輸入流程', () => {
         screen.getByText('逐項填寫，或從 Excel 複製後直接貼上。'),
       ).toBeVisible()
       for (let index = 0; index < 3; index += 1) {
-        fireEvent.click(screen.getByRole('button', { name: '再填一個項次' }))
+        fireEvent.click(
+          screen.getByRole('button', { name: '再填一個檢查項目' }),
+        )
         expect(title).toHaveFocus()
         expect(
           screen.getAllByRole('textbox', { name: /^檢查項目名稱/ }),
@@ -135,7 +137,7 @@ describe('PointGrid 定案輸入流程', () => {
       container.querySelector<HTMLElement>('.point-grid__actions')!,
     )
     expect(heading.getByText(`已填 ${count}／200`)).toBeVisible()
-    for (const name of ['再填一個項次', '貼上表格資料']) {
+    for (const name of ['再填一個檢查項目', '貼上表格資料']) {
       const button = actions.getByRole('button', { name })
       if (count === 200) expect(button).toBeDisabled()
       else expect(button).toBeEnabled()
@@ -154,7 +156,7 @@ describe('PointGrid 定案輸入流程', () => {
     expect(heading.getByText('已填 200／200')).toBeVisible()
     expect(screen.getAllByRole('article')).toHaveLength(200)
     expect(
-      actions.getByRole('button', { name: '再填一個項次' }),
+      actions.getByRole('button', { name: '再填一個檢查項目' }),
     ).toBeDisabled()
     expect(
       actions.getByRole('button', { name: '貼上表格資料' }),
@@ -163,7 +165,7 @@ describe('PointGrid 定案輸入流程', () => {
 
   it('標題有檢視切換，動作與摘要位於清單後，數值例在欄標題下', () => {
     render(<Harness errors={{ 'item:rows': EMPTY_ERROR }} />)
-    const grid = screen.getByRole('region', { name: '查核項次表格' })
+    const grid = screen.getByRole('region', { name: '檢查項目表格' })
     const heading = grid.querySelector('.point-grid__heading')!
     expect(
       within(heading as HTMLElement).getByText('已填 0／200'),
@@ -172,7 +174,7 @@ describe('PointGrid 定案輸入流程', () => {
       within(heading as HTMLElement).getByRole('group', { name: '檢視' }),
     ).toBeVisible()
     const actions = screen.getByRole('button', {
-      name: '再填一個項次',
+      name: '再填一個檢查項目',
     }).parentElement!
     expect(
       screen.getByRole('table').compareDocumentPosition(actions) &
@@ -189,9 +191,9 @@ describe('PointGrid 定案輸入流程', () => {
       ),
     ).toBeVisible()
     fireEvent.click(
-      screen.getByRole('button', { name: `查核項次：${EMPTY_ERROR}` }),
+      screen.getByRole('button', { name: `檢查項目：${EMPTY_ERROR}` }),
     )
-    expect(screen.getByLabelText('檢查項目名稱 新項次')).toHaveFocus()
+    expect(screen.getByLabelText('檢查項目名稱 新檢查項目')).toHaveFocus()
   })
 
   it('移除最後一項後仍有一張可輸入的起始卡', () => {
@@ -269,10 +271,12 @@ describe('PointGrid 定案輸入流程', () => {
         target: { value: text },
       })
       fireEvent.click(
-        within(dialog).getByRole('button', { name: /加入(項次|表格)/ }),
+        within(dialog).getByRole('button', { name: /加入(檢查項目|表格)/ }),
       )
       expect(screen.getByText('已填 13／200')).toBeVisible()
-      expect(screen.getByRole('status')).toHaveTextContent('已加入 10 個項次')
+      expect(screen.getByRole('status')).toHaveTextContent(
+        '已加入 10 個檢查項目',
+      )
       const titles = screen.getAllByRole('textbox', { name: /^檢查項目名稱/ })
       expect(titles).toHaveLength(mode === 'table' ? 14 : 13)
       expect(titles[0]).toHaveValue('手打項次 1')
@@ -302,7 +306,7 @@ describe('PointGrid 定案輸入流程', () => {
         })
         fireEvent.click(
           within(dialog).getByRole('button', {
-            name: /加入(項次|表格)/,
+            name: /加入(檢查項目|表格)/,
           }),
         )
         expect(screen.getByLabelText('檢查項目名稱 第 1 項')).toHaveValue(
@@ -310,7 +314,7 @@ describe('PointGrid 定案輸入流程', () => {
         )
         expect(screen.getByLabelText('判定 第 1 項')).toHaveValue('')
         const notice = screen.getByRole('status')
-        expect(notice).toHaveTextContent('已加入 1 個項次')
+        expect(notice).toHaveTextContent('已加入 1 個檢查項目')
         if (previous) expect(previous).not.toBeInTheDocument()
         previous = notice
       }
@@ -343,14 +347,14 @@ describe('PointGrid 定案輸入流程', () => {
       '最後一項',
     )
     expect(
-      screen.queryByLabelText('檢查項目名稱 新項次'),
+      screen.queryByLabelText('檢查項目名稱 新檢查項目'),
     ).not.toBeInTheDocument()
   })
 
   it('200 項卡片末欄 Enter 保持焦點並揭露上限，貼上不開預覽', () => {
     useMode('strip')
     render(<Harness initialRows={filledRows(200)} />)
-    const hint = screen.getByText(/已達 200 個項次上限/)
+    const hint = screen.getByText(/已達 200 個檢查項目上限/)
     const reveal = vi.fn()
     hint.scrollIntoView = reveal
     const last = screen.getByLabelText('說明 第 200 項')
@@ -370,9 +374,9 @@ describe('PointGrid 定案輸入流程', () => {
     render(
       <Harness initialRows={[...filledRows(200), blankPointRow('tail')]} />,
     )
-    const tail = screen.getByLabelText('檢查項目名稱 新項次')
+    const tail = screen.getByLabelText('檢查項目名稱 新檢查項目')
     expect(tail).toBeDisabled()
-    expect(tail).toHaveAccessibleDescription(/已達 200 個項次上限/)
+    expect(tail).toHaveAccessibleDescription(/已達 200 個檢查項目上限/)
     expect(tail).not.toHaveAttribute('placeholder')
   })
 
@@ -419,6 +423,6 @@ describe('PointGrid 定案輸入流程', () => {
     expect(screen.getByLabelText('檢查項目名稱 第 1 項')).toHaveValue(
       '手機輸入保留',
     )
-    expect(screen.getAllByLabelText('檢查項目名稱 新項次')).toHaveLength(1)
+    expect(screen.getAllByLabelText('檢查項目名稱 新檢查項目')).toHaveLength(1)
   })
 })

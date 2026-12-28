@@ -222,7 +222,11 @@ describe('TPL-AC42 提出建議的事前確認', () => {
         total_count: 101,
       })
       .mockResolvedValueOnce({
-        items: [makeSummary()],
+        items: [
+          makeSummary({
+            last_submitted_at: new Date(Date.now() + 1000).toISOString(),
+          }),
+        ],
         next_cursor: null,
         total_count: 101,
       })
@@ -286,9 +290,13 @@ describe('TPL-AC42 提出建議的事前確認', () => {
     fireEvent.click(
       screen.getByRole('button', { name: '我已查看清單，仍要提出' }),
     )
-    expect(
-      await screen.findByRole('group', { name: '確認提出建議' }),
-    ).toBeVisible()
+    const retryBox = await screen.findByRole('group', {
+      name: '確認提出建議',
+    })
+    expect(retryBox).toBeVisible()
+    expect(retryBox).toHaveTextContent(
+      '剛才那次可能已經送出，再送會多一件待審',
+    )
     expect(createSuggestion).toHaveBeenCalledTimes(1)
     fireEvent.click(await screen.findByRole('button', { name: '確認提出' }))
     await screen.findByText(/已送審/)
@@ -359,6 +367,81 @@ describe('TPL-AC42 提出建議的事前確認', () => {
     await screen.findByText(/已送審/)
     expect(createSuggestion).toHaveBeenCalledTimes(2)
     window.sessionStorage.clear()
+  })
+
+  it.each(['APPROVED', 'WITHDRAWN'] as const)(
+    '逾時前已存在的來源建議（%s）不算本次提出成功',
+    async (status) => {
+      const old = makeSummary({ id: `old-${status}`, status })
+      vi.mocked(listMySuggestions).mockResolvedValue(page([old]))
+      vi.mocked(createSuggestion).mockRejectedValueOnce(
+        new SuggestionWriteTimeoutError(),
+      )
+      renderPropose()
+      fireEvent.click(screen.getByRole('button', { name: /建議.*加入範本庫/ }))
+      fireEvent.click(await screen.findByRole('button', { name: '確認提出' }))
+      await screen.findByRole('alert')
+      fireEvent.click(screen.getByRole('button', { name: '取消' }))
+
+      fireEvent.click(
+        screen.getByRole('button', { name: '重新讀取我的建議清單' }),
+      )
+      expect(
+        await screen.findByText(/完整讀取清單後未找到同一來源項目/),
+      ).toBeVisible()
+      expect(
+        screen.queryByText(/已在完整清單找到同一來源項目的建議/),
+      ).toBeNull()
+      expect(createSuggestion).toHaveBeenCalledTimes(1)
+    },
+  )
+
+  it('再次提出逾時後清除已核對狀態，必須重新讀取清單', async () => {
+    vi.mocked(createSuggestion)
+      .mockRejectedValueOnce(new SuggestionWriteTimeoutError())
+      .mockRejectedValueOnce(new SuggestionWriteTimeoutError())
+    renderPropose()
+    const trigger = screen.getByRole('button', {
+      name: /建議.*加入範本庫/,
+    })
+    fireEvent.click(trigger)
+    fireEvent.click(await screen.findByRole('button', { name: '確認提出' }))
+    await screen.findByRole('alert')
+    fireEvent.click(screen.getByRole('button', { name: '取消' }))
+
+    fireEvent.click(
+      screen.getByRole('button', { name: '重新讀取我的建議清單' }),
+    )
+    await screen.findByText(/完整讀取清單後未找到同一來源項目/)
+    fireEvent.click(
+      screen.getByRole('button', { name: '我已查看清單，仍要提出' }),
+    )
+    fireEvent.click(await screen.findByRole('button', { name: '確認提出' }))
+    await screen.findByRole('alert')
+    expect(createSuggestion).toHaveBeenCalledTimes(2)
+    fireEvent.click(screen.getByRole('button', { name: '取消' }))
+
+    expect(
+      screen.queryByRole('button', { name: '我已查看清單，仍要提出' }),
+    ).toBeNull()
+    expect(
+      window.sessionStorage.getItem(
+        `template-suggestion-create:${IDS.project}:${IDS.sourceItem}:reviewed`,
+      ),
+    ).toBeNull()
+    expect(trigger).toBeDisabled()
+
+    cleanup()
+    renderPropose()
+    expect(
+      screen.queryByRole('button', { name: '我已查看清單，仍要提出' }),
+    ).toBeNull()
+    expect(
+      window.sessionStorage.getItem(
+        `template-suggestion-create:${IDS.project}:${IDS.sourceItem}:reviewed`,
+      ),
+    ).toBeNull()
+    expect(createSuggestion).toHaveBeenCalledTimes(2)
   })
 
   it('本人清單核對逾時會解除讀取忙碌並保留人工確認入口', async () => {

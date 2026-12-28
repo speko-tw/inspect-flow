@@ -28,12 +28,12 @@ it('#1254 R1 未知欄集中確認，加入前不得丟失', () => {
   render(
     <Preview initial={'檢查項目\t檢查標準\t自訂欄\n管路\t無漏水\t重要內容'} />,
   )
-  expect(screen.getByRole('button', { name: '加入項次' })).toBeDisabled()
+  expect(screen.getByRole('button', { name: '加入檢查項目' })).toBeDisabled()
   expect(screen.getByLabelText('第 3 欄對應')).toHaveValue('unconfirmed')
   fireEvent.change(screen.getByLabelText('第 3 欄對應'), {
     target: { value: 'instruction' },
   })
-  expect(screen.getByRole('button', { name: '加入項次' })).toBeEnabled()
+  expect(screen.getByRole('button', { name: '加入檢查項目' })).toBeEnabled()
 })
 it('#1254 R1 可選表頭且同欄數修字保留人工對應與判定', () => {
   const confirmed = vi.fn()
@@ -58,8 +58,8 @@ it('#1254 R1 可選表頭且同欄數修字保留人工對應與判定', () => {
   expect(
     screen.getByRole('checkbox', { name: '第一列是標題，不加入' }),
   ).toBeChecked()
-  expect(screen.getByRole('button', { name: '加入項次' })).toBeEnabled()
-  fireEvent.click(screen.getByRole('button', { name: '加入項次' }))
+  expect(screen.getByRole('button', { name: '加入檢查項目' })).toBeEnabled()
+  fireEvent.click(screen.getByRole('button', { name: '加入檢查項目' }))
   expect(confirmed).toHaveBeenCalledWith(
     expect.objectContaining({
       headerSkips: 1,
@@ -123,7 +123,7 @@ it('#1254 R2 貼上後刪掉標題列，三筆資料原樣加入', () => {
   expect(
     screen.getByRole('checkbox', { name: '第一列是標題，不加入' }),
   ).not.toBeChecked()
-  fireEvent.click(screen.getByRole('button', { name: '加入項次' }))
+  fireEvent.click(screen.getByRole('button', { name: '加入檢查項目' }))
   expect(addedTitles(confirmed)).toEqual([
     ['管路外觀', '無漏水'],
     ['支架', '無鬆脫'],
@@ -144,7 +144,7 @@ it('#1254 R2 使用者手動切換後只改一個字，選擇保留', () => {
   })
   expect(box()).toBeChecked()
   expect(screen.getByText('將加入 3 列')).toBeInTheDocument()
-  fireEvent.click(screen.getByRole('button', { name: '加入項次' }))
+  fireEvent.click(screen.getByRole('button', { name: '加入檢查項目' }))
   expect(addedTitles(confirmed)[0]).toEqual(['管路外觀', '無滲漏'])
 })
 
@@ -161,7 +161,7 @@ it('#1254 R2 使用者勾選後刪掉標題列，取消勾選並提示', () => {
   expect(box()).not.toBeChecked()
   expect(screen.getByText(/標題列已不在/)).toBeInTheDocument()
   expect(screen.getByText('將加入 3 列')).toBeInTheDocument()
-  fireEvent.click(screen.getByRole('button', { name: '加入項次' }))
+  fireEvent.click(screen.getByRole('button', { name: '加入檢查項目' }))
   expect(addedTitles(confirmed)).toHaveLength(3)
 })
 
@@ -174,14 +174,14 @@ it('#1254 R2 No.、項目、檢查方法標題自動對應', () => {
   expect(screen.getByLabelText('第 1 欄對應')).toHaveValue('skip')
   expect(screen.getByLabelText('第 2 欄對應')).toHaveValue('title')
   expect(screen.getByLabelText('第 4 欄對應')).toHaveValue('instruction')
-  expect(screen.getByRole('button', { name: '加入項次' })).toBeEnabled()
+  expect(screen.getByRole('button', { name: '加入檢查項目' })).toBeEnabled()
 })
 
 it('#1254 R2 只是欄位未確認時，說明指出哪一欄', () => {
   render(
     <Preview initial={'檢查項目\t檢查標準\t自訂欄\n管路\t無漏水\t重要內容'} />,
   )
-  const button = screen.getByRole('button', { name: '加入項次' })
+  const button = screen.getByRole('button', { name: '加入檢查項目' })
   expect(button).toBeDisabled()
   expect(button).toHaveAccessibleDescription(/第 3 欄/)
   expect(button).not.toHaveAccessibleDescription(/無法解析/)
@@ -207,7 +207,7 @@ it('#1254 R3 標題認不出、手動勾選後刪掉標題列，取消勾選並�
   expect(box()).not.toBeChecked()
   expect(screen.getByText(/標題列已不在/)).toBeInTheDocument()
   expect(screen.getByText('將加入 3 列')).toBeInTheDocument()
-  fireEvent.click(screen.getByRole('button', { name: '加入項次' }))
+  fireEvent.click(screen.getByRole('button', { name: '加入檢查項目' }))
   expect(addedTitles(confirmed)[0]).toEqual(['管路', '無漏水'])
 })
 

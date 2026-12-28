@@ -5,8 +5,8 @@ import { parseBatchRows } from './batchRows'
 const paste = (header: string[], row: string[]) =>
   parseBatchRows([header.join('\t'), row.join('\t')].join('\n'))
 
-describe('#1305 D2 保留檢查表格式欄位與名稱別名', () => {
-  it('解析貼上格式文件的八欄範例並保留實測與選填資料', () => {
+describe('八欄貼上資料解析與名稱別名', () => {
+  it('解析八欄輸入並保留實測與選填資料', () => {
     const parsed = parseBatchRows(
       [
         [

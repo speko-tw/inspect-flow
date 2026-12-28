@@ -89,7 +89,7 @@ function PointRowViewBase({
   const accessibleRow = tail
     ? sheetFormat
       ? '新檢查項目'
-      : '新項次'
+      : '新檢查項目'
     : `第 ${index + 1} 項`
   const fields = POINT_COLUMNS.map((column) => {
     const label =
@@ -156,7 +156,7 @@ function PointRowViewBase({
               : key === 'title' && tail && !blocked
                 ? sheetFormat
                   ? '輸入檢查項目，自動新增下一列'
-                  : '輸入項次名稱，自動新增下一列'
+                  : '輸入檢查項目名稱，自動新增下一列'
                 : undefined
           }
           type={key === 'photos' ? 'number' : 'text'}

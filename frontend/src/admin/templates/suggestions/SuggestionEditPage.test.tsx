@@ -553,7 +553,7 @@ it('#1254 R1 審核建議貼上後檢查項目存在且實際儲存新版', asyn
   fireEvent.change(within(dialog).getByLabelText('貼上表格資料內容'), {
     target: { value: '檢查項目\t檢查標準\t照片至少\nDEMO 新管路\t無漏水\t5' },
   })
-  fireEvent.click(within(dialog).getByRole('button', { name: '加入項次' }))
+  fireEvent.click(within(dialog).getByRole('button', { name: '加入檢查項目' }))
   expect(screen.getByDisplayValue('DEMO 新管路')).toBeInTheDocument()
   fireEvent.click(screen.getByRole('button', { name: '儲存新版本' }))
   await waitFor(() => expect(saveRevision).toHaveBeenCalled())
