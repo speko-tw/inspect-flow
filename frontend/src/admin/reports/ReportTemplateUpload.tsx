@@ -216,6 +216,17 @@ export function ReportTemplateUpload({
           }}
           error={error}
         >
+          {uncertain && (
+            <Button
+              type="button"
+              variant="primary"
+              disabled={checkingResult}
+              onClick={() => void confirmResult()}
+            >
+              重新確認
+            </Button>
+          )}
+          {verification && <Notice variant="info">{verification}</Notice>}
           <fieldset
             disabled={working || uncertain}
             className="report-template-upload-fields"
@@ -315,17 +326,7 @@ export function ReportTemplateUpload({
               </FormSubmitButton>
             </BottomBar>
           </fieldset>
-          {uncertain && (
-            <Button
-              type="button"
-              variant="primary"
-              disabled={checkingResult}
-              onClick={() => void confirmResult()}
-            >
-              重新確認
-            </Button>
-          )}
-          {verification && <Notice variant="info">{verification}</Notice>}
+
           {uncertain && reviewId && (
             <Link
               className="btn btn-secondary"
