@@ -199,3 +199,61 @@ it.each([null, 'DEMO-X'])(
     expect(back.shared.inspection_type).toBe('TEST')
   },
 )
+
+it.each(['BUILD', 'TEST'] as const)(
+  '#1305：進料與 %s 雙向切換保留送貨單號、批次與待新增批次',
+  (workType) => {
+    let draft = draftOf('INTAKE')
+    draft.rows = [
+      { ...blankRow(), name: 'DEMO-first', tag: 'DEMO-DELIVERY-1' },
+      { ...blankRow(), name: 'DEMO-second' },
+      { ...blankRow(), name: 'DEMO-third', tag: 'DEMO-DELIVERY-3' },
+    ]
+    const change = (type: InspectionType) => {
+      const next = startFromCarry({
+        carry: {
+          ...rowForm(draft.shared, draft.rows[0]),
+          inspection_type: type,
+        },
+        draft,
+      })!
+      draft = { ...next }
+      return next
+    }
+    let next = change(workType)
+    expect(next.notice).toContain('第 1、3 列的送貨單號')
+    expect(next.notice).toContain('不適用')
+    expect(next.notice).toContain('已保留')
+    for (const row of toOpenRows(next.shared, next.rows))
+      expect(row.delivery_no).toBeNull()
+    draft.rows[0].tag = 'DEMO-BATCH'
+    draft.rows[2].new_batch = 'DEMO new batch'
+    next = change('INTAKE')
+    expect(next.notice).toContain('第 1 列的批次')
+    expect(next.notice).toContain('第 3 列的待新增批次')
+    expect(next.rows[0].tag).toBe('DEMO-DELIVERY-1')
+    expect(next.rows[2].tag).toBe('DEMO-DELIVERY-3')
+    for (const row of toOpenRows(next.shared, next.rows))
+      expect(row.batch_id).toBeNull()
+    next = change(workType)
+    expect(next.rows[0].tag).toBe('DEMO-BATCH')
+    expect(next.rows[2].new_batch).toBe('DEMO new batch')
+    expect(next.rows[2].tag).toBe('')
+  },
+)
+
+it('#1305：類型切換沒有送貨單號或批次時，不提示不適用欄位', () => {
+  const draft = {
+    shared: { ...emptyForm(), inspection_type: 'INTAKE' as const },
+    rows: [{ ...blankRow(), name: 'DEMO' }],
+    paste: EMPTY_PASTE,
+  }
+  const next = startFromCarry({
+    carry: {
+      ...rowForm(draft.shared, draft.rows[0]),
+      inspection_type: 'BUILD',
+    },
+    draft,
+  })!
+  expect(next.notice).not.toMatch(/送貨單號|批次|不適用/)
+})

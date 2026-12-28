@@ -121,6 +121,7 @@ export function openRow(form: OpenForm): OpenRow {
     arrival_date:
       row.inspection_type === 'INTAKE' ? row.arrival_date || null : null,
     delivery_no: row.inspection_type === 'INTAKE' ? row.delivery_no : null,
+    batch_id: row.inspection_type === 'INTAKE' ? null : row.batch_id,
     storage_location:
       row.inspection_type === 'INTAKE' ? row.storage_location : null,
     received_qty_unit:

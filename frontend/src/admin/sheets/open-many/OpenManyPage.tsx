@@ -61,6 +61,7 @@ import {
 } from './manyForm'
 import { checkPaste, toManyRows } from './pasteMany'
 import { startFromCarry, type Draft } from './carry'
+import { preserveRowType, typeChangeNotice } from './typeChange'
 import styles from './openMany.module.css'
 
 /** 暫存用的快照：共用設定加所有列。 */
@@ -527,28 +528,13 @@ function OpenManyForm({
                   onChange={(type) => {
                     setEnterOtherSystem(false)
                     setShared(selectType(shared, type, data.checklists))
-                    // 換類型：各列另選的檢查表回到沿用；批次與送貨單號的意思會變
-                    // （施工、測試是批次，進料是送貨單號），變了就清掉並明說。
-                    const wasIntake = shared.inspection_type === 'INTAKE'
-                    const flips = (type === 'INTAKE') !== wasIntake
-                    const cleared = flips
-                      ? rows.filter(
-                          (row) => row.tag.trim() || row.new_batch.trim(),
-                        ).length
-                      : 0
-                    setRows(
-                      rows.map((row) => ({
-                        ...row,
-                        tag: flips ? '' : row.tag,
-                        new_batch: flips ? '' : row.new_batch,
-                      })),
-                    )
                     setTypeNotice(
-                      cleared
-                        ? wasIntake
-                          ? `送貨單號不能當批次，已清掉 ${cleared} 列的送貨單號，需要請改填批次。`
-                          : `批次不能帶到進料，已清掉 ${cleared} 列的批次，送貨單號請重填。`
-                        : '',
+                      typeChangeNotice(rows, shared.inspection_type, type),
+                    )
+                    setRows(
+                      rows.map((row) =>
+                        preserveRowType(row, shared.inspection_type, type),
+                      ),
                     )
                   }}
                 />

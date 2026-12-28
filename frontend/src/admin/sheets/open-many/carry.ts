@@ -1,4 +1,5 @@
 import type { OpenForm } from '../open/openForm'
+import { preserveRowType, typeChangeNotice } from './typeChange'
 import { EMPTY_PASTE, type PasteState } from './ManyPaste'
 import {
   isFilled,
@@ -44,19 +45,14 @@ function mergeShared(
   let rows = draft.rows
   const notes: string[] = []
   if (carry.inspection_type !== shared.inspection_type) {
-    const flips =
-      (carry.inspection_type === 'INTAKE') !==
-      (shared.inspection_type === 'INTAKE')
+    const from = shared.inspection_type
+    const fieldNotice = typeChangeNotice(rows, from, carry.inspection_type)
     shared = {
       ...shared,
       inspection_type: carry.inspection_type,
     }
-    // 保留親選檢查表；批次與送貨單號的欄位語意不同，仍須分開處理。
-    rows = rows.map((row) => ({
-      ...row,
-      tag: flips ? '' : row.tag,
-      new_batch: flips ? '' : row.new_batch,
-    }))
+    rows = rows.map((row) => preserveRowType(row, from, carry.inspection_type))
+    if (fieldNotice) notes.push(fieldNotice)
     notes.push('類型已改，其他列的檢查表已保留，請確認類型。')
   }
   for (const key of SHARED_ONLY) {

@@ -538,7 +538,13 @@ describe('MANYFIX：複查必修六項', () => {
     expect(screen.getByText(/將新增批次「新批次 X」/)).toBeVisible()
     await user.click(screen.getByRole('button', { name: '進料' }))
     expect(screen.queryByText(/將新增批次/)).toBeNull()
-    expect(await screen.findByText(/批次不能帶到進料/)).toBeVisible()
+    expect(
+      await screen.findByText(/第 1 列的待新增批次在進料不適用，已保留/),
+    ).toBeVisible()
+    await user.click(screen.getByRole('button', { name: '施工' }))
+    expect(screen.getByText(/將新增批次「新批次 X」/)).toBeVisible()
+    await user.click(screen.getByRole('button', { name: '進料' }))
+    expect(screen.queryByText(/將新增批次/)).toBeNull()
     const batches = controls.world().batches.length
     const before = controls.world().sheets.length
     await user.click(screen.getByRole('button', { name: '全部建立並派出' }))
@@ -725,4 +731,37 @@ it('#1305：每列下拉旁完整顯示沿用的檢查表名稱', async () => {
   const id = row.getAttribute('aria-describedby')
   expect(id).toBeTruthy()
   expect(document.getElementById(id!)?.textContent).toContain(option.text)
+})
+
+it.each(['施工', '測試'])(
+  '#1305：直接切換進料與%s，欄位依類型保留且提示有值列',
+  async (type) => {
+    const { user } = await open()
+    await user.click(screen.getByRole('button', { name: '進料' }))
+    await user.type(screen.getByLabelText('第 1 列 分項名稱'), 'DEMO row')
+    await user.type(screen.getByLabelText('第 1 列 送貨單號'), 'DEMO-DELIVERY')
+    await user.click(screen.getByRole('button', { name: type }))
+    expect(
+      await screen.findByText(/第 1 列的送貨單號.*不適用，已保留/),
+    ).toBeVisible()
+    const batch = controls.world().batches[0]!
+    expect(screen.getByLabelText('第 1 列 批次')).toHaveValue('')
+    await user.selectOptions(screen.getByLabelText('第 1 列 批次'), batch.id)
+    await user.click(screen.getByRole('button', { name: '進料' }))
+    expect(screen.getByLabelText('第 1 列 送貨單號')).toHaveValue(
+      'DEMO-DELIVERY',
+    )
+    expect(
+      await screen.findByText(/第 1 列的批次在進料不適用，已保留/),
+    ).toBeVisible()
+    await user.click(screen.getByRole('button', { name: type }))
+    expect(screen.getByLabelText('第 1 列 批次')).toHaveValue(batch.id)
+  },
+)
+
+it('#1305：直接切類型沒有填值，不提示不適用欄位', async () => {
+  const { user } = await open()
+  await user.click(screen.getByRole('button', { name: '進料' }))
+  await user.click(screen.getByRole('button', { name: '施工' }))
+  expect(screen.queryByText(/不適用，已保留/)).toBeNull()
 })
