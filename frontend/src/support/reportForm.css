@@ -101,7 +101,6 @@
 .report-image-usage {
   padding: 0;
   border: 0;
-  background: transparent;
   font-weight: 400;
 }
 .report-image-usage:empty {
