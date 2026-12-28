@@ -1,7 +1,14 @@
+import { OptionalDateInput } from '../../../ui/OptionalDateInput'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router'
 
-import { BottomBar, Button, DataTable, EmptyState } from '../../../components'
+import {
+  BottomBar,
+  Button,
+  DataTable,
+  EmptyState,
+  Field,
+} from '../../../components'
 import type { DataColumn } from '../../../components'
 import { useCurrentUser } from '../../../auth/useCurrentUser'
 import { HttpError, httpErrorMessage } from '../../../http'
@@ -645,22 +652,22 @@ function ReportNewContent({
                     ))}
                   </select>
                 </label>
-                <label>
-                  日期從
-                  <input
+                <Field id="report-filter-date-from" label="日期從">
+                  <OptionalDateInput
+                    emptyLabel="不限"
                     type="date"
                     value={from}
                     onChange={(event) => setFrom(event.target.value)}
                   />
-                </label>
-                <label>
-                  到
-                  <input
+                </Field>
+                <Field id="report-filter-date-to" label="到">
+                  <OptionalDateInput
+                    emptyLabel="不限"
                     type="date"
                     value={to}
                     onChange={(event) => setTo(event.target.value)}
                   />
-                </label>
+                </Field>
                 {reversedRange && (
                   <Notice variant="error" autoReveal={false}>
                     起日不能晚於迄日；目前的選取沒有變。

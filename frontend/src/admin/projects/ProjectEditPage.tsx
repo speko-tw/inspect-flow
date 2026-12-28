@@ -1,3 +1,4 @@
+import { OptionalDateInput } from '../../ui/OptionalDateInput'
 import { ProjectCompanies } from './ProjectCompanies'
 import { type ProjectLifecycleState } from '../../projects/lifecycle'
 import { Notice } from '../../ui/Notice'
@@ -732,7 +733,7 @@ export default function ProjectEditPage() {
                 </FormField>
                 <FormField id="edit-start-date" label="預定開工日">
                   {(control) => (
-                    <Input
+                    <OptionalDateInput
                       {...control}
                       onChange={(event) =>
                         change('planned_start_date', event.target.value)
@@ -744,7 +745,7 @@ export default function ProjectEditPage() {
                 </FormField>
                 <FormField id="edit-completion-date" label="預定完工日">
                   {(control) => (
-                    <Input
+                    <OptionalDateInput
                       {...control}
                       onChange={(event) =>
                         change('planned_completion_date', event.target.value)

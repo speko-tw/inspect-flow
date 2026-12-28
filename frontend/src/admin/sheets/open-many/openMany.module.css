@@ -607,3 +607,12 @@
   cursor: pointer;
   overflow-wrap: anywhere;
 }
+
+.fullSetting {
+  min-width: 0;
+}
+@media (max-width: 40rem) {
+  .fullSetting {
+    grid-column: 1 / -1;
+  }
+}

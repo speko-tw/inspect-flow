@@ -1,3 +1,4 @@
+import { OptionalDateInput } from '../../ui/OptionalDateInput'
 import { useEffect, useState, type FormEvent } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router'
 
@@ -196,7 +197,8 @@ function IntakePage() {
               />
             </Field>
             <Field id="intake-from" label="進場日從">
-              <Input
+              <OptionalDateInput
+                emptyLabel="不限"
                 type="date"
                 value={from}
                 onChange={(e) =>
@@ -205,7 +207,8 @@ function IntakePage() {
               />
             </Field>
             <Field id="intake-to" label="進場日到" error={dateError}>
-              <Input
+              <OptionalDateInput
+                emptyLabel="不限"
                 type="date"
                 value={to}
                 onChange={(e) =>

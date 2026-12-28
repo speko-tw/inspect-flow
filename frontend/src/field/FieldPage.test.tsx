@@ -246,14 +246,14 @@ describe('SHT-AC87、AC97 我的查驗單', () => {
       expect(
         within(screen.getByRole('group', { name: '查驗單範圍' })).getByRole(
           'button',
-          { name: '全部' },
+          { name: '全部人員' },
         ),
       ).toHaveAttribute('aria-pressed', 'true'),
     )
     expect(
       within(screen.getByRole('group', { name: '查驗單範圍' })).getByRole(
         'button',
-        { name: '全部' },
+        { name: '全部人員' },
       ),
     ).toHaveAttribute('aria-pressed', 'true')
     expect(
@@ -268,7 +268,7 @@ describe('SHT-AC87、AC97 我的查驗單', () => {
     fireEvent.click(
       within(screen.getByRole('group', { name: '查驗單範圍' })).getByRole(
         'button',
-        { name: '全部' },
+        { name: '全部人員' },
       ),
     )
     await screen.findByText('派給 DEMO 查核員')
@@ -353,24 +353,24 @@ describe('SHT-AC87、AC97 我的查驗單', () => {
         .getAllByRole('button')
         .map((button) => button.getAttribute('aria-label')),
     ).toEqual([
-      '全部，6 張',
+      '全部樓層，6 張',
       'B1，1 張',
       '2F，2 張',
       '10F，1 張',
-      '其他，2 張',
+      '未設定樓層，2 張',
     ])
   })
 
-  it('單點樓層與未完整、搜尋、範圍並用；NONE 送給 API', async () => {
+  it('單點樓層與進行中、搜尋、範圍並用；NONE 送給 API', async () => {
     const { router } = mountField(<FieldPage />)
     await screen.findByText('已填 2/5 項')
-    fireEvent.click(screen.getByRole('button', { name: '其他，2 張' }))
+    fireEvent.click(screen.getByRole('button', { name: '未設定樓層，2 張' }))
     await waitFor(() =>
       expect(fieldApi.list).toHaveBeenLastCalledWith(
         expect.objectContaining({ floor: 'NONE' }),
       ),
     )
-    fireEvent.click(screen.getByRole('button', { name: '未完整，3 張' }))
+    fireEvent.click(screen.getByRole('button', { name: '進行中，3 張' }))
     await waitFor(() =>
       expect(fieldApi.list).toHaveBeenLastCalledWith(
         expect.objectContaining({ floor: 'NONE', view: 'INCOMPLETE' }),
@@ -383,7 +383,7 @@ describe('SHT-AC87、AC97 我的查驗單', () => {
     fireEvent.click(
       within(screen.getByRole('group', { name: '查驗單範圍' })).getByRole(
         'button',
-        { name: '全部' },
+        { name: '全部人員' },
       ),
     )
     await waitFor(() =>
@@ -479,7 +479,7 @@ describe('SHT-AC87、AC97 我的查驗單', () => {
     mountField(<FieldPage />)
     await screen.findByRole('button', { name: '載入更多' })
     fireEvent.click(screen.getByRole('button', { name: '載入更多' }))
-    fireEvent.click(screen.getByRole('button', { name: '未完整，3 張' }))
+    fireEvent.click(screen.getByRole('button', { name: '進行中，3 張' }))
     await screen.findByText('DEMO 篩選結果')
     await act(async () =>
       resolveMore(listing([detail({ id: 'stale', name: 'DEMO 過期資料' })])),
@@ -499,12 +499,12 @@ describe('SHT-AC87、AC97 我的查驗單', () => {
       )
     mountField(<FieldPage />)
     await screen.findByText('已填 2/5 項')
-    fireEvent.click(screen.getByRole('button', { name: '未完整，3 張' }))
+    fireEvent.click(screen.getByRole('button', { name: '進行中，3 張' }))
     expect(
       screen.getByRole('button', { name: '待填，4 張' }),
     ).toBeInTheDocument()
     expect(
-      screen.getByRole('button', { name: '全部，6 張' }),
+      screen.getByRole('button', { name: '全部樓層，6 張' }),
     ).toBeInTheDocument()
     await act(async () => resolve(listing()))
   })
@@ -542,7 +542,7 @@ describe('SHT-AC87、AC97 我的查驗單', () => {
     expect(
       within(screen.getByRole('group', { name: '查驗單範圍' })).getByRole(
         'button',
-        { name: '全部' },
+        { name: '全部人員' },
       ),
     ).toHaveAttribute('aria-pressed', 'true')
   })
@@ -872,4 +872,26 @@ it('F33 零張待填時不再叫人點第一張', async () => {
   mountField(<FieldPage />)
   await screen.findByRole('heading', { name: '我的查驗單' })
   expect(screen.queryByText(/點第一張/)).toBeNull()
+})
+
+it('F28 樓層未設定有具體名稱，兩個全部分清人員與樓層', async () => {
+  vi.mocked(fieldApi.list).mockResolvedValue(listing([detail({ zone: null })]))
+  mountField(<FieldPage />)
+  expect(
+    await screen.findByRole('button', { name: '未設定樓層，2 張' }),
+  ).toBeVisible()
+  expect(screen.getByRole('button', { name: '全部人員' })).toBeVisible()
+  expect(screen.getByRole('button', { name: '全部樓層，6 張' })).toBeVisible()
+  expect(screen.getByRole('heading', { name: /未設定樓層/ })).toBeVisible()
+})
+
+it('F36 進行中的篩選與單身狀態一致，仍送既有 INCOMPLETE 查詢', async () => {
+  mountField(<FieldPage />)
+  fireEvent.click(await screen.findByRole('button', { name: '進行中，3 張' }))
+  await waitFor(() =>
+    expect(fieldApi.list).toHaveBeenLastCalledWith(
+      expect.objectContaining({ view: 'INCOMPLETE' }),
+    ),
+  )
+  expect(screen.queryByRole('button', { name: '未完整，3 張' })).toBeNull()
 })

@@ -1,3 +1,4 @@
+import { OptionalDateInput } from '../../ui/OptionalDateInput'
 import { deliveryDeadline } from './delivery/ReportDeliverySection'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 
@@ -830,7 +831,7 @@ export function ReportVersionPanel({
               {previousSent === 'yes' && (
                 <label>
                   送出日期
-                  <input
+                  <OptionalDateInput
                     type="date"
                     min={issuedTaipei}
                     max={todayTaipei}

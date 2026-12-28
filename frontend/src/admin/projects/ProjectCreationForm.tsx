@@ -1,3 +1,4 @@
+import { OptionalDateInput } from '../../ui/OptionalDateInput'
 import { managerCompanyReminder } from './managerCompanyReminder'
 import { Notice } from '../../ui/Notice'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
@@ -353,7 +354,7 @@ export function ProjectCreationForm({
         </FormField>
         <FormField id="planned-start-date" label="預定開工日">
           {(control) => (
-            <Input
+            <OptionalDateInput
               {...control}
               type="date"
               value={draft.planned_start_date}
@@ -365,7 +366,7 @@ export function ProjectCreationForm({
         </FormField>
         <FormField id="planned-completion-date" label="預定完工日">
           {(control) => (
-            <Input
+            <OptionalDateInput
               {...control}
               type="date"
               value={draft.planned_completion_date}

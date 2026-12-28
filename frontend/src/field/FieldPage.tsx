@@ -372,7 +372,7 @@ function SheetList({ positions }: { positions: Map<string, Position> }) {
           value={query.assigned_to_me ? 'mine' : 'all'}
           options={[
             { value: 'mine', label: '我的' },
-            { value: 'all', label: '全部' },
+            { value: 'all', label: '全部人員' },
           ]}
           onChange={(value) => update('scope', value)}
         />
@@ -387,7 +387,7 @@ function SheetList({ positions }: { positions: Map<string, Position> }) {
             },
             {
               value: 'INCOMPLETE',
-              label: '未完整',
+              label: SHEET_STATUS_BADGES.IN_PROGRESS.label,
               count: counts?.INCOMPLETE,
             },
             { value: 'DONE', label: '已完成', count: counts?.DONE },
@@ -425,12 +425,12 @@ function SheetList({ positions }: { positions: Map<string, Position> }) {
         label="樓層"
         value={query.floor ?? ''}
         options={[
-          { value: '', label: '全部', count: total },
+          { value: '', label: '全部樓層', count: total },
           ...floors
             .toSorted((a, b) => orderFloors(a.floor, b.floor))
             .map((item) => ({
               value: item.floor ?? 'NONE',
-              label: item.floor ?? '其他',
+              label: item.floor ?? '未設定樓層',
               count: item.count,
             })),
         ]}
@@ -567,7 +567,7 @@ function GroupedSheets({
         .map(([key, sheets]) => (
           <section key={key} className={styles.group}>
             <h2 className="group-heading">
-              <span>{sheets[0].zone?.floor ?? '其他'}</span>
+              <span>{sheets[0].zone?.floor ?? '未設定樓層'}</span>
               <span className="group-heading-count">· {sheets.length} 張</span>
               {showProjectName && (
                 <span className="group-heading-count">

@@ -686,7 +686,11 @@ describe('單張開單（AC20～AC31、AC94）', () => {
     const { user } = await open()
     const back = screen.getByRole('link', { name: '返回查驗單清單' })
     expect(back).toHaveClass('back-link')
-    expect(screen.queryByText(/無位置|未設定|尚未填寫/)).toBeNull()
+    expect(screen.queryByText(/無位置|尚未填寫/)).toBeNull()
+    // F17 的日期空值提示是裝飾；其他空資料仍不得冒出未設定文字。
+    for (const hint of screen.queryAllByText(/未設定/)) {
+      expect(hint).toHaveAttribute('aria-hidden', 'true')
+    }
     await user.type(
       screen.getByLabelText('分項名稱', { exact: false }),
       'DEMO 預覽',

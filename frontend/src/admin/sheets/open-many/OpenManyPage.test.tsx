@@ -92,7 +92,7 @@ describe('一次開多張（T25 第一版）', () => {
     expect(screen.getAllByLabelText(/列 分項名稱/)).toHaveLength(3)
     await user.type(screen.getByLabelText('第 3 列 分項名稱'), 'DEMO 避震器')
     expect(screen.getAllByLabelText(/列 分項名稱/)).toHaveLength(4)
-    expect(barNote()).toMatch(/將建立 1 張查驗單（1 種）/)
+    expect(barNote()).toMatch(/將建立 1 張查驗單（1 個分項名稱）/)
   })
 
   it('一列選兩個位置＝兩張；兩列共三張，全部建立並派出後顯示結果', async () => {
@@ -167,14 +167,14 @@ describe('一次開多張（T25 第一版）', () => {
     await user.type(screen.getByLabelText('第 1 列 分項名稱'), 'DEMO 甲')
     await user.type(screen.getByLabelText('第 2 列 分項名稱'), 'DEMO 乙')
     // 兩列各沿用 2 個共用位置＝4 張。
-    // 種＝不同的分項名稱（兩列＝2 種），張數依位置計。
-    expect(barNote()).toMatch(/將建立 4 張查驗單（2 種）/)
+    // 分項名稱數＝不同的分項名稱（兩列＝2 個分項名稱），張數依位置計。
+    expect(barNote()).toMatch(/將建立 4 張查驗單（2 個分項名稱）/)
     // 第 2 列自己另選 1 個位置＝1 張，合計 3 張。
     await user.click(screen.getByRole('button', { name: /第 2 列 位置/ }))
     await user.click(
       screen.getByRole('button', { name: `${zones[2].name}`, hidden: true }),
     )
-    expect(barNote()).toMatch(/將建立 3 張查驗單（2 種）/)
+    expect(barNote()).toMatch(/將建立 3 張查驗單（2 個分項名稱）/)
   })
 
   it('刪除一列可復原；其他設定沿用時有一行摘要', async () => {
@@ -191,7 +191,7 @@ describe('一次開多張（T25 第一版）', () => {
     expect(screen.getByDisplayValue('DEMO 乙')).toBeVisible()
   })
 
-  it('種＝不同的分項名稱：4 個名稱各兩個共用位置＝8 張（4 種），上下兩處同一個數字', async () => {
+  it('分項名稱數＝不同的分項名稱：4 個名稱各兩個共用位置＝8 張（4 個分項名稱），上下兩處同一個數字', async () => {
     const { user } = await open()
     const zones = controls.world().zones.filter((z) => z.is_active)
     await user.click(screen.getByRole('button', { name: '選位置' }))
@@ -206,7 +206,7 @@ describe('一次開多張（T25 第一版）', () => {
     }
     // 底部列的文字被拆成多個節點（數字加單位不斷行），改比對整句文字內容。
     expect(document.querySelector('.bottom-bar-note')?.textContent).toMatch(
-      /將建立 8 張查驗單（4 種）/,
+      /將建立 8 張查驗單（4 個分項名稱）/,
     )
   })
 
@@ -785,4 +785,18 @@ it('F15 目前選用的檢查表完整顯示，換一張才開選擇框', async 
   await user.click(within(dialog).getAllByRole('radio')[0])
   await user.click(within(dialog).getByRole('button', { name: '用這份' }))
   expect(screen.queryByRole('dialog')).toBeNull()
+})
+
+it('F18 張數說明以分項名稱取代種，既有算法不變', async () => {
+  const { user } = await open()
+  await user.type(screen.getByLabelText('第 1 列 分項名稱'), 'DEMO')
+  expect(barNote()).toContain('（1 個分項名稱）')
+})
+
+it('F22 空白列明示新增，不看成已開的第四張', async () => {
+  const { user } = await open()
+  expect(screen.getAllByText('新增查驗單')).toHaveLength(3)
+  await user.type(screen.getByLabelText('第 3 列 分項名稱'), 'DEMO 第三列')
+  expect(screen.getAllByLabelText(/列 分項名稱/)).toHaveLength(4)
+  expect(screen.getAllByText('新增查驗單')).toHaveLength(3)
 })

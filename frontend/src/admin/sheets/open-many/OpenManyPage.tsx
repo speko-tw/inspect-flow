@@ -1,3 +1,4 @@
+import { OptionalDateInput } from '../../../ui/OptionalDateInput'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate, useParams } from 'react-router'
 import {
@@ -6,7 +7,6 @@ import {
   Card,
   ChipFilter,
   Field,
-  Input,
   SegmentedFilter,
 } from '../../../components'
 import { BackLink } from '../../../layout/BackLink'
@@ -542,25 +542,29 @@ function OpenManyForm({
               </div>
             </div>
             <div className={styles.settings}>
-              <SystemField
-                form={shared}
-                systems={data.systems}
-                error={sharedErrors.system}
-                enterOther={enterOtherSystem}
-                onEnterOther={setEnterOtherSystem}
-                change={changeShared}
-                hint="尚未選系統時依檢查表帶入"
-              />
-              <ChecklistField
-                form={shared}
-                items={data.checklists}
-                projectId={projectId}
-                error={sharedErrors.checklist_id}
-                change={changeShared}
-                onSystemChange={() => setEnterOtherSystem(false)}
-                canApplyTemplates={canApplyTemplates}
-                onTemplate={() => setDialog('template')}
-              />
+              <div className={styles.fullSetting}>
+                <SystemField
+                  form={shared}
+                  systems={data.systems}
+                  checklists={data.checklists}
+                  error={sharedErrors.system}
+                  enterOther={enterOtherSystem}
+                  onEnterOther={setEnterOtherSystem}
+                  change={changeShared}
+                />
+              </div>
+              <div className={styles.fullSetting}>
+                <ChecklistField
+                  form={shared}
+                  items={data.checklists}
+                  projectId={projectId}
+                  error={sharedErrors.checklist_id}
+                  change={changeShared}
+                  onSystemChange={() => setEnterOtherSystem(false)}
+                  canApplyTemplates={canApplyTemplates}
+                  onTemplate={() => setDialog('template')}
+                />
+              </div>
               <div className={styles.cell}>
                 <span className={styles.settingLabel}>
                   位置
@@ -587,7 +591,7 @@ function OpenManyForm({
               </div>
               {shared.inspection_type === 'INTAKE' && (
                 <Field id="many-arrival_date" label="進場日（選填）">
-                  <Input
+                  <OptionalDateInput
                     type="date"
                     value={shared.arrival_date ?? ''}
                     onChange={(event) =>
@@ -599,7 +603,7 @@ function OpenManyForm({
                 </Field>
               )}
               <Field id="many-due_date" label="預定完成日（選填）">
-                <Input
+                <OptionalDateInput
                   type="date"
                   value={shared.due_date ?? ''}
                   onChange={(event) =>
@@ -725,7 +729,7 @@ function OpenManyForm({
               : `${paste.rows?.length ?? 0} 列都沒問題`
             : unplaced.length
               ? unplaced.join(' ')
-              : `將建立 ${total} 張查驗單（${kinds} 種）`
+              : `將建立 ${total} 張查驗單（${kinds} 個分項名稱）`
         }
       >
         {previewing ? (

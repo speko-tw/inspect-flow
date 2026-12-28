@@ -1,3 +1,4 @@
+import { OptionalDateInput } from '../../../ui/OptionalDateInput'
 import { useEffect, useState } from 'react'
 import { RequiredMark } from '../../../ui/Form'
 import {
@@ -84,7 +85,7 @@ export function CompletionFields({
           <span>
             實際檢查日 <RequiredMark announce />
           </span>
-          <input
+          <OptionalDateInput
             type="date"
             max={taiwanToday()}
             {...field('/inspection_date')}

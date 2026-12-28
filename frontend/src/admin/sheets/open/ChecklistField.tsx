@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link } from 'react-router'
-import { Button, Field, Input } from '../../../components'
+import { Button, Card, Field, Input } from '../../../components'
 import type { ChecklistOut } from '../../../sheets'
 import { OpenDialog } from './OpenDialog'
 import { ChoiceName } from './OpenFields'
@@ -43,11 +43,13 @@ export function ChecklistField({
       tabIndex={-1}
     >
       <legend>檢查表（選一張，必填）</legend>
-      <div className={styles.selectedChecklist}>
+      <Card className={styles.selectedChecklist}>
         {current ? (
           <>
             <p className="field-hint">目前選用</p>
-            <ChoiceName>{current.title}</ChoiceName>
+            <strong className="card-name">
+              <ChoiceName>{current.title}</ChoiceName>
+            </strong>
             <p className="meta-data">{current.point_count} 個檢查項目</p>
           </>
         ) : (
@@ -65,7 +67,7 @@ export function ChecklistField({
         >
           {current ? '換一張' : '選檢查表'}
         </Button>
-      </div>
+      </Card>
       {error && (
         <p id="checklist-error" className={styles.error}>
           {error}

@@ -858,7 +858,7 @@ describe('SheetListPage', () => {
     )!
     fireEvent.click(link.closest('tr')!.querySelector('input')!)
     fireEvent.click(screen.getByRole('button', { name: /一起派出/ }))
-    const dialog = screen.getByRole('dialog', { name: '派給誰？' })
+    const dialog = screen.getByRole('dialog', { name: '派出 1 張' })
     await within(dialog).findByRole('option', { name: person.name_zh })
     if (epoch !== testEpoch) return
     fireEvent.change(within(dialog).getByLabelText('派給（必填）'), {
@@ -1140,7 +1140,7 @@ describe('SheetListPage', () => {
     )
     expect(chipCount('已完成')).toBe(countRows(allRows, '已完成'))
     expect(document.body.textContent).toContain(
-      `共 ${allRows.length} 張，${countRows(allRows, '待填')} 張待填`,
+      `共 ${allRows.length} 張（含 ${countRows(allRows, '草稿')} 張草稿），${countRows(allRows, '待填')} 張待填`,
     )
     for (const type of ['進料', '施工', '測試'])
       expect(chipCount(type)).toBe(
@@ -1408,7 +1408,7 @@ it.each([false, true])(
     )!
     fireEvent.click(link.closest('tr')!.querySelector('input')!)
     fireEvent.click(screen.getByRole('button', { name: /一起派出/ }))
-    const dialog = screen.getByRole('dialog', { name: '派給誰？' })
+    const dialog = screen.getByRole('dialog', { name: '派出 1 張' })
     await within(dialog).findByRole('option', { name: person.name_zh })
     fireEvent.change(within(dialog).getByLabelText('派給（必填）'), {
       target: { value: person.id },
@@ -1435,3 +1435,17 @@ it.each([false, true])(
     app.restore()
   },
 )
+
+it('F1 清單總張數旁說明含幾張草稿，不改現有統計', async () => {
+  const app = setup(undefined, 'engineer')
+  const count = app.controls
+    .world()
+    .sheets.filter((sheet) => sheet.status === 'DRAFT').length
+  expect(count).toBeGreaterThan(0)
+  const stats = await sheetsApi.stats(PROJECT_ID)
+  await waitFor(() =>
+    expect(screen.getByText('現在：').parentElement).toHaveTextContent(
+      `共 ${stats.total} 張（含 ${count} 張草稿）`,
+    ),
+  )
+})

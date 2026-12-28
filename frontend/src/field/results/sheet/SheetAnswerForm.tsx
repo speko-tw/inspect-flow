@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import { OptionalDateInput } from '../../../ui/OptionalDateInput'
 import { JudgeButtons } from '../../../components/JudgeButtons'
 import { RequiredMark } from '../../../ui/Form'
 import { Notice } from '../../../ui/Notice'
@@ -37,6 +38,8 @@ export function SheetAnswerForm({
       {value.outcome !== 'NA' &&
         point.measurement_fields.map((field, index) => {
           const path = `/measurements/${index}/value`
+          const Control =
+            field.field_type === 'datetime' ? OptionalDateInput : 'input'
           return (
             <label className="field-result-input" key={field.field_id}>
               <span>
@@ -48,7 +51,7 @@ export function SheetAnswerForm({
                   '（選填）'
                 )}
               </span>
-              <input
+              <Control
                 {...attributes(path)}
                 type={
                   field.field_type === 'datetime' ? 'datetime-local' : 'text'
