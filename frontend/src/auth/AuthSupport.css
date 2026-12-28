@@ -24,6 +24,11 @@
   margin-inline-end: auto;
 }
 
+/* 保留登入求助入口並排，避免卡片的全寬按鈕規則拆成兩列。 */
+.auth-help > .auth-help__link.btn {
+  width: auto;
+}
+
 /* 錯誤框內的求助句：獨立一行，連結有足夠的點擊高度。 */
 .auth-error-help {
   display: block;

@@ -37,7 +37,12 @@ import { landingLabel, landingPath } from './landing'
 import LogoutButton from './LogoutButton'
 import { isSafeRedirectPath } from './safeRedirect'
 import { useCurrentUser } from './useCurrentUser'
-import { FormErrorSummary, FormField, FormGroup } from '../components'
+import {
+  BottomBar,
+  FormErrorSummary,
+  FormField,
+  FormGroup,
+} from '../components'
 import { HttpTimeoutError, outageErrorMessage } from '../http'
 import { Notice } from '../ui/Notice'
 import { Form, FormError, FormSubmitButton } from '../ui/Form'
@@ -443,9 +448,11 @@ export default function ChangePasswordPage() {
             )
           ) : null}
           {success && !forced && <Notice>{success}</Notice>}
-          <FormSubmitButton className="btn-primary" disabled={uncertain}>
-            變更密碼
-          </FormSubmitButton>
+          <BottomBar desktopSticky>
+            <FormSubmitButton className="btn-primary" disabled={uncertain}>
+              變更密碼
+            </FormSubmitButton>
+          </BottomBar>
         </Form>
       )}
       <div className="settings-logout">
