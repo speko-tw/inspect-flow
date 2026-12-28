@@ -195,6 +195,8 @@ const ManyRowItem = memo(function ManyRowItem({
         type="button"
         className={styles.summary}
         aria-label={`展開第 ${index + 1} 張`}
+        // 展開會隱藏此鈕；這次失焦不是離列，不能交給父列再次收合。
+        onBlur={(event) => event.stopPropagation()}
         onClick={() => onSet(row.id, { collapsed: false })}
       >
         <span className={`${styles.summaryName} card-name`}>
