@@ -525,8 +525,11 @@ export default function ReportSection({
                   </Button>
                   <p className="support-muted text-note">
                     有圖通常查得比較快。手機可從相簿選，電腦可直接貼上。
-                    PNG、JPEG，最多 {IMAGE_COUNT_LIMIT} 張，
-                    系統會縮小圖片；請先遮住圖裡別人的個人資料。
+                    PNG、JPEG，最多{' '}
+                    <span className="report-count-unit">
+                      {IMAGE_COUNT_LIMIT} 張
+                    </span>
+                    ， 系統會縮小圖片；請先遮住圖裡別人的個人資料。
                   </p>
                   <p role="status" className="meta-data report-image-usage">
                     {processing

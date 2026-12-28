@@ -272,3 +272,8 @@
 .manual-table td::before {
   content: none;
 }
+
+/* 欄寬改變時保留數字與量詞的閱讀單位，內容文字不變。 */
+.manual-number-unit {
+  white-space: nowrap;
+}

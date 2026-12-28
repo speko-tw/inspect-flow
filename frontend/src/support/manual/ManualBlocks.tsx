@@ -1,3 +1,4 @@
+import { Fragment } from 'react'
 import { Notice } from '../../ui/Notice'
 // 手冊內容的渲染（SUP-R24）：把解析好的區塊與行內元素組成 React
 // 元素。
@@ -19,7 +20,24 @@ function InlineNodes({ items, state }: { items: Inline[]; state: unknown }) {
       {items.map((item, index) => {
         switch (item.t) {
           case 'text':
-            return item.text
+            // 保留原文字與空白，只避免窄欄把數字與量詞拆開。
+            return (
+              <Fragment key={index}>
+                {item.text
+                  .split(
+                    /(\d+(?:\.\d+)?(?:[～–-]\d+(?:\.\d+)?)?[ \t]*(?:個|張))/u,
+                  )
+                  .map((part, partIndex) =>
+                    partIndex % 2 ? (
+                      <span className="manual-number-unit" key={partIndex}>
+                        {part}
+                      </span>
+                    ) : (
+                      part
+                    ),
+                  )}
+              </Fragment>
+            )
           case 'bold':
             return (
               <strong key={index}>

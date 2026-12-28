@@ -106,3 +106,8 @@
 .report-image-usage:empty {
   margin: 0;
 }
+
+/* 附圖上限的數字與量詞在窄螢幕也要一起讀取。 */
+.report-count-unit {
+  white-space: nowrap;
+}
