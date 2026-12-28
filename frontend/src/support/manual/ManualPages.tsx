@@ -1,3 +1,8 @@
+import {
+  NavigationDisclosure,
+  RouteLink,
+  RouteTabs,
+} from '../../components/RouteNavigation'
 import { Badge } from '../../components'
 import { Card } from '../../components'
 // 手冊與 Q&A 的頁面（SUP-R21～R23）：手冊首頁、手冊文章、Q&A 清單
@@ -70,28 +75,28 @@ function Tabs({
 }) {
   const base = stripSearch(state)
   return (
-    <nav aria-label="說明分頁" className="manual-tabs">
-      <Link
+    <RouteTabs label="說明分頁" className="manual-tabs">
+      <RouteLink
         aria-current={active === 'manual' ? 'page' : undefined}
         state={base}
         to={ROUTES.supportManual.path}
       >
         手冊
-      </Link>
-      <Link
+      </RouteLink>
+      <RouteLink
         aria-current={active === 'faq' ? 'page' : undefined}
         state={base}
         to={ROUTES.supportFaq.path}
       >
         Q&amp;A
-      </Link>
-      <Link
+      </RouteLink>
+      <RouteLink
         state={base}
         to={{ hash: '#contact', pathname: ROUTES.support.path }}
       >
         聯絡與回報
-      </Link>
-    </nav>
+      </RouteLink>
+    </RouteTabs>
   )
 }
 
@@ -99,25 +104,27 @@ function Tabs({
 function StillStuck({ state }: { state: unknown }) {
   const base = stripSearch(state)
   return (
-    <section aria-labelledby="manual-help-heading" className="manual-help">
-      <h2 id="manual-help-heading">這篇沒有解決你的問題？</h2>
-      <p className="support-links">
-        <Link
-          className="btn"
-          state={base}
-          to={{ hash: '#contact', pathname: ROUTES.support.path }}
-        >
-          找你們公司的窗口
-        </Link>
-        <Link
-          className="btn"
-          state={base}
-          to={{ hash: '#report', pathname: ROUTES.support.path }}
-        >
-          回報給開發商
-        </Link>
-      </p>
-    </section>
+    <Card className="manual-help-surface">
+      <section aria-labelledby="manual-help-heading" className="manual-help">
+        <h2 id="manual-help-heading">這篇沒有解決你的問題？</h2>
+        <p className="support-links">
+          <Link
+            className="btn"
+            state={base}
+            to={{ hash: '#contact', pathname: ROUTES.support.path }}
+          >
+            找你們公司的窗口
+          </Link>
+          <Link
+            className="btn"
+            state={base}
+            to={{ hash: '#report', pathname: ROUTES.support.path }}
+          >
+            回報給開發商
+          </Link>
+        </p>
+      </section>
+    </Card>
   )
 }
 
@@ -164,8 +171,10 @@ function Toc({ summary, children }: { summary: string; children: ReactNode }) {
   }
   const open = desktop || expanded
   return (
-    <details
+    <NavigationDisclosure
       className="manual-toc"
+      summary={summary}
+      hint={open ? '點選收合' : '點選展開'}
       onToggle={(event) => {
         // 原生開合也同步狀態，避免換篇後提示與實際目錄不一致。
         if (desktop && !event.currentTarget.open) {
@@ -176,14 +185,8 @@ function Toc({ summary, children }: { summary: string; children: ReactNode }) {
       }}
       open={open}
     >
-      <summary aria-expanded={open}>
-        {summary}
-        <span aria-hidden="true" className="manual-toc__hint text-note">
-          {open ? '點選收合' : '點選展開'}
-        </span>
-      </summary>
       {children}
-    </details>
+    </NavigationDisclosure>
   )
 }
 
@@ -208,13 +211,13 @@ function ManualToc({
               <ul>
                 {pages.map((page) => (
                   <li key={page.slug}>
-                    <Link
+                    <RouteLink
                       aria-current={page.slug === current ? 'page' : undefined}
                       state={base}
                       to={`${ROUTES.supportManual.path}/${page.slug}`}
                     >
                       {page.title}
-                    </Link>
+                    </RouteLink>
                   </li>
                 ))}
               </ul>
@@ -247,13 +250,13 @@ function FaqToc({
               <ul>
                 {items.map((item) => (
                   <li key={item.id}>
-                    <Link
+                    <RouteLink
                       aria-current={item.id === current ? 'page' : undefined}
                       state={base}
                       to={`${ROUTES.supportFaq.path}/${item.id}`}
                     >
                       {item.title}
-                    </Link>
+                    </RouteLink>
                   </li>
                 ))}
               </ul>
@@ -345,13 +348,13 @@ function PageToc({ blocks, state }: { blocks: Block[]; state: unknown }) {
       <ul>
         {headings.map((heading) => (
           <li key={heading.id}>
-            <Link
+            <RouteLink
               aria-current={heading.id === active ? 'location' : undefined}
               state={state}
               to={{ hash: `#${heading.id}`, pathname: location.pathname }}
             >
               {heading.text}
-            </Link>
+            </RouteLink>
           </li>
         ))}
       </ul>

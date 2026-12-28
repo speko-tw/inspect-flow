@@ -12,61 +12,11 @@
   gap: var(--space-1);
   margin: 0 0 var(--space-4);
   flex-wrap: wrap;
-  border-bottom: 1px solid var(--color-border);
-}
-
-.manual-tabs a {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  min-height: var(--touch-target);
-  padding: var(--space-2) var(--space-3);
-  border: 0;
-  border-bottom: 3px solid transparent;
-  border-radius: 0;
-  background: transparent;
-  color: var(--color-text-primary);
-  font-weight: 400;
-  text-decoration: none;
-  white-space: nowrap;
-}
-
-.manual-tabs a[aria-current='page'] {
-  border-bottom-color: var(--color-selection);
-  background: var(--color-selected-bg);
-  color: var(--color-selection);
-  font-weight: 700;
-}
-
-.manual-tabs a:focus-visible {
-  outline: 3px solid var(--color-focus);
-  outline-offset: -3px;
-}
-
-@media (hover: hover) {
-  .manual-tabs a:not([aria-current='page']):hover {
-    background: var(--color-bg-muted);
-  }
 }
 
 /* 搜尋命中的反白 */
-.support-result mark {
-  padding: 0 1px;
-  border-radius: var(--radius-sm);
-  background: var(--color-status-warning-bg);
-  color: inherit;
-  font-weight: 700;
-}
 
 /* 標題接受程式聚焦（點進搜尋結果後），畫出和其他區塊一致的焦點框。 */
-.support-page h1:focus {
-  outline: none;
-}
-
-.support-page h1:focus-visible {
-  outline: 3px solid var(--color-focus);
-  outline-offset: 4px;
-}
 
 /* 文章上方「回到搜尋結果」 */
 .manual-return {
@@ -88,13 +38,6 @@
   align-items: start;
 }
 
-.manual-toc {
-  padding: var(--space-2) var(--space-4);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  background: var(--color-bg-surface);
-}
-
 .manual-toc > summary {
   display: flex;
   align-items: center;
@@ -102,21 +45,6 @@
   font-weight: 700;
   cursor: pointer;
   gap: var(--space-2);
-}
-
-.manual-toc > summary::before {
-  content: '▸';
-}
-
-.manual-toc[open] > summary::before {
-  content: '▾';
-}
-
-.manual-toc__hint {
-  margin-left: auto;
-  color: var(--color-text-secondary);
-
-  font-weight: 400;
 }
 
 .manual-toc ul,
@@ -128,26 +56,7 @@
 
 .manual-toc__title {
   margin: var(--space-3) 0 var(--space-1);
-  color: var(--color-text-secondary);
 
-  font-weight: 700;
-}
-
-.manual-toc li a,
-.manual-pagetoc li a {
-  display: flex;
-  align-items: center;
-  min-height: var(--touch-target);
-  padding: 0 var(--space-2);
-  border-radius: var(--radius-sm);
-  text-decoration: none;
-}
-
-.manual-toc li a[aria-current='page'],
-.manual-pagetoc li a[aria-current='location'] {
-  background: var(--color-selected-bg);
-  color: var(--color-selection);
-  box-shadow: inset 3px 0 0 var(--color-action-primary);
   font-weight: 700;
 }
 
@@ -221,7 +130,6 @@
   align-items: center;
   gap: var(--space-1) var(--space-2);
   margin: 0;
-  color: var(--color-text-secondary);
 }
 
 /* 表格在自己的框內捲動，不讓整頁橫向溢出。 */
@@ -232,7 +140,6 @@
 }
 
 .manual-table:focus-visible {
-  outline: 3px solid var(--color-focus);
   outline-offset: 2px;
 }
 
@@ -244,7 +151,7 @@
 .manual-table th,
 .manual-table td {
   padding: var(--space-2) var(--space-3);
-  border: 1px solid var(--color-border);
+
   text-align: left;
   vertical-align: top;
   /* 表格內的字可在窄欄換行，不撐開框。 */
@@ -252,25 +159,12 @@
 }
 
 .manual-table th {
-  background: var(--color-bg-muted);
   white-space: nowrap;
 }
 
 /* 提示框：小提醒（資訊色）與注意（警示色），文字顏色維持主要文字色。 */
 .manual-callout {
   margin: var(--space-3) 0;
-  padding: var(--space-3) var(--space-4);
-  border: 1px solid var(--color-status-info-border);
-  border-radius: 8px;
-
-  font-weight: 600;
-  background: var(--color-status-info-bg);
-  color: var(--color-text-primary);
-}
-
-.manual-callout--warn {
-  border-color: var(--color-status-warning-border);
-  background: var(--color-status-warning-bg);
 }
 
 .manual-callout__label {
@@ -288,9 +182,8 @@
 
 /* 文末求助 */
 .manual-help {
-  margin-top: var(--space-6);
-  padding-top: var(--space-3);
-  border-top: 1px solid var(--color-border);
+  margin: 0;
+  padding: 0;
 }
 
 .manual-help h2 {
@@ -312,7 +205,6 @@
   display: flex;
   flex-direction: column;
   padding: var(--space-1) 0;
-  border-bottom: 1px solid var(--color-border);
 }
 
 .manual-chapter__list a {
@@ -325,7 +217,6 @@
 
 .manual-chapter__list small {
   padding-bottom: var(--space-2);
-  color: var(--color-text-secondary);
 }
 
 /* 手機逐列呈現欄名與內容，原始 th 與表格角色保留給輔助科技。 */
@@ -350,8 +241,7 @@
   .manual-table tbody tr {
     display: block;
     margin-bottom: var(--space-3);
-    border: 1px solid var(--color-border);
-    border-radius: var(--radius-md);
+
     overflow: hidden;
   }
 
@@ -362,10 +252,6 @@
     border: 0;
   }
 
-  .manual-table tbody td + td {
-    border-top: 1px solid var(--color-border);
-  }
-
   .manual-table__label {
     display: block;
     font-weight: 700;
@@ -374,4 +260,13 @@
   .manual-table__value {
     min-width: 0;
   }
+}
+
+.manual-help-surface {
+  margin-top: var(--space-6);
+}
+
+/* 原欄名副本支援富文字表格；不再產生第二份 pseudo 欄名。 */
+.manual-table td::before {
+  content: none;
 }
