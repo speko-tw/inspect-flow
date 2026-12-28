@@ -132,7 +132,8 @@ async function capture(page, c, width, theme, state) {
       .map((e) => ({ text: e.textContent.trim(), ...rect(e) }))
     const inputs = [
       ...card.querySelectorAll(
-        'input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"])',
+        'input:not([type="checkbox"])' +
+          ':not([type="radio"]):not([type="hidden"])',
       ),
     ]
       .filter(visible)
@@ -232,7 +233,8 @@ async function capture(page, c, width, theme, state) {
     JSON.stringify(rows, null, 2),
   )
   console.log(
-    `${violations.length ? 'FAIL' : 'PASS'} ${c.name} ${state} ${width} ${theme}: ${violations.join('; ')}`,
+    `${violations.length ? 'FAIL' : 'PASS'} ${c.name} ${state} ` +
+      `${width} ${theme}: ${violations.join('; ')}`,
   )
 }
 
@@ -423,7 +425,8 @@ try {
           else if (c.endpoint)
             await page
               .locator(
-                '.auth-card button[type="submit"],.auth-card button.btn-primary',
+                '.auth-card button[type="submit"],' +
+                  '.auth-card button.btn-primary',
               )
               .first()
               .waitFor()
@@ -441,7 +444,8 @@ try {
           const submit = () =>
             page
               .locator(
-                '.auth-card button[type="submit"],.auth-card button.btn-primary',
+                '.auth-card button[type="submit"],' +
+                  '.auth-card button.btn-primary',
               )
               .last()
               .click()
@@ -464,7 +468,8 @@ try {
           }
           for (const input of await page
             .locator(
-              '.auth-card input:enabled:not([type="checkbox"]):not([type="radio"]):not([type="hidden"])',
+              '.auth-card input:enabled:not([type="checkbox"])' +
+                ':not([type="radio"]):not([type="hidden"])',
             )
             .all()) {
             const type = await input.getAttribute('type')
