@@ -176,7 +176,10 @@ it('載入失敗後來源更新可恢復，過期回呼不覆蓋新來源', () =
   expect(images).toHaveLength(1)
   const staleError = images[0].onerror
   act(() => images[0].onerror?.())
-  expect(screen.getByText('照片預覽無法載入')).toBeVisible()
+  expect(
+    screen.getByRole('img', { name: '現場照片' }),
+  ).toHaveAccessibleDescription('照片預覽無法載入')
+  expect(document.querySelector('.evidence-thumb-missing svg')).not.toBeNull()
   view.rerender(<PhotoThumb {...props} src="/photo?v=2" />)
   expect(images).toHaveLength(2)
   expect(images[1].src).toBe('/photo?v=2')

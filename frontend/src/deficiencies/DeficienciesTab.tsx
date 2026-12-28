@@ -93,26 +93,33 @@ function TabContent({
   useLayoutEffect(() => bindDraftOwner(userId), [userId])
   useEffect(() => {
     let active = true
-    deficienciesApi.list(sheet.id).then(
-      (response) => {
-        if (!active) return
-        setItems(response.items)
-        setLoading(false)
-        setError(false)
-        if (rereading.current) {
-          rereading.current = false
-          setNotice('已登記，已重新讀取最新的缺失清單。')
-        }
-      },
-      () => {
-        if (!active) return
+    function failed() {
+      if (!active) return
+      active = false
+      clearTimeout(timer)
+      setLoading(false)
+      setError(true)
+      if (rereading.current) {
+        setNotice('已登記，但最新缺失清單尚未讀到，請重新載入。', 'warning')
+      }
+    }
+    const timer = setTimeout(failed, 15000)
+    if (rereading.current) setNotice('已登記，正在重新讀取。', 'info')
+    deficienciesApi.list(sheet.id).then((response) => {
+      if (!active) return
+      active = false
+      clearTimeout(timer)
+      setItems(response.items)
+      setLoading(false)
+      setError(false)
+      if (rereading.current) {
         rereading.current = false
-        setLoading(false)
-        setError(true)
-      },
-    )
+        setNotice('已登記，已重新讀取最新的缺失清單。')
+      }
+    }, failed)
     return () => {
       active = false
+      clearTimeout(timer)
     }
   }, [sheet.id, sheet.status, sheet.project_lifecycle_state, retry])
 
@@ -148,7 +155,7 @@ function TabContent({
     rereading.current = true
     setSelected(null)
     setAdding(false)
-    setNotice('已登記，正在重新讀取。')
+    setNotice('已登記，正在重新讀取。', 'info')
     setRetry((value) => value + 1)
     onChanged?.()
   }

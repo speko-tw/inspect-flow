@@ -129,15 +129,6 @@ button.thumb-image {
   cursor: pointer;
 }
 
-.evidence-thumb-missing {
-  display: grid;
-  place-items: center;
-  margin: 0;
-  color: #fff;
-  font-size: var(--font-size-micro);
-  text-align: center;
-}
-
 /* 大預覽依原比例，圓角 12。 */
 .thumb.thumb-preview {
   width: 100%;
@@ -611,10 +602,23 @@ button.thumb-image {
 }
 
 /* 載入狀態用共用提示覆蓋尚未繪製的 canvas，避免黑框被誤認為照片。 */
-.thumb-image .evidence-thumb-loading {
+/* #1305：小縮圖只放能完整容納的圖示，完整狀態文字給輔助技術讀。 */
+.thumb-image .evidence-thumb-placeholder {
   position: absolute;
   inset: 0;
   display: grid;
   place-items: center;
   margin: 0;
+  color: var(--color-text-secondary);
+  background: var(--color-bg-muted);
+}
+.thumb-image .evidence-thumb-loading {
+  color: var(--color-status-info);
+}
+.evidence-thumb-placeholder svg {
+  display: block;
+  width: var(--space-6);
+  height: var(--space-6);
+  max-width: 60%;
+  max-height: 60%;
 }

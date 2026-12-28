@@ -262,7 +262,7 @@ describe('改善照片使用原現場佇列', () => {
 })
 
 it.each([false, true])(
-  'TR1：改善後讀回失敗=%s，完成提示等待單頁',
+  '#1305：改善後讀回失敗=%s，完成提示等待單頁',
   async (readFails) => {
     const { user, view, sheet } = await start()
     let release!: () => void

@@ -8,7 +8,7 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-it('TR1：圖片尚未下載時明確顯示載入中，成功後移除', () => {
+it('#1305：圖片尚未下載時明確顯示載入中，成功後移除', () => {
   const images: { onload: (() => void) | null }[] = []
   vi.stubGlobal(
     'Image',
@@ -30,6 +30,7 @@ it('TR1：圖片尚未下載時明確顯示載入中，成功後移除', () => {
   render(
     <PhotoThumb
       src="/demo.jpg"
+      onOpen={vi.fn()}
       alt="DEMO 照片"
       layer={{ ...p.layer, enabled: false }}
       labels={p.labels}
@@ -39,7 +40,13 @@ it('TR1：圖片尚未下載時明確顯示載入中，成功後移除', () => {
       timezone={p.label_timezone}
     />,
   )
-  expect(screen.getByText('載入照片中…')).toBeVisible()
+  expect(
+    screen.getByRole('img', { name: 'DEMO 照片' }),
+  ).toHaveAccessibleDescription('載入照片中…')
+  expect(document.querySelector('.evidence-thumb-loading svg')).not.toBeNull()
+  expect(
+    screen.getByRole('button', { name: '看原比例：DEMO 照片' }),
+  ).toHaveAccessibleDescription('載入照片中…')
   expect(screen.getByRole('img', { name: 'DEMO 照片' })).toHaveAttribute(
     'aria-busy',
     'true',
