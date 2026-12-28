@@ -94,7 +94,7 @@ describe('#1026 全域訊息前綴', () => {
     )
     const status = screen.getByRole('status')
     expect(status).toHaveClass('notice-success')
-    expect(status).toHaveTextContent('每個項次都已有足夠的照片。')
+    expect(status).toHaveTextContent('每個檢查項目都已有足夠的照片。')
     expect(status.textContent).not.toContain('✓')
   })
 
@@ -110,7 +110,10 @@ describe('#1026 全域訊息前綴', () => {
   })
 
   it('移除舊篩選死碼與重複宣告，E2E 改查具名分段控制', () => {
-    const field = readFileSync('src/field/field-redesign.css', 'utf8')
+    const field = readFileSync(
+      'src/field/__fixtures__/legacy-field.css',
+      'utf8',
+    )
     expect(css + field).not.toMatch(/\.field-(scope|filter)/)
     expect(css.match(/\n\.button-content \{/g)).toHaveLength(1)
     expect(css.match(/\n\.notice-warning \{/g)).toHaveLength(1)

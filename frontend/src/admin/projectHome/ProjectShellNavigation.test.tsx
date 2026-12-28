@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { createMemoryRouter, RouterProvider, useLocation } from 'react-router'
 import { afterEach, expect, it, vi } from 'vitest'
 import ProjectSectionShell, {
+  useProjectBreadcrumbLabel,
   type ProjectSection,
 } from './ProjectSectionShell'
 
@@ -12,13 +13,12 @@ const permissions = [
   'inspection_task.read',
   'inspection_result.read',
 ]
-// [區段, 網址尾段, 選中的頁籤]：位置管理歸概況、過渡的計畫頁歸查驗單。
+// [區段, 網址尾段, 選中的頁籤]：位置管理歸概況。
 const sections = [
   ['home', '', '概況'],
   ['members', '/members', '成員'],
   ['checklists', '/checklists', '檢查表'],
   ['zones', '/zones', '概況'],
-  ['planning', '/sheets/planning', '查驗單'],
   ['sheets', '/sheets', '查驗單'],
   ['reports', '/reports', '報告'],
 ] as const
@@ -122,10 +122,49 @@ it('位置管理的麵包屑是 概況／位置管理，頁籤停在概況', () 
   ).toEqual(['我的專案', 'P-001', '概況', '位置管理'])
 })
 
-it('深層查驗單切頁再點查驗單頁籤，一律回清單且不帶舊查詢', async () => {
-  const router = open(
-    '/projects/project-1/sheets/planning/plan-1/tasks/task-1?tab=photos#photo-1',
+function DetailName({ name }: { name: string | null }) {
+  useProjectBreadcrumbLabel(name)
+  return <p>單張頁</p>
+}
+
+it('單張詳情的麵包屑最後一層是這張單的名稱；離開後恢復成區段名稱', () => {
+  const view = render(
+    <RouterProvider
+      router={createMemoryRouter(
+        [
+          {
+            path: '/projects/:projectId/*',
+            element: (
+              <ProjectSectionShell
+                activeSection="sheets"
+                project={{ project_code: 'P-001', name: '示範工程' }}
+                projectId="project-1"
+                viewerPermissions={permissions}
+              >
+                <DetailName name="DEMO 避震器 1F 機房" />
+              </ProjectSectionShell>
+            ),
+          },
+        ],
+        { initialEntries: ['/projects/project-1/sheets/sheet-1'] },
+      )}
+    />,
   )
+  const crumbs = screen.getByRole('navigation', { name: '麵包屑' })
+  expect(
+    within(crumbs)
+      .getAllByRole('listitem')
+      .map((item) => item.textContent),
+  ).toEqual(['我的專案', 'P-001', '查驗單', 'DEMO 避震器 1F 機房'])
+  expect(within(crumbs).getByText('DEMO 避震器 1F 機房')).toHaveAttribute(
+    'aria-current',
+    'page',
+  )
+  view.unmount()
+})
+
+it('深層查驗單切頁再點查驗單頁籤，一律回清單且不帶舊查詢', async () => {
+  const router = open('/projects/project-1/sheets/sheet-1?tab=photos#photo-1')
   const nav = screen.getByRole('navigation', { name: '專案區段' })
   fireEvent.click(within(nav).getByRole('link', { name: '成員' }))
   await screen.findByText('/projects/project-1/members')

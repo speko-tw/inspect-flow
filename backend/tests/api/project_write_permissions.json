@@ -85,6 +85,12 @@
   },
   {
     "method": "POST",
+    "path": "/api/v1/inspection-tasks/{task_id}:correct-basics",
+    "permission_code": "inspection_task.manage",
+    "management": null
+  },
+  {
+    "method": "POST",
     "path": "/api/v1/inspection-tasks/{task_id}:complete",
     "permission_code": "inspection_task.inspect",
     "management": null
@@ -146,6 +152,12 @@
   {
     "method": "POST",
     "path": "/api/v1/projects/{project_id}/inspection-items/{project_inspection_item_id}:deactivate",
+    "permission_code": "project_inspection_item.edit",
+    "management": null
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/projects/{project_id}/inspection-items/{project_inspection_item_id}:preview-change",
     "permission_code": "project_inspection_item.edit",
     "management": null
   },
@@ -365,6 +377,48 @@
     "method": "POST",
     "path": "/api/v1/inspection-tasks/{task_id}/results/{point_id}/deficiencies",
     "permission_code": "inspection_result.follow_up",
+    "management": null
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/projects/{project_id}/inspection-items/{project_inspection_item_id}:preview-change",
+    "permission_code": "project_inspection_item.edit",
+    "management": null
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/projects/{project_id}/zones:batch-create",
+    "permission_code": "project_zone.manage",
+    "management": null
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/projects/{project_id}/reports/{report_id}/events",
+    "permission_code": "report.issue",
+    "management": null
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/projects/{project_id}/reports/{report_id}/events/{event_id}:void",
+    "permission_code": "report.issue",
+    "management": null
+  },
+  {
+    "method": "PATCH",
+    "path": "/api/v1/projects/{project_id}/report-defaults",
+    "permission_code": "report.issue",
+    "management": null
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/projects/{project_id}/reports:expand",
+    "permission_code": "report.generate",
+    "management": null
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/projects/{project_id}/reports:batch-create",
+    "permission_code": "report.generate",
     "management": null
   }
 ]

@@ -55,17 +55,17 @@ class SelectionIssue:
 
 
 def duplicate_titles(items: Sequence[Mapping[str, Any]]) -> frozenset[str]:
-    """同一個標題用在多個任務的項目；說明時需要再帶上任務名稱。"""
+    """同一個標題用在多個查驗單的項目；說明時需要再帶上查驗單名稱。"""
     counts = Counter(str(item["title"]) for item in items)
     return frozenset(title for title, total in counts.items() if total > 1)
 
 
 def item_label(title: str | None, task_name: object, ambiguous: bool) -> str:
-    """錯誤與變動說明裡的項目稱呼；同名項目加上任務名稱才分得出是哪一筆。"""
+    """錯誤與變動說明裡的項目稱呼；同名項目加上查驗單名稱才分得出是哪一筆。"""
     if not title:
-        return "有些查核項目"
+        return "有些檢查表"
     if ambiguous and task_name:
-        return f"「{title}」（任務：{task_name}）"
+        return f"「{title}」（查驗單：{task_name}）"
     return f"「{title}」"
 
 
@@ -108,7 +108,7 @@ def find_selection_issues(
                     "不能放進報告；完成複查後可再加回。",
                 )
             )
-    # 已勾選的項次沒有有效結果（例如結果已作廢、尚未重新作答）：
+    # 已勾選的檢查項目沒有有效結果（例如結果已作廢、尚未重新作答）：
     # 產出的報告會缺判定，一律擋下。
     for item in selected_items:
         if not item["eligible"]:
@@ -126,7 +126,7 @@ def find_selection_issues(
                     str(item["title"]),
                     missing,
                     True,
-                    f"{name(str(item['id']))}有 {missing} 個項次"
+                    f"{name(str(item['id']))}有 {missing} 個檢查項目"
                     "沒有有效的查核結果。",
                 )
             )
@@ -177,7 +177,7 @@ def find_selection_issues(
                 None,
                 0,
                 True,
-                "這份報告目前沒有收錄任何查核項目。",
+                "這份報告目前沒有收錄任何檢查表。",
             )
         )
     return issues
@@ -188,7 +188,7 @@ def _new_content(
     review: SelectionReview,
     name: Callable[[str | None], str],
 ) -> list[SelectionIssue]:
-    """新增的項次、結果或實測值要重新確認；新照片只提示。"""
+    """新增的檢查項目、結果或實測值要重新確認；新照片只提示。"""
     issues: list[SelectionIssue] = []
     for item in selected_items:
         title = str(item["title"])
@@ -202,7 +202,7 @@ def _new_content(
                     content,
                     True,
                     f"{name(str(item['id']))}有 {content} 筆"
-                    "新增的項次、結果或實測值，還沒有收錄。",
+                    "新增的檢查項目、結果或實測值，還沒有收錄。",
                 )
             )
         if photos:
@@ -225,7 +225,7 @@ def _judgment_notes(
     review: SelectionReview,
     name: Callable[[str | None], str],
 ) -> list[SelectionIssue]:
-    """判定改變的項次，以及目前判定不符合卻沒有收錄的項次。
+    """判定改變的檢查項目，以及目前判定不符合卻沒有收錄的檢查項目。
 
     沒有收錄的不符合一律依目前的判定與勾選推導：取消當時符合、重新
     查核後才改判的也要說得出來，不能只在按下取消的當下提醒。
@@ -234,7 +234,7 @@ def _judgment_notes(
     for item in tracked_items:
         item_id, title = str(item["id"]), str(item["title"])
         changes = [
-            f"項次 {change.sequence} 由「{_JUDGMENTS[change.before]}」"
+            f"檢查項目 {change.sequence} 由「{_JUDGMENTS[change.before]}」"
             f"改為「{_JUDGMENTS[change.after]}」"
             for change in review.judgment_changes
             if change.item_id == item_id
@@ -252,7 +252,7 @@ def _judgment_notes(
                 )
             )
         omitted = [
-            f"項次 {point['sequence']}"
+            f"檢查項目 {point['sequence']}"
             + (" 的判定" if point["selected"] else "")
             for point in item["points"]
             if point["result"] is not None
@@ -277,7 +277,7 @@ def _judgment_notes(
 def photo_labels(
     items: Sequence[Mapping[str, Any]], photo_ids: Sequence[str]
 ) -> list[dict[str, str]]:
-    """把問題照片的 id 轉成「項目：總覽照片／項次 N 的照片」，供錯誤說明。"""
+    """把問題照片轉成「檢查表：總覽／檢查項目 N 的照片」，供錯誤說明。"""
     where: dict[str, str] = {}
     duplicated = duplicate_titles(items)
     for item in items:
@@ -289,12 +289,12 @@ def photo_labels(
             kind = (
                 "總覽照片"
                 if photo["is_overview"]
-                else f"項次 {'、'.join(str(n) for n in numbers)} 的照片"
+                else f"檢查項目 {'、'.join(str(n) for n in numbers)} 的照片"
                 if numbers
                 else "照片"
             )
             where[photo["id"]] = (
-                f"{item['title']}（任務：{item.get('task_name')}）：{kind}"
+                f"{item['title']}（查驗單：{item.get('task_name')}）：{kind}"
                 if str(item["title"]) in duplicated and item.get("task_name")
                 else f"{item['title']}：{kind}"
             )

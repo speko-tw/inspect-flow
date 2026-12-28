@@ -1,32 +1,65 @@
-"""RPT-R22：提供不建立 Report 的專案查核項目預覽。"""
+"""RPT-R01、RPT-R41：查驗單報告來源、整張展開與批次草稿 API。"""
 
 from __future__ import annotations
 
-from datetime import UTC, date, datetime, time
+from datetime import date
+from typing import Annotated, Literal
 from uuid import UUID
-from zoneinfo import ZoneInfo
 
-from fastapi import APIRouter, Depends
-from sqlalchemy import select
+from fastapi import APIRouter, Depends, Header, Response
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator
 from sqlalchemy.orm import Session
 
 from app.api.errors import APIError, ErrorCode
-from app.auth.access import require_login_access
+from app.auth.access import require_project_permission
 from app.auth.dependencies import get_db
-from app.models import InspectionTask, Project, User
+from app.models import Project, User
 from app.services.permissions import calculate_effective_access
-from app.services.report_selection import load_source_tree
+from app.services.report_batch import (
+    batch_preview,
+    create_report_batch,
+    expansion_warnings,
+    selected_sources,
+)
+from app.services.report_source_service import expand_selections, source_items
 
 router = APIRouter(tags=["report-preview"])
-_TAIPEI = ZoneInfo("Asia/Taipei")
 _db = Depends(get_db, scope="function")
-_login = Depends(require_login_access, scope="function")
+_login = Depends(
+    require_project_permission("report.generate"), scope="function"
+)
+
+
+class ExpandSourcesBody(BaseModel):
+    """RPT-R41：整張展開最多接受 200 張查驗單。"""
+
+    model_config = ConfigDict(extra="forbid")
+    task_ids: list[UUID] = Field(min_length=1, max_length=200)
+
+
+class BatchCreateBody(BaseModel):
+    """RPT-R41：依系統與類型分組建立草稿或預覽分組。"""
+
+    model_config = ConfigDict(extra="forbid")
+    task_ids: list[UUID] = Field(min_length=1, max_length=200)
+    group_by: list[Literal["system", "type"]] = Field(
+        default_factory=list, max_length=2
+    )
+    template_version_id: UUID | None = None
+    dry_run: StrictBool = False
+
+    @field_validator("group_by")
+    @classmethod
+    def _valid_group_by(cls, value: list[str]) -> list[str]:
+        if value not in ([], ["system", "type"]):
+            raise ValueError("group_by 須為空陣列或 [system, type]")
+        return value
 
 
 def _authorize_project_preview(
     db: Session, project_id: UUID, user: User
 ) -> None:
-    """RPT-R22：沿用查核結果讀取的專案固定角色授權條件。"""
+    """RPT-R24：來源、展開與批次建立使用 report.generate。"""
     if db.get(Project, project_id) is None:
         raise APIError(ErrorCode.RESOURCE_NOT_FOUND, 404)
     access = calculate_effective_access(
@@ -35,154 +68,126 @@ def _authorize_project_preview(
     allowed = access.is_admin or (
         access.is_active
         and project_id in access.project_memberships
-        and "inspection_result.read" in access.project_permissions
+        and "report.generate" in access.project_permissions
     )
     if not allowed:
         raise APIError(ErrorCode.PERMISSION_DENIED, 403)
 
 
-def _date_boundary(value: str | None, *, end: bool) -> datetime | None:
-    """展開台灣日期邊界，同時保留舊 aware timestamp 的瞬間語意。"""
+def _parse_calendar_day(value: str | None) -> date | None:
+    """RPT-R01：日期篩選只接受台北日曆日 YYYY-MM-DD。"""
     if value is None:
         return None
     try:
-        if len(value) == 10:
-            parsed_date = date.fromisoformat(value)
-            if parsed_date.isoformat() != value:
-                raise ValueError("日期格式錯誤")
-            local_time = time.max if end else time.min
-            return datetime.combine(
-                parsed_date, local_time, _TAIPEI
-            ).astimezone(UTC)
-        parsed_datetime = datetime.fromisoformat(value.replace("Z", "+00:00"))
-    except (OverflowError, ValueError) as exc:
+        parsed = date.fromisoformat(value)
+    except ValueError as exc:
         raise APIError(ErrorCode.REQUEST_VALIDATION_FAILED, 422) from exc
-    if parsed_datetime.tzinfo is None or parsed_datetime.utcoffset() is None:
+    if parsed.isoformat() != value:
         raise APIError(ErrorCode.REQUEST_VALIDATION_FAILED, 422)
-    return parsed_datetime
-
-
-def _visible_sources(
-    db: Session, project_id: UUID, user: User, items: list[dict]
-) -> list[dict]:
-    """套用查核結果 API 對草稿任務的既有讀取限制。"""
-    access = calculate_effective_access(
-        db, user_id=user.id, project_id=project_id
-    )
-    if access.is_admin or "inspection_task.read" in access.project_permissions:
-        return items
-    task_ids = {UUID(item["task_id"]) for item in items}
-    if not task_ids:
-        return items
-    draft_ids = set(
-        db.scalars(
-            select(InspectionTask.id).where(
-                InspectionTask.project_id == project_id,
-                InspectionTask.id.in_(task_ids),
-                InspectionTask.status == "DRAFT",
-            )
-        ).all()
-    )
-    return [item for item in items if UUID(item["task_id"]) not in draft_ids]
-
-
-def _serialize_item(item: dict) -> dict:
-    """RPT-R22：只回傳挑選／摘要所需資料，不透出 Storage 位址。"""
-    points = [
-        {
-            "id": point["id"],
-            "sequence": point["sequence"],
-            "title": point["title"],
-            "instruction": point["instruction"],
-            # R2 產製要逐層明列 result／measurement 的勾選（RPT-R03），
-            # 前端只能從這份唯讀來源取得 id；只給 id，不給 storage 位址。
-            "result_id": (
-                point["result"]["id"] if point["result"] is not None else None
-            ),
-            "measurement_ids": [
-                measurement["id"]
-                for measurement in (
-                    point["result"]["measurements"]
-                    if point["result"] is not None
-                    else []
-                )
-            ],
-            "judgment": (
-                point["result"]["outcome"]
-                if point["result"] is not None
-                else None
-            ),
-            "severity": (
-                point["result"]["severity"]
-                if point["result"] is not None
-                else None
-            ),
-        }
-        for point in item["points"]
-    ]
-    photos = [
-        {
-            "id": photo["id"],
-            "overview": photo["is_overview"],
-            "point_ids": photo["point_ids"],
-            "caption": photo["caption"],
-            "thumbnail_url": (
-                f"/api/v1/inspection-tasks/{item['task_id']}/photos/"
-                f"{photo['id']}/image?variant=office&max_edge=320"
-            ),
-            "image_url": (
-                f"/api/v1/inspection-tasks/{item['task_id']}/photos/"
-                f"{photo['id']}/image?variant=office"
-            ),
-        }
-        for photo in item["photos"]
-    ]
-    return {
-        "id": item["id"],
-        "task_id": item["task_id"],
-        "task_name": item["task_name"],
-        "plan_id": item["plan_id"],
-        "plan_name": item["plan_name"],
-        "zone_id": item["zone_id"],
-        "zone_name": item["zone_name"],
-        "project_item_id": item["project_item_id"],
-        "title": item["title"],
-        "inspection_level": item["inspection_level"],
-        "completed_at": item["completed_at"],
-        "eligible": item["eligible"],
-        "ineligible_reason": item["ineligible_reason"],
-        "points": points,
-        "photos": photos,
-    }
+    return parsed
 
 
 @router.get("/projects/{project_id}/report-preview/sources")
 def report_preview_sources(
     project_id: UUID,
-    completed_from: str | None = None,
-    completed_to: str | None = None,
+    inspection_type: Literal["INTAKE", "BUILD", "TEST"] | None = None,
+    system_name: str | None = None,
     zone_id: UUID | None = None,
-    work_item_id: UUID | None = None,
+    checklist_id: UUID | None = None,
+    batch_id: UUID | None = None,
+    inspection_date_from: str | None = None,
+    inspection_date_to: str | None = None,
+    in_report: Literal["NONE", "ANY"] | None = None,
     db: Session = _db,
     user: User = _login,
 ) -> dict:
-    """列出可暫存挑選的項目；此讀取不建立或更新報告資料。"""
+    """列出專案內可選與不可選的查驗單，不建立報告資料。"""
     _authorize_project_preview(db, project_id, user)
-    completed_from_utc = _date_boundary(completed_from, end=False)
-    completed_to_utc = _date_boundary(completed_to, end=True)
-    if (
-        completed_from_utc is not None
-        and completed_to_utc is not None
-        and completed_from_utc > completed_to_utc
-    ):
+    date_from = _parse_calendar_day(inspection_date_from)
+    date_to = _parse_calendar_day(inspection_date_to)
+    if date_from is not None and date_to is not None and date_from > date_to:
         raise APIError(ErrorCode.REQUEST_VALIDATION_FAILED, 422)
-    tree = load_source_tree(
-        db,
-        project_id,
-        completed_from=completed_from_utc,
-        completed_to=completed_to_utc,
-        zone_id=zone_id,
-        work_item_id=work_item_id,
-    )
-    sources = _visible_sources(db, project_id, user, tree.items)
-    return {"items": [_serialize_item(item) for item in sources]}
+    return {
+        "items": source_items(
+            db,
+            project_id,
+            inspection_type=inspection_type,
+            system_name=system_name,
+            zone_id=zone_id,
+            checklist_id=checklist_id,
+            batch_id=batch_id,
+            inspection_date_from=date_from,
+            inspection_date_to=date_to,
+            in_report=in_report,
+        )
+    }
+
+
+@router.post("/projects/{project_id}/reports:expand")
+def expand_report_sources(
+    project_id: UUID,
+    body: ExpandSourcesBody,
+    db: Session = _db,
+    user: User = _login,
+) -> dict:
+    """以唯讀方式展開整張查驗單並回傳提醒。"""
+    _authorize_project_preview(db, project_id, user)
+    tree, tasks = selected_sources(db, project_id, body.task_ids)
+    return {
+        "selections": expand_selections(tree, body.task_ids),
+        "warnings": expansion_warnings(db, tree, tasks),
+    }
+
+
+@router.post("/projects/{project_id}/reports:batch-create")
+def batch_create_reports(
+    project_id: UUID,
+    body: BatchCreateBody,
+    response: Response,
+    idempotency_key: Annotated[
+        UUID | None, Header(alias="Idempotency-Key")
+    ] = None,
+    db: Session = _db,
+    user: User = _login,
+) -> dict:
+    """依查驗單系統與類型分組預覽或原子建立草稿。"""
+    _authorize_project_preview(db, project_id, user)
+    if body.dry_run:
+        _tree, _tasks, groups = batch_preview(
+            db, project_id, body.task_ids, body.group_by
+        )
+        return {
+            "groups": [
+                {
+                    **group,
+                    "task_ids": [
+                        str(task_id) for task_id in group["task_ids"]
+                    ],
+                    "report_id": None,
+                    "document_number": None,
+                }
+                for group in groups
+            ]
+        }
+    if idempotency_key is None:
+        raise APIError(ErrorCode.REQUEST_VALIDATION_FAILED, 422)
+    try:
+        result, replay = create_report_batch(
+            db,
+            project_id=project_id,
+            actor_id=user.id,
+            task_ids=body.task_ids,
+            group_by=body.group_by,
+            template_version_id=body.template_version_id,
+            idempotency_key=idempotency_key,
+        )
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+    if replay:
+        response.status_code = 200
+        response.headers["Idempotent-Replay"] = "true"
+    else:
+        response.status_code = 201
+    return result

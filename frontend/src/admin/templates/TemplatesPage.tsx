@@ -526,6 +526,8 @@ export default function TemplatesPage({ canManage }: { canManage: boolean }) {
         pending.draftFingerprint !== null &&
         (dirty || draftChangedSinceWrite)
       ) {
+        // 手機確認框位於詳情窗格，先切換窗格才能完成草稿核對。
+        setMobilePane('detail')
         setVerificationNotice('最新資料已讀取；捨棄目前草稿後才會解除寫入鎖。')
         setGuard({
           key: `uncertain-write-${pending.id}`,

@@ -26,7 +26,7 @@ async function assertFieldLayout(width) {
     viewport: document.documentElement.clientWidth,
     document: document.documentElement.scrollWidth,
     buttons: Array.from(
-      document.querySelectorAll('main button, main a.field-task-card'),
+      document.querySelectorAll('main button, main a'),
     ).map((element) => {
       const rect = element.getBoundingClientRect()
       return { width: rect.width, height: rect.height }
@@ -58,7 +58,7 @@ try {
   await assertFieldLayout(360)
 
   await page.getByText('茶水間給水試壓').click()
-  await page.getByRole('heading', { name: '給水管試壓檢查' }).waitFor()
+  await page.getByRole('heading', { name: '茶水間給水試壓' }).waitFor()
   await assertFieldLayout(360)
 
   await page.route('**/api/v1/inspection-tasks/*', async (route) => {
@@ -68,22 +68,21 @@ try {
     }
     await route.continue()
   })
-  await page.getByRole('button', { name: '開始查核' }).click()
-  await page.getByRole('button', { name: '確認開始查核' }).click()
-  await page.getByRole('alert').getByText(
-    /網路或伺服器暫時出問題/,
-  ).waitFor()
+  await page.getByRole('button', { name: '開始填寫' }).click()
+  await page.getByRole('alert').first().waitFor()
   await page.unrouteAll()
-  await page.getByRole('button', { name: '確認開始查核' }).click()
-  await page.getByRole('heading', { name: '查核進行中' }).waitFor()
-  await page.getByRole('link', { name: '返回任務' }).click()
+  await page.getByRole('button', { name: '開始填寫' }).click()
+  await page.getByRole('heading', { name: '試壓保壓壓力' }).waitFor()
+  await page.getByRole('link', { name: '返回這張單' }).click()
+  await page.getByRole('link', { name: '返回我的查驗單' }).click()
+  // 清單載入完成後才斷線，才能驗到「點開一張時」的載入失敗。
+  await page.getByRole('button', { name: /繼續填寫/ }).waitFor()
   await page.context().setOffline(true)
-  await page.getByRole('button', { name: '待開始' }).click()
-  await page.getByRole('heading', { name: '無法載入任務' }).waitFor()
+  await page.getByText('茶水間給水試壓').first().click()
   await page.getByRole('button', { name: '重新載入' }).waitFor()
   await page.context().setOffline(false)
   await page.getByRole('button', { name: '重新載入' }).click()
-  await page.getByText('待開始').first().waitFor()
+  await page.getByRole('heading', { name: '茶水間給水試壓' }).waitFor()
   await mkdir(screenshots, { recursive: true })
   await page.screenshot({
     path: path.join(screenshots, '06-field-mobile-started.png'),

@@ -4,8 +4,15 @@ import { Link } from 'react-router'
 
 import { ConfirmBox } from '../../../ui/ConfirmBox'
 import { revealElement } from '../../../ui/reveal'
-import { createSuggestion, listMySuggestions } from './api'
-import { SuggestionWriteTimeoutError } from './deadline'
+import {
+  createSuggestion,
+  listMySuggestions,
+  type SuggestionSummary,
+} from './api'
+import {
+  SuggestionWriteTimeoutError,
+  withSuggestionReadDeadline,
+} from './deadline'
 import { PENDING_WARNING } from './format'
 import { suggestionErrorMessage } from './messages'
 import { projectSuggestionsPath, type SuggestionNavState } from './paths'
@@ -34,7 +41,18 @@ export function ProposeSuggestion({
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [writeBusy, setWriteBusy] = useState(false)
+  const [verificationBusy, setVerificationBusy] = useState(false)
+  const [verificationError, setVerificationError] = useState('')
   const lockKey = `template-suggestion-create:${projectId}:${itemId}`
+  const reviewedKey = `${lockKey}:reviewed`
+  const [manualRetryAuthorized, setManualRetryAuthorized] = useState(false)
+  const [reviewedList, setReviewedList] = useState(() => {
+    try {
+      return window.sessionStorage.getItem(reviewedKey) === 'yes'
+    } catch {
+      return false
+    }
+  })
   const [writeUncertain, setWriteUncertain] = useState(() => {
     try {
       return window.sessionStorage.getItem(lockKey) === 'uncertain'
@@ -69,8 +87,80 @@ export function ProposeSuggestion({
     }
   }
 
+  async function verifyMyList() {
+    if (verificationBusy || !writeUncertainRef.current) return
+    setVerificationBusy(true)
+    setVerificationError('')
+    try {
+      const items = await withSuggestionReadDeadline(
+        (async () => {
+          const allItems: SuggestionSummary[] = []
+          const seenCursors = new Set<string>()
+          let cursor: string | undefined
+          while (true) {
+            const page = await listMySuggestions({
+              source_project_id: projectId,
+              limit: 100,
+              cursor,
+            })
+            allItems.push(...page.items)
+            if (!page.next_cursor) break
+            if (seenCursors.has(page.next_cursor)) {
+              throw new Error('本人建議清單的分頁游標重複。')
+            }
+            seenCursors.add(page.next_cursor)
+            cursor = page.next_cursor
+          }
+          return allItems
+        })(),
+      )
+      const match = items.find(
+        (item) =>
+          item.source_project_id === projectId &&
+          item.source_item_id === itemId,
+      )
+      if (match) {
+        writeUncertainRef.current = false
+        setWriteUncertain(false)
+        setManualRetryAuthorized(false)
+        setReviewedList(false)
+        try {
+          window.sessionStorage.removeItem(lockKey)
+          window.sessionStorage.removeItem(reviewedKey)
+        } catch {
+          // 儲存空間不可用時仍以目前畫面的狀態處理。
+        }
+        setDuplicate(true)
+        setOpen(false)
+        setNotice('已在完整清單找到同一來源項目的建議，請核對最新狀態。')
+        onProposed()
+        return
+      }
+      setReviewedList(true)
+      try {
+        window.sessionStorage.setItem(reviewedKey, 'yes')
+      } catch {
+        // 本次掛載仍可使用明確的人工確認按鈕。
+      }
+      setNotice('完整讀取清單後未找到同一來源項目；仍要提出時需再次確認。')
+    } catch {
+      setVerificationError('重新讀取失敗，結果仍不確定。')
+    } finally {
+      setVerificationBusy(false)
+    }
+  }
+  function continueAfterReview() {
+    if (!writeUncertainRef.current || !reviewedList || verificationBusy) return
+    setManualRetryAuthorized(true)
+    setVerificationError('')
+    setNotice('')
+    setOpen(true)
+  }
+
   async function confirm() {
-    if (writeUncertainRef.current || writeBusy) return
+    if ((writeUncertainRef.current && !manualRetryAuthorized) || writeBusy)
+      return
+    setManualRetryAuthorized(false)
     setError('')
     setWriteBusy(true)
     try {
@@ -85,7 +175,7 @@ export function ProposeSuggestion({
           // 儲存空間不可用時仍保留這個已掛載確認框的寫入鎖。
         }
         setError(
-          '提出結果還不確定；請到我的範本建議查看，不能安全地再次提出。',
+          '提出結果還不確定；請重新讀取本人清單，或先查看清單後再確認。',
         )
       } else {
         setError(suggestionErrorMessage(caught, 'propose'))
@@ -93,6 +183,15 @@ export function ProposeSuggestion({
       return
     } finally {
       setWriteBusy(false)
+    }
+    writeUncertainRef.current = false
+    setWriteUncertain(false)
+    setReviewedList(false)
+    try {
+      window.sessionStorage.removeItem(lockKey)
+      window.sessionStorage.removeItem(reviewedKey)
+    } catch {
+      // 成功回應已確認寫入，記憶體狀態仍解除舊鎖。
     }
     setOpen(false)
     setNotice(`「${itemTitle}」已送審。可由「我的範本建議」查看結果。`)
@@ -132,26 +231,56 @@ export function ProposeSuggestion({
       )}
       {writeUncertain && !open && (
         <Notice variant="info" className="suggestion-write-uncertain">
-          提出結果還不確定，請先查看清單；查無項目不能證明這次沒有成功。
+          提出結果還不確定；讀取失敗或清單未完整時，不能判定這次寫入結果。
           <Link
+            onClick={() => {
+              setReviewedList(true)
+              try {
+                window.sessionStorage.setItem(reviewedKey, 'yes')
+              } catch {
+                // 本次掛載仍可使用明確的人工確認按鈕。
+              }
+            }}
             state={{ origin: 'project' } satisfies SuggestionNavState}
             to={projectSuggestionsPath(projectId)}
           >
             查看我的範本建議
           </Link>
+          <button
+            disabled={verificationBusy}
+            onClick={() => void verifyMyList()}
+            type="button"
+          >
+            {verificationBusy ? '重新讀取中…' : '重新讀取我的建議清單'}
+          </button>
+          {verificationError && (
+            <Notice variant="error">{verificationError}</Notice>
+          )}
+          {reviewedList && (
+            <button
+              disabled={verificationBusy}
+              onClick={continueAfterReview}
+              type="button"
+            >
+              我已查看清單，仍要提出
+            </button>
+          )}
         </Notice>
       )}
       {open && (
         <ConfirmBox
           busy={writeBusy}
-          confirmDisabled={writeUncertain}
+          confirmDisabled={writeUncertain && !manualRetryAuthorized}
           confirmDisabledReason={
-            writeUncertain ? '提出結果還不確定，請先查看清單。' : undefined
+            writeUncertain && !manualRetryAuthorized
+              ? '提出結果還不確定，請先查看清單。'
+              : undefined
           }
           confirmLabel="確認提出"
           headingLevel={3}
           onCancel={() => {
             setOpen(false)
+            setManualRetryAuthorized(false)
             setError('')
             trigger.current?.focus()
           }}

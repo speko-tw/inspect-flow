@@ -1,5 +1,7 @@
 """Shared serialization for inspection-point structures."""
 
+import hashlib
+import json
 from collections.abc import Sequence
 from typing import Any
 from uuid import UUID
@@ -7,7 +9,6 @@ from uuid import UUID
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.api.time_format import format_utc
 from app.models import (
     ProjectEvidenceRequirement,
     ProjectInspectionItem,
@@ -82,7 +83,13 @@ def inspection_points_detail(
                     {
                         "id": field.id,
                         "name": field.name,
-                        "field_type": field.field_type,
+                        "field_type": (
+                            "datetime"
+                            if field.value_format == "DATETIME"
+                            else field.field_type
+                        ),
+                        "required": field.required,
+                        "time_role": field.time_role,
                         "unit": field.unit,
                     }
                     for field in fields.get(point.id, ())
@@ -154,26 +161,45 @@ def project_inspection_item_details(
         numeric_standard_model=ProjectNumericStandard,
         evidence_requirement_model=ProjectEvidenceRequirement,
     )
-    return [
+    rows = [
         {
             "id": item.id,
-            "project_id": item.project_id,
             "is_active": item.is_active,
-            "sequence": item.sequence,
+            "standard_revision": item.standard_revision,
+            "inspection_type": item.inspection_type,
+            "default_system": {
+                "name": item.default_system_name,
+                "code": item.default_system_code,
+            }
+            if item.default_system_name is not None
+            else None,
+            "source": {
+                "template_name": item.source_template_name,
+                "category_name": item.source_category_name,
+                "system_name": item.source_system_name,
+            }
+            if item.source_template_name is not None
+            else None,
             "title": item.title,
             "instruction": item.instruction,
-            "source_template_name": item.source_template_name,
-            "source_category_name": item.source_category_name,
-            "source_system_name": item.source_system_name,
-            "applied_at": (
-                format_utc(item.applied_at)
-                if item.applied_at is not None
-                else None
-            ),
             "inspection_points": points.get(item.id, []),
         }
         for item in items
     ]
+    for row in rows:
+        content = {
+            "title": row["title"],
+            "instruction": row["instruction"],
+            "inspection_type": row["inspection_type"],
+            "default_system": row["default_system"],
+            "inspection_points": row["inspection_points"],
+            "is_active": row["is_active"],
+        }
+        serialized = json.dumps(
+            content, sort_keys=True, separators=(",", ":"), default=str
+        ).encode()
+        row["content_version"] = hashlib.sha256(serialized).hexdigest()
+    return rows
 
 
 def project_inspection_item_list_details(

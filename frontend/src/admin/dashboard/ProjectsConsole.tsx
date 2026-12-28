@@ -616,6 +616,7 @@ export default function ProjectsConsole({ user }: { user: CurrentUser }) {
                       <OverduePlans
                         key={`${p.project_id}:${attempt}`}
                         projectId={p.project_id}
+                        canOpen={p.can_open_project}
                       />
                     )}
                     <ProjectLifecyclePanel

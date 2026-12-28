@@ -1,8 +1,10 @@
 import { fireEvent, render, screen, within } from '@testing-library/react'
-import { MemoryRouter, Route, Routes, useLocation } from 'react-router'
+import { MemoryRouter, Route, Routes, useLocation, Link } from 'react-router'
 import { describe, expect, it } from 'vitest'
 
-import ProjectSectionShell from './ProjectSectionShell'
+import ProjectSectionShell, {
+  useProjectBreadcrumbLabel,
+} from './ProjectSectionShell'
 import { useProjectOriginTracking } from './projectOrigin'
 import { CurrentUserProvider } from '../../auth/useCurrentUser'
 import { currentUserFixture } from '../../testing/contractFixtures'
@@ -23,9 +25,9 @@ function renderShell(
     | 'members'
     | 'checklists'
     | 'zones'
-    | 'planning'
     | 'sheets'
     | 'reports' = 'home',
+  printReadyCount?: number,
 ) {
   return render(
     <MemoryRouter
@@ -44,6 +46,7 @@ function renderShell(
           element={
             <ProjectSectionShell
               activeSection={activeSection}
+              printReadyCount={printReadyCount}
               project={{ project_code: 'DEMO-001', name: '示範工程' }}
               projectId="project-1"
               viewerPermissions={viewerPermissions}
@@ -60,11 +63,11 @@ function renderShell(
 }
 
 describe('project section navigation state', () => {
-  it('marks the sheets tab current on the transitional planning page', () => {
+  it('marks the sheets tab current on the sheets page', () => {
     renderShell(
-      '/projects/:projectId/sheets/planning',
+      '/projects/:projectId/sheets',
       ['inspection_task.read'],
-      'planning',
+      'sheets',
     )
 
     const nav = screen.getByRole('navigation', { name: '專案區段' })
@@ -97,8 +100,8 @@ describe('project section navigation state', () => {
     expect(screen.getByRole('link', { name: '檢查表' })).toBeInTheDocument()
   })
 
-  it('shows member section without manage permission and planning with read access', () => {
-    renderShell('/projects/:projectId/sheets/planning', [
+  it('shows member section without manage permission and sheets with read access', () => {
+    renderShell('/projects/:projectId/sheets', [
       'project_member.manage',
       'inspection_task.read',
     ])
@@ -108,7 +111,7 @@ describe('project section navigation state', () => {
   })
 
   it('hides sections without their permissions', () => {
-    renderShell('/projects/:projectId/sheets/planning', [])
+    renderShell('/projects/:projectId/sheets', [])
 
     expect(screen.getByRole('link', { name: '成員' })).toBeVisible()
     expect(screen.queryByRole('link', { name: '查驗單' })).toBeNull()
@@ -118,7 +121,7 @@ describe('project section navigation state', () => {
     ['外部協作', ['inspection_result.read']],
     ['現場工程師', ['inspection_task.read']],
   ])('shows 成員 desktop link for %s permissions', (_role, permissions) => {
-    renderShell('/projects/:projectId/sheets/planning', permissions)
+    renderShell('/projects/:projectId/sheets', permissions)
 
     expect(screen.getByRole('link', { name: '成員' })).toBeVisible()
     expect(screen.getByRole('link', { name: '概況' })).toBeVisible()
@@ -220,7 +223,7 @@ it('R7：全部專案來源經換頁仍可返回原篩選', () => {
             path="/projects/:projectId/sheets"
             element={
               <ProjectSectionShell
-                activeSection="planning"
+                activeSection="sheets"
                 project={{ project_code: 'DEMO', name: 'DEMO' }}
                 projectId="project-1"
                 viewerPermissions={['project.read', 'inspection_task.read']}
@@ -242,4 +245,94 @@ it('R7：全部專案來源經換頁仍可返回原篩選', () => {
     'href',
     '/overview?anomaly=stalled',
   )
+})
+
+// 每個專案區段共用同一個報告頁籤文字，零筆不增加雜訊。
+it.each(['home', 'members', 'checklists', 'sheets', 'reports'] as const)(
+  '%s 區段的報告頁籤在零份時不顯示數字',
+  (section) => {
+    renderShell(
+      '/projects/:projectId/reports',
+      [
+        'inspection_result.read',
+        'inspection_task.read',
+        'inspection_plan.read',
+        'project_inspection_item.read',
+      ],
+      section,
+      0,
+    )
+    const navigation = screen.getByRole('navigation', { name: '專案區段' })
+    expect(
+      within(navigation)
+        .getAllByRole('link')
+        .map((link) => link.textContent),
+    ).toEqual(['概況', '查驗單', '檢查表', '報告', '成員'])
+    expect(screen.getByRole('link', { name: '報告' })).toBeVisible()
+    expect(screen.queryByText(/0 份可列印/)).toBeNull()
+  },
+)
+it('有可列印份數時在報告頁籤顯示實際數字', () => {
+  renderShell(
+    '/projects/:projectId/reports',
+    ['inspection_result.read'],
+    'reports',
+    3,
+  )
+  expect(
+    screen.getByRole('link', { name: '報告（3 份可列印）' }),
+  ).toBeVisible()
+})
+
+/** 模擬報告容器發布已讀取的名稱，不增加外殼 API 查詢。 */
+function ReportCrumb() {
+  const { pathname } = useLocation()
+  useProjectBreadcrumbLabel(
+    pathname.endsWith('/first')
+      ? 'DEMO 第一份報告'
+      : pathname.endsWith('/second')
+        ? 'DEMO 第二份報告'
+        : null,
+  )
+  return (
+    <>
+      <Link to="/projects/demo/reports">回清單</Link>
+      <Link to="/projects/demo/reports/second">第二份</Link>
+    </>
+  )
+}
+it('麵包屑以目前報告名稱結尾，回清單與換報告不沿用舊名稱', async () => {
+  render(
+    <MemoryRouter initialEntries={['/projects/demo/reports/first']}>
+      <ProjectSectionShell
+        activeSection="reports"
+        projectId="demo"
+        project={{ project_code: 'DEMO', name: '示範工程' }}
+        viewerPermissions={['inspection_result.read']}
+      >
+        <ReportCrumb />
+      </ProjectSectionShell>
+    </MemoryRouter>,
+  )
+  const crumb = screen.getByRole('navigation', { name: '麵包屑' })
+  expect(await within(crumb).findByText('DEMO 第一份報告')).toHaveAttribute(
+    'aria-current',
+    'page',
+  )
+  expect(within(crumb).getByRole('link', { name: '報告' })).toHaveAttribute(
+    'href',
+    '/projects/demo/reports',
+  )
+  fireEvent.click(screen.getByRole('link', { name: '回清單' }))
+  expect(within(crumb).getByText('報告')).toHaveAttribute(
+    'aria-current',
+    'page',
+  )
+  expect(within(crumb).queryByText('DEMO 第一份報告')).toBeNull()
+  fireEvent.click(screen.getByRole('link', { name: '第二份' }))
+  expect(await within(crumb).findByText('DEMO 第二份報告')).toHaveAttribute(
+    'aria-current',
+    'page',
+  )
+  expect(within(crumb).queryByText('DEMO 第一份報告')).toBeNull()
 })

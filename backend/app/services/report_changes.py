@@ -1,6 +1,6 @@
 """RPT-R12：說明舊預覽之後，查核資料與表單「變動了什麼」。
 
-只列後端能可靠比對的差異（專案欄位、項目狀態、結果與實測值、項次與標準、
+只列後端能可靠比對的差異（專案欄位、項目狀態、結果與實測值、檢查項目與標準、
 照片增減與註記、表單欄位）；算不出具體內容時，呼叫端改顯示通則說明，
 不猜測。使用者改了要收哪些內容，不是來源變動：來源只比對前後都有收錄的
 部分，取捨的差異另寫「收錄範圍已修改」。
@@ -71,11 +71,11 @@ FAILURE_REASONS: dict[str, tuple[str, str]] = {
         _FIX_TEMPLATE,
     ),
     "CONTINUOUS_SECTION_ON_ITEM_PAGE": (
-        "樣板的檢查表中間有不換頁的分節，表頭和檢查項次會對不上",
+        "樣板的檢查表中間有不換頁的分節，表頭和檢查項目會對不上",
         _FIX_TEMPLATE,
     ),
     "ITEM_PAGE_MISMATCH": (
-        "核對時發現查核項目的表頭和檢查項次對不上",
+        "核對時發現檢查表的表頭和檢查項目對不上",
         _FIX_TEMPLATE,
     ),
     "REQUIRED_FIELD_EMPTY": (
@@ -171,6 +171,15 @@ def _caption_changed(
     return before != after
 
 
+def _registered_improvements(point: Mapping[str, Any]) -> dict:
+    """只比對已登記最新紀錄；單獨上傳且未登記的照片不是來源異動。"""
+    return {
+        str(defect["id"]): defect["latest_follow_up"]
+        for defect in point.get("defects", [])
+        if defect.get("latest_follow_up")
+    }
+
+
 def describe_changes(
     *,
     snapshot: Mapping[str, Any],
@@ -219,14 +228,17 @@ def describe_changes(
     )
     for old in snapshot.get("inspection_items", []):
         item = current.get(str(old.get("id")))
-        # 同一項目用在多個任務時，說明要帶任務名稱才分得出是哪一筆。
+        # 同一項目用在多個查驗單時，說明要帶查驗單名稱才分得出是哪一筆。
         label = item_label(
-            old.get("title", "查核項目"),
+            old.get("title", "檢查表"),
             old.get("task_name"),
             old.get("title") in duplicated,
         )
         if item is None:
             lines.append(f"{label}已不在專案的查核資料中。")
+            continue
+        if item.get("ineligible_reason") == "VOIDED":
+            lines.append(f"收錄的查驗單已作廢：{label}。")
             continue
         if not item.get("selected", True):
             scope_changed = True
@@ -238,14 +250,14 @@ def describe_changes(
         if any(old.get(key) != item.get(key) for key in meta) or (
             old.get("title") != item.get("title")
         ):
-            lines.append(f"{label}的任務、位置或完成日期已修改。")
+            lines.append(f"{label}的查驗單、位置或完成日期已修改。")
         old_points = {
             str(p.get("source_point_id")): p for p in old.get("points", [])
         }
         new_points = {str(p["source_point_id"]): p for p in item["points"]}
         missing = [key for key in old_points if key not in new_points]
         if missing:
-            lines.append(f"{label}有 {len(missing)} 個項次已被移除。")
+            lines.append(f"{label}有 {len(missing)} 個檢查項目已被移除。")
         collected = {
             key for key, p in new_points.items() if p.get("selected", True)
         }
@@ -255,7 +267,7 @@ def describe_changes(
             _standard_key(old_points[key]) != _standard_key(new_points[key])
             for key in common
         ):
-            lines.append(f"{label}的項次說明或標準已修改。")
+            lines.append(f"{label}的檢查項目說明或標準已修改。")
         compared = [
             _compare_results(
                 old_points[key].get("result"), new_points[key].get("result")
@@ -265,6 +277,22 @@ def describe_changes(
         if any(source for source, _ in compared):
             lines.append(f"{label}的查核結果或實測值已修改。")
         scope_changed |= any(scope for _, scope in compared)
+        if snapshot.get("format_version", 1) >= 2:
+            for key in sorted(common, key=lambda k: new_points[k]["sequence"]):
+                before_point, after_point = old_points[key], new_points[key]
+                before_result = before_point.get("result") or {}
+                after_result = after_point.get("result") or {}
+                if (
+                    before_result.get("outcome") == "FAIL"
+                    and after_result.get("outcome") == "FAIL"
+                    and after_result.get("selected", True)
+                    and _registered_improvements(before_point)
+                    != _registered_improvements(after_point)
+                ):
+                    number = after_point["sequence"]
+                    lines.append(
+                        f"{label}的檢查項目 {number} 改善狀態有更新。"
+                    )
         old_photos = {str(p.get("id")): p for p in old.get("photos", [])}
         now_photos = {str(p["id"]): p for p in item["photos"]}
         gone = old_photos.keys() - now_photos.keys()
@@ -282,7 +310,7 @@ def describe_changes(
             )
             for key in kept & old_photos.keys()
         )
-        # 沒連到項次的照片本來就不會收錄，刻意取消的照片也不是新增。
+        # 沒連到檢查項目的照片本來就不會收錄，刻意取消的照片也不是新增。
         added = [key for key in now_photos if (EVIDENCE, key) in new_sources]
         if gone:
             lines.append(f"{label}有 {len(gone)} 張照片已被刪除或換掉。")

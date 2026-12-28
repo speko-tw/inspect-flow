@@ -821,7 +821,20 @@ def test_m2_row_changes_match_every_reset_table_and_release_declaration() -> (
     overrides = json.loads(
         (ROOT / "release/overrides.json").read_text(encoding="utf-8")
     )
-    assert overrides["0.8.0"]["may_change_rows"] == declarations
+    # 服務啟動時登記新版內建版面不是 migration 寫入，另列一筆宣告；
+    # 其餘必須與 M2 的宣告逐項相同。
+    startup = [
+        row
+        for row in overrides["0.8.0"]["may_change_rows"]
+        if row["table"] == "report_template_versions"
+    ]
+    assert len(startup) == 1
+    assert "內建版面" in startup[0]["reason"]
+    assert [
+        row
+        for row in overrides["0.8.0"]["may_change_rows"]
+        if row["table"] != "report_template_versions"
+    ] == declarations
 
 
 def test_row_changes_allow_known_removed_tables_and_reject_typos() -> None:
@@ -869,10 +882,21 @@ def test_m1_m2_row_changes_match_0_8_override_and_removed_tables() -> None:
         "inspection_plans",
         "result_follow_ups",
     }
-    assert len(tables["may_change_rows"]) == 28
+    # M1／M2 的 28 張加上啟動時登記內建版面的 report_template_versions。
+    assert len(tables["may_change_rows"]) == 29
     changed = {
         row["table"]: row["reason"] for row in tables["may_change_rows"]
     }
     assert "SHT-R101" in changed["project_zones"]
     assert "SHT-R12" in changed["inspection_plans"]
     assert "RPT-R43" in changed["report_sequences"]
+    assert "RPT-AC32" in changed["report_template_versions"]
+
+
+def test_report_m3_declares_no_data_changes() -> None:
+    """M3 adds structure only; release metadata must see no row writes."""
+    module = load_script()
+    path = ROOT / (
+        "backend/alembic/versions/c1172a1b2c3d_add_report_m3_fields.py"
+    )
+    assert module.migration_row_changes(path, require_declaration=True) == []

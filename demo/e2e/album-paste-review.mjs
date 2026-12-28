@@ -23,10 +23,11 @@ export async function reviewAcceptance({
       page.setDefaultTimeout(30000)
       const errors = []
       page.on('pageerror', (e) => errors.push(e.message))
-      async function call(context, url, method = 'GET', data) {
+      async function call(context, url, method = 'GET', data, headers) {
         const r = await context.request.fetch(`${base}/api/v1${url}`, {
           method,
           data,
+          headers,
         })
         assert.ok(r.ok(), `${method} ${url}: ${r.status()} ${await r.text()}`)
         return r.json()
@@ -69,10 +70,10 @@ export async function reviewAcceptance({
         const itemPath = `/projects/${seed.projects.B}/inspection-items/${item.id}`
         await page.goto(`${base}/projects/${seed.projects.B}/checklists`)
         await page
-          .getByRole('link', { name: `修改「${title}」`, exact: true })
+          .getByRole('link', { name: title, exact: true })
           .click()
         await page
-          .getByRole('button', { name: '貼上表格資料', exact: true })
+          .getByRole('button', { name: '貼上', exact: true })
           .click()
         const dialog = page.getByRole('dialog', { name: '預覽貼上的表格資料' })
         await dialog
@@ -90,25 +91,23 @@ export async function reviewAcceptance({
         assert.ok(await area.evaluate((el) => document.activeElement === el))
         await shot(page, 'mapping-notice')
         await dialog
-          .getByRole('button', { name: '加入項次', exact: true })
+          .getByRole('button', { name: /^帶入 \d+ 列$/ })
           .click()
         await page.locator('input[value="DEMO 貼上第三項"]').waitFor()
         await shot(page, 'project-pasted')
-        await page
-          .getByRole('button', { name: '儲存變更', exact: true })
-          .click()
+        // 新編輯頁：沒有影響任何單的修改先預覽、帶預覽憑證直接儲存。
         const saved = page.waitForResponse(
           (r) =>
             r.url().endsWith(itemPath) && r.request().method() === 'PATCH',
         )
         await page
-          .getByRole('button', { name: '確認儲存', exact: true })
+          .getByRole('button', { name: '儲存檢查表', exact: true })
           .click()
         assert.equal((await saved).status(), 200)
         const actual = (
           await call(
             office,
-            `/projects/${seed.projects.B}/inspection-items?limit=100`,
+            `/projects/${seed.projects.B}/inspection-items?limit=100&include=points`,
           )
         ).items.find((entry) => entry.id === item.id)
         assert.equal(actual.inspection_points.length, 3)
@@ -167,24 +166,28 @@ export async function reviewAcceptance({
           'POST',
           { name: `DEMO 區 ${tag} ${width} ${theme}` },
         )
-        const plan = await call(
+        // 查驗單：新介面一律用「開單」建立（檢查表＋位置），不再有計畫。
+        const opened = await call(
           office,
-          `/projects/${seed.projects.B}/inspection-plans`,
-          'POST',
-          { name: title },
-        )
-        const task = await call(
-          office,
-          `/inspection-plans/${plan.id}/tasks`,
+          `/projects/${seed.projects.B}/inspection-tasks:create-batch`,
           'POST',
           {
-            name: title,
-            item_ids: [item.id],
-            zone_id: zone.id,
-            location_text: 'DEMO',
-            suggested_assignee_id: seed.users.field_a,
+            mode: 'DRAFT',
+            rows: [
+              {
+                name: title,
+                inspection_type: 'TEST',
+                system: { name: 'DEMO' },
+                checklist_id: item.id,
+                locations: [{ zone_id: zone.id }],
+                location_text: 'DEMO',
+                assignee_id: seed.users.field_a,
+              },
+            ],
           },
+          { 'Idempotency-Key': crypto.randomUUID() },
         )
+        const task = { id: opened.items[0].sheet.id }
         await call(office, `/inspection-tasks/${task.id}:dispatch`, 'POST')
         const field = await browser.newContext({
           viewport: { width, height: 850 },
@@ -200,7 +203,7 @@ export async function reviewAcceptance({
         await fp.getByRole('link', { name: new RegExp(title) }).click()
         await fp
           .getByRole('button', {
-            name: '開始作答，項次 1：DEMO 項次1',
+            name: '開始作答，檢查項目 1：DEMO 項次1',
             exact: true,
           })
           .click()
@@ -229,14 +232,14 @@ export async function reviewAcceptance({
           name: '共用設定（個別設定優先）',
         })
         await common
-          .getByRole('checkbox', { name: '項次 1：DEMO 項次1', exact: true })
+          .getByRole('checkbox', { name: '檢查項目 1：DEMO 項次1', exact: true })
           .uncheck()
         await common
-          .getByRole('checkbox', { name: '項次 2：DEMO 項次2', exact: true })
+          .getByRole('checkbox', { name: '檢查項目 2：DEMO 項次2', exact: true })
           .check()
         assert.equal(
           await fp
-            .getByText('對應：項次 2：DEMO 項次2', { exact: true })
+            .getByText('對應：檢查項目 2：DEMO 項次2', { exact: true })
             .count(),
           32,
         )
@@ -345,7 +348,7 @@ export async function reviewAcceptance({
         await fp.goto(`${base}/sheets/${task.id}`)
         await fp
           .getByRole('button', {
-            name: '開始作答，項次 1：DEMO 項次1',
+            name: '開始作答，檢查項目 1：DEMO 項次1',
             exact: true,
           })
           .click()

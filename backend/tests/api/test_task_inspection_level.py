@@ -6,12 +6,19 @@
 """
 
 from typing import Any
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from sqlalchemy import select
 
-from app.models import InspectionTask
-from tests.api.test_inspection_planning_api import _planning_world
+from app.models import (
+    InspectionTask,
+    TaskInspectionItem,
+    TaskRequirementSnapshot,
+)
+from tests.api.test_inspection_planning_api import (
+    _patch_item_from_open_version,
+    _planning_world,
+)
 
 
 def _create_task(admin, project_id: Any, item_id: Any, **extra: Any):
@@ -64,7 +71,8 @@ def assert_inspection_level_flow(db_session, make_client) -> None:
 
     # 兩個點位，稍後 KD-55 重新查核時刪掉其中一個。
     item_url = f"/api/v1/projects/{project_id}/inspection-items/{item_id}"
-    seeded = admin.patch(
+    seeded = _patch_item_from_open_version(
+        admin,
         item_url,
         json={"inspection_points": [_point(1, "保留點"), _point(2, "刪除點")]},
     )
@@ -74,16 +82,24 @@ def assert_inspection_level_flow(db_session, make_client) -> None:
     first_response = _create_task(admin, project_id, item_id)
     assert first_response.status_code == 201, first_response.text
     first_sheet = first_response.json()["items"][0]["sheet"]
-    first = admin.get(f"/api/v1/inspection-tasks/{first_sheet['id']}").json()
-    assert first["inspection_level"] == "self_inspection"
+
+    # 層級已不在查驗單契約裡（暫存程式移除清單），直接讀資料列驗證。
+    def level(task_id):
+        db_session.expire_all()
+        return db_session.get(
+            InspectionTask, UUID(str(task_id))
+        ).inspection_level
+
+    first = {"id": first_sheet["id"]}
+    assert level(first["id"]) == "self_inspection"
 
     changed = _set_role(admin, project_id, "supervisor")
     assert changed.status_code == 200, changed.text
     second_response = _create_task(admin, project_id, item_id)
     assert second_response.status_code == 201, second_response.text
     second_sheet = second_response.json()["items"][0]["sheet"]
-    second = admin.get(f"/api/v1/inspection-tasks/{second_sheet['id']}").json()
-    assert second["inspection_level"] == "spot_check"
+    second = {"id": second_sheet["id"]}
+    assert level(second["id"]) == "spot_check"
 
     # 建立請求不得帶此欄；被拒時不留下任何資料。
     before = len(
@@ -113,17 +129,13 @@ def assert_inspection_level_flow(db_session, make_client) -> None:
     first_id, second_id = first["id"], second["id"]
     levels = {first_id: "self_inspection", second_id: "spot_check"}
 
-    listing = admin.get(f"/api/v1/projects/{project_id}/inspection-tasks")
-    assert listing.status_code == 200, listing.text
-    assert {
-        task["id"]: task["inspection_level"]
-        for task in listing.json()["items"]
-    } == levels
+    assert {task_id: level(task_id) for task_id in levels} == levels
 
     # 派出（DRAFT → PENDING）與 KD-55 重新查核、取消、恢復都不改層級。
     assert (
         admin.post(
-            f"/api/v1/inspection-tasks/{second_id}:dispatch"
+            f"/api/v1/inspection-tasks/{second_id}:dispatch",
+            json={"assignee_id": str(world["field_user"].id)},
         ).status_code
         == 200
     )
@@ -136,15 +148,17 @@ def assert_inspection_level_flow(db_session, make_client) -> None:
     )
     restored = admin.post(f"/api/v1/inspection-tasks/{second_id}:restore")
     assert restored.status_code == 200, restored.text
-    assert restored.json()["inspection_level"] == "spot_check"
+    assert level(second_id) == "spot_check"
 
     # KD-55：刪除點位並選擇重新查核，兩筆任務的快照都會更新，層級不變。
-    reinspected = admin.patch(
+    reinspected = _patch_item_from_open_version(
+        admin,
         item_url,
         json={
             "inspection_points": [
                 {"id": kept_point["id"], **_point(1, "保留點")}
             ],
+            "apply_to_open_sheets": True,
             "reinspect": True,
         },
     )
@@ -154,19 +168,21 @@ def assert_inspection_level_flow(db_session, make_client) -> None:
         (first_id, "self_inspection"),
         (second_id, "spot_check"),
     ):
-        single = admin.get(f"/api/v1/inspection-tasks/{task_id}")
-        assert single.status_code == 200, single.text
-        assert single.json()["inspection_level"] == expected
+        assert level(task_id) == expected
         if task_id == second_id:
             # 派出後的任務確實產生了新快照，證明重新查核真的發生過。
-            assert len(single.json()["items"][0]["snapshots"]) == 2
+            snapshots = db_session.scalars(
+                select(TaskRequirementSnapshot)
+                .join(
+                    TaskInspectionItem,
+                    TaskInspectionItem.id
+                    == TaskRequirementSnapshot.task_inspection_item_id,
+                )
+                .where(TaskInspectionItem.task_id == UUID(str(task_id)))
+            ).all()
+            assert len(snapshots) == 2
     # 第一筆任務（DRAFT）在 restore 與重新查核之後仍是原層級。
-    assert (
-        admin.get(f"/api/v1/inspection-tasks/{first_id}").json()[
-            "inspection_level"
-        ]
-        == "self_inspection"
-    )
+    assert level(first_id) == "self_inspection"
 
 
 def test_level_is_recorded_at_creation_and_fixed_afterwards(

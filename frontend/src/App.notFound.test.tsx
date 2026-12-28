@@ -24,6 +24,7 @@ import App from './App'
 import { resetSessionMemory } from './auth/sessionMemory'
 import { currentUserFixture } from './testing/contractFixtures'
 import { preloadLazyRoutes } from './testing/preloadRoutes'
+import { summaryResponse } from './testing/summaryFixture'
 
 const BASE = currentUserFixture({
   id: 'user-1',
@@ -114,19 +115,26 @@ function stubBackend(me: typeof BASE | null) {
       }
       if (project === 'gone') return Response.json(NOT_FOUND, { status: 404 })
       if (project === 'nope') return Response.json(DENIED, { status: 403 })
-      const task = pathname.match(/\/field\/inspection-tasks\/([^/]+)$/)?.[1]
+      const task = pathname.match(
+        /\/(?:field\/inspection-tasks|inspection-tasks)\/([^/]+)$/,
+      )?.[1]
       if (task === 'bad') {
         return Response.json(VALIDATION_FAILED, { status: 422 })
       }
       if (task === 'gone') return Response.json(NOT_FOUND, { status: 404 })
       if (pathname.endsWith('/workflow-summary')) {
-        return Response.json(SUMMARY)
+        return Response.json(summaryResponse(SUMMARY))
       }
       if (pathname.includes('/field/inspection-tasks')) {
         return Response.json({ items: [], next_cursor: null })
       }
+      // 編輯頁先讀位置系統清單，再在檢查表清單裡找 id；找不到就顯示「找不到」。
+      if (pathname.endsWith('/inspection-systems')) {
+        return Response.json({ items: [] })
+      }
       if (pathname.endsWith('/inspection-items')) {
-        return Response.json({ items: [], next_cursor: null })
+        // 檢查表清單的契約多一個 recent 欄位（最近使用）。
+        return Response.json({ items: [], next_cursor: null, recent: null })
       }
       return Response.json([])
     }),
@@ -221,12 +229,12 @@ describe('專案網址的 id 無效或不存在', () => {
     )
   })
 
-  it('查核項目 id 不存在時顯示找不到，專案頁框仍在', async () => {
+  it('檢查表 id 不存在時顯示找不到，專案頁框仍在', async () => {
     stubBackend(OFFICE)
     await renderApp('/projects/project-a/checklists/abc123')
 
     expect(
-      await screen.findByRole('heading', { name: '找不到這個查核項目' }),
+      await screen.findByRole('heading', { name: '找不到這張檢查表' }),
     ).toBeVisible()
     expect(screen.getByRole('link', { name: '前往我的首頁' })).toHaveAttribute(
       'href',
@@ -329,10 +337,12 @@ describe('任務 id 無效或不存在', () => {
     await renderApp(`/sheets/${id}`)
 
     expect(
-      await screen.findByRole('heading', { name: '找不到這筆任務' }),
+      await screen.findByRole('heading', { name: '找不到這張單' }),
     ).toBeVisible()
-    // 回首頁改為空狀態的唯一動作「前往我的首頁」（UDS-R37）。
-    expect(screen.getByRole('button', { name: '前往我的首頁' })).toBeVisible()
+    expect(screen.getByRole('link', { name: '前往我的首頁' })).toHaveAttribute(
+      'href',
+      '/sheets',
+    )
   })
 
   it('同時有內業權限的帳號：找不到任務時回首頁連到落點', async () => {
@@ -340,13 +350,13 @@ describe('任務 id 無效或不存在', () => {
     await renderApp('/sheets/bad')
 
     expect(
-      await screen.findByRole('heading', { name: '找不到這筆任務' }),
+      await screen.findByRole('heading', { name: '找不到這張單' }),
     ).toBeVisible()
-    fireEvent.click(screen.getByRole('button', { name: '前往我的首頁' }))
+    fireEvent.click(screen.getByRole('link', { name: '前往我的首頁' }))
     // 有內業權限的帳號落點是專案頁，找不到的提示隨之離開。
     await waitFor(() =>
       expect(
-        screen.queryByRole('heading', { name: '找不到這筆任務' }),
+        screen.queryByRole('heading', { name: '找不到這張單' }),
       ).toBeNull(),
     )
   })
@@ -462,13 +472,30 @@ describe('舊網址（SHT-AC91）', () => {
     expect(dataRequestsOf()).toEqual([])
   })
 
-  it('開單頁還沒掛上前，/sheets/new 不當成單頁詳情、不問後端', async () => {
+  // 開單頁已掛上：/sheets/new 與 /sheets/new/many 進到開單頁（有權限才能開單，
+  // 沒有就說明原因），不被當成單頁詳情、不拿 "new" 當查驗單編號去問後端。
+  it.each([
+    '/projects/project-a/sheets/new',
+    '/projects/project-a/sheets/new/many',
+  ])('%s 進到開單頁，不當成單頁詳情、不拿 new 問後端', async (path) => {
     stubBackend(OFFICE)
-    await renderApp('/projects/project-a/sheets/new')
+    await renderApp(path)
 
+    // 頁面是延遲載入的，等久一點；有權限看到開單頁，沒權限看到說明或無權限頁（都代表路由已掛上，不是找不到）。
+    await waitFor(
+      () =>
+        expect(document.body.textContent).toMatch(
+          /開查驗單|目前無法開單|載入開單資料|你沒有使用這個頁面的權限/,
+        ),
+      { timeout: 3000 },
+    )
     expect(
-      await screen.findByRole('heading', { name: '找不到這個頁面' }),
-    ).toBeVisible()
-    expect(dataRequestsOf()).toEqual([])
+      screen.queryByRole('heading', { name: '找不到這個頁面' }),
+    ).toBeNull()
+    expect(
+      dataRequestsOf().filter((request) =>
+        /\/(sheets|inspection-tasks)\/new(\/|$)/.test(request),
+      ),
+    ).toEqual([])
   })
 })

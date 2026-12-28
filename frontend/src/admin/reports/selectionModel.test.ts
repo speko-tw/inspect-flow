@@ -233,7 +233,7 @@ describe('任何取消與勾回組合', () => {
     }
   })
 
-  it('項目取消再勾回，除了項次全部取消，都恢復原樣', () => {
+  it('項目取消再勾回，除了檢查項目全部取消，都恢復原樣', () => {
     for (const cancelled of states) {
       const before = run([
         ['item', 'a', true],

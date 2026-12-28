@@ -1,0 +1,231 @@
+/*
+ * 開查驗單頁只放「排版」：欄位怎麼排、間距多少。
+ * 顏色、字級、圓角一律來自共用元件與全站樣式（.card-name、.meta-data、
+ * .field-hint、.tpl-radio-option、.back-link 與 token），這裡不自訂
+ * （介面原則第 8 條）。間距：卡內 16、行 8、卡間 12。
+ */
+.page {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.page select {
+  width: 100%;
+  min-width: 0;
+  min-height: 48px;
+}
+.form {
+  min-width: 0;
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
+.header {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-2);
+}
+.title {
+  margin: 0;
+  font-size: var(--font-size-heading);
+}
+.header :global(.segmented-filter) {
+  margin-bottom: 0;
+}
+.header :global(.segmented-filter-option) {
+  white-space: nowrap;
+}
+.intro {
+  display: grid;
+  gap: var(--space-1);
+  margin: var(--space-3) 0;
+}
+.intro > * {
+  margin: 0;
+}
+.stack {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.stack > * {
+  margin: 0;
+}
+.stack :global(.segmented-filter) {
+  margin-bottom: 0;
+}
+.grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3);
+  align-items: start;
+}
+/* 並排的兩個欄位：日期、數量、編號不拉滿。 */
+.pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 13rem));
+  gap: var(--space-2);
+  align-items: start;
+}
+.pair input,
+.pair select {
+  box-sizing: border-box;
+  min-width: 0;
+  height: 48px;
+  min-height: 48px;
+}
+.quantity {
+  display: grid;
+  grid-template-columns: minmax(0, 13rem) minmax(5rem, 8rem);
+  gap: var(--space-2);
+  align-items: start;
+}
+.group {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+  padding: 0;
+  margin: 0;
+  border: 0;
+}
+.group > p {
+  margin: 0;
+}
+.group legend {
+  padding: 0;
+  margin: 0 0 var(--space-2);
+  font-weight: 700;
+}
+.options {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+.optionText {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+}
+.choiceName {
+  display: block;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.choiceActions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+.choiceActions > * {
+  min-width: 0;
+  white-space: nowrap;
+  text-align: center;
+}
+.compactCheck {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 44px;
+}
+.compactCheck input {
+  width: 20px;
+  height: 20px;
+  margin: 0;
+}
+.error {
+  color: var(--color-status-danger);
+}
+
+.locationTools {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.locationTools > :first-child {
+  flex: 1;
+}
+.addLocation {
+  justify-self: start;
+  min-height: 44px;
+}
+
+.result {
+  padding-left: var(--space-5);
+}
+.result li {
+  padding: var(--space-3) 0;
+}
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+}
+.actions > a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
+
+@media (max-width: 24rem) {
+  .choiceActions {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 40rem) {
+  .grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .pair {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .quantity {
+    grid-template-columns: minmax(0, 1fr) minmax(5rem, 8rem);
+  }
+  .header :global(.segmented-filter) {
+    width: 100%;
+  }
+  .header :global(.segmented-filter-option) {
+    flex: 1;
+  }
+  .locationTools {
+    flex-direction: column;
+    align-items: stretch;
+  }
+}
+
+/* 說明放在標題的第二行：標題到晶片的距離維持在 4～12px。 */
+.legendHint {
+  display: block;
+}
+
+/* 結果未知時整個表單唯讀（inert）；用 contents 不改變各段之間的間距。 */
+.contents {
+  display: contents;
+  min-width: 0;
+  padding: 0;
+  margin: 0;
+  border: 0;
+}
+.noticeLine {
+  display: block;
+}
+/* 唯讀樣式：底色改變、虛線框、游標不可按；字仍用主文字色（對比 ≥ 4.5）。 */
+.contents:disabled input,
+.contents:disabled select {
+  border-style: dashed;
+  background: var(--color-bg-muted);
+  color: var(--color-text-primary);
+  -webkit-text-fill-color: var(--color-text-primary);
+  opacity: 1;
+  cursor: not-allowed;
+}
+.contents:disabled :global(.chip),
+.contents:disabled :global(.tpl-radio-option),
+.contents:disabled label {
+  cursor: not-allowed;
+}
+.contents:disabled :global(.tpl-radio-option:not(:has(input:checked))) {
+  background: var(--color-bg-muted);
+}

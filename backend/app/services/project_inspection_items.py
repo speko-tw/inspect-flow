@@ -3,7 +3,7 @@
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from app.api.errors import APIError, ErrorCode
@@ -14,16 +14,19 @@ from app.models import (
     Project,
     ProjectInspectionItem,
     ProjectInspectionItemChange,
-    TaskInspectionItem,
 )
 from app.services.audit import (
     record_audit_event,
 )
-from app.services.inspection_details import project_inspection_item_detail
+from app.services.lock_rows import lock_rows
 from app.services.planning_common import _require_permission
 from app.services.project_inspection_items_points import (
     _replace_project_points,
     _validate_project_points,
+)
+from app.services.project_inspection_items_read import (
+    checklist_detail,
+    usage_counts,
 )
 from app.services.project_templates import lock_project_item_names
 
@@ -70,6 +73,13 @@ def create_project_inspection_item(
         sequence=max((sequence for _, _, sequence in existing), default=0) + 1,
         title=title,
         instruction=body.instruction,
+        inspection_type=body.inspection_type,
+        default_system_name=(
+            body.default_system.name if body.default_system else None
+        ),
+        default_system_code=(
+            body.default_system.code if body.default_system else None
+        ),
         source_template_name=None,
         source_category_name=None,
         source_system_name=None,
@@ -80,14 +90,7 @@ def create_project_inspection_item(
         updated_by=actor_id,
     )
     # 在任何新增前驗證結構與伺服器識別，失敗不留下半套項目。
-    _validate_project_points(
-        db,
-        item,
-        body.inspection_points,
-        has_tasks=False,
-        reinspect=None,
-        creating=True,
-    )
+    _validate_project_points(db, item, body.inspection_points)
     db.add(item)
     db.flush()
     _replace_project_points(db, item, body.inspection_points)
@@ -100,7 +103,7 @@ def create_project_inspection_item(
         before=None,
         after={"project_id": str(project_id), "title": item.title},
     )
-    return project_inspection_item_detail(db, item)
+    return checklist_detail(db, item)
 
 
 def delete_project_inspection_item(
@@ -113,30 +116,20 @@ def delete_project_inspection_item(
     _require_permission(db, project_id, "project_inspection_item.edit")
     # FOR UPDATE 與建立／取代 Task 明細的來源共享鎖互斥；持鎖後才查引用，
     # 避免檢查通過與刪除之間被新增 Task。取消、草稿與舊快照都不得繞過。
-    item = db.scalar(
-        select(ProjectInspectionItem)
-        .where(
-            ProjectInspectionItem.id == project_inspection_item_id,
-            ProjectInspectionItem.project_id == project_id,
-        )
-        .with_for_update()
-        .execution_options(populate_existing=True)
-    )
+    rows = lock_rows(db, ProjectInspectionItem, [project_inspection_item_id])
+    item = rows[0] if rows and rows[0].project_id == project_id else None
     if item is None:
         raise APIError(ErrorCode.RESOURCE_NOT_FOUND, 404)
-    count = (
-        db.scalar(
-            select(
-                func.count(func.distinct(TaskInspectionItem.task_id))
-            ).where(TaskInspectionItem.project_inspection_item_id == item.id)
-        )
-        or 0
-    )
-    if count:
+    counts = usage_counts(db, item.id)
+    if counts["sheet_count"]:
         raise APIError(
             ErrorCode.PROJECT_INSPECTION_ITEM_IN_USE,
             409,
-            details=[str(count)],
+            details={
+                "sheet_count": counts["sheet_count"],
+                "draft_count": counts["draft_count"],
+                "with_record_count": counts["with_record_count"],
+            },
         )
     before = {"project_id": str(project_id), "title": item.title}
     # 這些修訂只服務取消 Task 恢復；沒有引用才可同交易清除（#435）。
@@ -168,19 +161,12 @@ def set_project_inspection_item_active(
     operator_id = _require_permission(
         db, project_id, "project_inspection_item.edit"
     )
-    item = db.scalar(
-        select(ProjectInspectionItem)
-        .where(
-            ProjectInspectionItem.project_id == project_id,
-            ProjectInspectionItem.id == project_inspection_item_id,
-        )
-        .with_for_update()
-        .execution_options(populate_existing=True)
-    )
+    rows = lock_rows(db, ProjectInspectionItem, [project_inspection_item_id])
+    item = rows[0] if rows and rows[0].project_id == project_id else None
     if item is None:
         raise APIError(ErrorCode.RESOURCE_NOT_FOUND, 404)
     if item.is_active == active:
-        return project_inspection_item_detail(db, item)
+        return checklist_detail(db, item)
     before = {
         "title": item.title,
         "is_active": item.is_active,
@@ -199,4 +185,4 @@ def set_project_inspection_item_active(
         before=before,
         after={**before, "is_active": active},
     )
-    return project_inspection_item_detail(db, item)
+    return checklist_detail(db, item)

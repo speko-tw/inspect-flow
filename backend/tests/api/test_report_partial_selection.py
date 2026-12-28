@@ -273,7 +273,7 @@ def test_an_omitted_nonconforming_judgment_is_always_reported(env, excluded):
     assert issues[0]["blocking"] is False
     assert issues[0]["count"] == 1
     assert "1 個不符合沒有收錄" in issues[0]["message"]
-    assert "項次 2" in issues[0]["message"]
+    assert "檢查項目 2" in issues[0]["message"]
     # 只提醒：照常產生，成品不印警示（RPT-R03）。
     assert _generate(env).status_code == 200
     text = _preview_facts(env)["text"]
@@ -304,12 +304,12 @@ def test_a_deliberately_omitted_point_judged_fail_later_is_reported(env):
     _recheck(env, ["PASS", "FAIL"])
     detail = _status(env)
 
-    assert "項次 2" in _omitted(detail)[0]["message"]
+    assert "檢查項目 2" in _omitted(detail)[0]["message"]
     # 沒有收錄照片時不會被擋回挑選，直接重產也要保留提醒。
     assert _generate(env).status_code == 200
     detail = _status(env)
     assert detail["status"] == "PENDING_ISSUE"
-    assert "項次 2" in _omitted(detail)[0]["message"]
+    assert "檢查項目 2" in _omitted(detail)[0]["message"]
     assert "第 2 個項次" not in _preview_facts(env)["text"]
     changed = [
         issue
@@ -317,7 +317,7 @@ def test_a_deliberately_omitted_point_judged_fail_later_is_reported(env):
         if issue["kind"] == "judgment_changed"
     ]
     assert changed[0]["blocking"] is False
-    assert "項次 2" in changed[0]["message"]
+    assert "檢查項目 2" in changed[0]["message"]
     assert "符合" in changed[0]["message"]
     assert "不符合" in changed[0]["message"]
 
@@ -380,7 +380,9 @@ def test_detail_returns_selections_mapped_to_the_current_sources(
         json={"expected_snapshot_id": _status(env)["snapshot_id"]},
     )
     assert issued.status_code == 200, issued.text
-    revised = named_issuer.post(f"{env['base']}:revise", json={})
+    revised = named_issuer.post(
+        f"{env['base']}:revise", json={"previous_sent": False}
+    )
     assert revised.status_code == 201, revised.text
     base = env["base"].rsplit("/", 1)[0]
     other = env["client"].get(f"{base}/{revised.json()['report_id']}").json()
@@ -513,14 +515,14 @@ def _photo_details(env, number: int) -> dict[str, str]:
         document = Document(BytesIO(stream.read()))
     for table in document.tables:
         for row in table.rows:
-            lines = [p.text for p in row.cells[-1].paragraphs]
+            lines = row.cells[-1].text.splitlines()
             if lines and lines[0] == f"照片 {number}":
                 return dict(line.split("：", 1) for line in lines[1:])
     raise AssertionError(f"找不到照片 {number}")
 
 
 def test_a_photo_of_a_point_without_judgment_is_not_an_overview(env):
-    """只取消判定：項次照片的結果寫「—」，總覽照片才寫「總覽」。"""
+    """只取消判定：項次照片的結果寫「只記錄」，總覽照片不印結果列。"""
     world = env["world"]
     photos = [world["overview"], world["photo"]]
     _saved(
@@ -534,18 +536,22 @@ def test_a_photo_of_a_point_without_judgment_is_not_an_overview(env):
     )
     assert _generate(env).status_code == 200
     overview, linked = _photo_details(env, 1), _photo_details(env, 2)
-    assert (overview["項次"], overview["結果"]) == ("總覽", "總覽")
-    assert (linked["項次"], linked["結果"]) == ("1", "—")
+    assert (overview["涵蓋檢查項目"], overview.get("結果")) == ("總覽", None)
+    assert (linked["涵蓋檢查項目"], linked["結果"]) == ("1", "只記錄")
 
 
 @pytest.mark.parametrize(
     ("omitted", "outcome", "text"),
-    [(1, "PASS", "—、符合"), (2, "PASS", "符合、—"), (1, "FAIL", "—、不符合")],
+    [
+        (1, "PASS", "檢查項目 1 只記錄、檢查項目 2 符合"),
+        (2, "PASS", "檢查項目 1 符合、檢查項目 2 只記錄"),
+        (1, "FAIL", "檢查項目 1 只記錄、檢查項目 2 不符合"),
+    ],
 )
 def test_a_shared_photo_keeps_each_judgment_in_point_order(
     env, omitted, outcome, text
 ):
-    """一張照片連兩個項次、只收一個判定：依項次順序，沒收的寫「—」。"""
+    """一張照片連兩個項次、只收一個判定：依項次順序，沒收的寫「只記錄」。"""
     second = _add_point(env, 2, outcome)
     _link(env, env["world"]["photo"], second["point"])
     rows = _rows(env, photos=[env["world"]["photo"]])
@@ -558,8 +564,8 @@ def test_a_shared_photo_keeps_each_judgment_in_point_order(
     _saved(env, rows)
     assert _generate(env).status_code == 200
     details = _photo_details(env, 1)
-    assert details["項次"] == "1、2"
-    assert details["結果"].endswith(text)
+    assert details["涵蓋檢查項目"] == "1、2"
+    assert details["結果"] == text
     assert "總覽" not in details["結果"]
 
 

@@ -57,6 +57,8 @@ export function InvitationPanel({
   user,
   busy,
   error,
+  errorNeedsConfirmation = false,
+  onCheckStatus,
   onSend,
   onRevoke,
   onFallback,
@@ -64,6 +66,8 @@ export function InvitationPanel({
   user: User
   busy: boolean
   error?: string | null
+  errorNeedsConfirmation?: boolean
+  onCheckStatus?: () => Promise<void>
   onSend: () => Promise<void>
   onRevoke: () => Promise<void>
   onFallback: () => Promise<void>
@@ -90,29 +94,39 @@ export function InvitationPanel({
       </p>
       {error ? (
         <Notice variant="error" autoReveal={false}>
-          {error}
+          <p>{error}</p>
+          {errorNeedsConfirmation && onCheckStatus && (
+            <button
+              className="btn btn-secondary"
+              disabled={busy}
+              onClick={() => void onCheckStatus()}
+              type="button"
+            >
+              重新確認帳號狀態
+            </button>
+          )}
         </Notice>
       ) : null}
       <div className="person-detail-heading__actions">
         <button
           className="btn btn-secondary"
-          disabled={busy}
+          disabled={busy || errorNeedsConfirmation}
           onClick={() => void onSend()}
           type="button"
         >
           {revoked ? '重新寄送邀請' : '重寄邀請'}
         </button>
         <button
-          className="btn btn-secondary"
-          disabled={busy || revoked}
+          className="btn btn-danger-outline"
+          disabled={busy || revoked || errorNeedsConfirmation}
           onClick={() => setPending('revoke')}
           type="button"
         >
           撤銷邀請
         </button>
         <button
-          className="btn btn-secondary"
-          disabled={busy}
+          className="btn btn-danger-outline"
+          disabled={busy || errorNeedsConfirmation}
           onClick={() => setPending('fallback')}
           type="button"
         >
@@ -148,6 +162,7 @@ export function InvitationPanel({
             setPending(null)
           }}
           title={`改用臨時密碼給 ${name}？`}
+          variant="danger"
         >
           <p>
             邀請會撤銷，已寄出的連結立刻失效。系統產生一組臨時密碼，只顯示一次，請你轉交給本人。本人第一次登入必須改成自己的密碼。

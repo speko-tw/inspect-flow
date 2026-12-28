@@ -11,7 +11,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { DataMemoryRouter } from '../../testing/DataMemoryRouter'
 import { waitForFocus } from '../../testing/focus'
 import { ManagementApiError } from '../api'
-import type { TaskStatus } from '../projectItems/api'
+import type { SheetStatus as TaskStatus } from '../../sheets'
 import {
   deletePhoto,
   editOfficePhoto,
@@ -109,16 +109,13 @@ function renderPage(
 ) {
   return render(
     <DataMemoryRouter
-      initialEntries={[
-        '/projects/project-1/planning/plan-1/tasks/task-1?tab=photos',
-      ]}
+      initialEntries={['/projects/project-1/sheets/task-1?tab=photos']}
     >
       <OfficeEvidencePage
         canDelete={canDelete}
         canEdit={canEdit}
         canReadHistory={canReadHistory}
         items={items}
-        planId="plan-1"
         projectId="project-1"
         taskId={taskId}
         taskName="現場檢查"
@@ -277,7 +274,7 @@ describe('OfficeEvidencePage', () => {
       false,
       true,
       true,
-      '依查核項目查看現場版與內業版；編修後直接更新內業版。',
+      '依檢查表查看現場版與內業版；編修後直接更新內業版。',
     ],
     [
       'completed with edit access',
@@ -285,7 +282,7 @@ describe('OfficeEvidencePage', () => {
       false,
       true,
       false,
-      '任務已完成：可以編修內業版，不能刪除照片。',
+      '查驗已完成：可以編修內業版，不能刪除照片。',
     ],
     [
       'completed without edit access',
@@ -301,7 +298,7 @@ describe('OfficeEvidencePage', () => {
       false,
       false,
       false,
-      '任務已取消，照片只能查看。',
+      '查驗單已作廢，照片只能查看。',
     ],
     [
       'archived',
@@ -309,7 +306,7 @@ describe('OfficeEvidencePage', () => {
       true,
       false,
       false,
-      '計畫已封存，照片只能查看。',
+      '專案已封存，照片只能查看。',
     ],
   ])(
     'shows correct instructions for %s tasks',
@@ -330,7 +327,7 @@ describe('OfficeEvidencePage', () => {
       within(card).getByRole('link', { name: '下載內業版' }),
     ).toHaveAttribute(
       'download',
-      '工程_表面_未對應項次_20261001-1000_photo-de_內業版.jpg',
+      '工程_表面_未對應檢查項目_20261001-1000_photo-de_內業版.jpg',
     )
     fireEvent.click(
       within(card).getByRole('button', {

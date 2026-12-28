@@ -11,6 +11,7 @@ import {
   Route,
   Routes,
   useLocation,
+  useNavigate,
   type InitialEntry,
 } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -811,6 +812,87 @@ describe('寫入逾時後先重讀才可再次操作', () => {
       ).toHaveBeenCalledTimes(1)
     },
   )
+})
+
+describe('詳情一般重讀的路由身分', () => {
+  it('A 的舊重讀晚回時不覆寫已切換的 B', async () => {
+    const first = makeDetail()
+    const lateRevision = makeRevision(2, {
+      content: makeContent({ title: '晚到的 A 內容' }),
+    })
+    const lateA = makeDetail({
+      status: 'WITHDRAWN',
+      current_revision: lateRevision,
+    })
+    const bRevision = makeRevision(1, {
+      content: makeContent({ title: 'B 的範本建議' }),
+    })
+    const detailB = makeDetail({
+      id: 'suggestion-b',
+      current_revision: bRevision,
+    })
+    let resolveLateA: (value: SuggestionDetail) => void = () => {}
+    const deferredA = new Promise<SuggestionDetail>((resolve) => {
+      resolveLateA = resolve
+    })
+    let readsA = 0
+    vi.mocked(getSuggestion).mockImplementation((id) => {
+      if (id === IDS.suggestion && readsA++ === 1) return deferredA
+      return Promise.resolve(id === 'suggestion-b' ? detailB : first)
+    })
+    vi.mocked(listRevisions).mockImplementation(async (id) =>
+      id === 'suggestion-b' ? [bRevision] : [first.current_revision],
+    )
+    vi.mocked(withdrawSuggestion).mockResolvedValue(first)
+
+    function SwitchToB() {
+      const navigate = useNavigate()
+      return (
+        <button
+          onClick={() => navigate(`${SUGGESTION_BASE.mine}/suggestion-b`)}
+        >
+          切到 B
+        </button>
+      )
+    }
+
+    render(
+      <CurrentUserProvider
+        value={{ user: currentUserFixture({ id: LIN.id }), clear: vi.fn() }}
+      >
+        <MemoryRouter
+          initialEntries={[`${SUGGESTION_BASE.mine}/${IDS.suggestion}`]}
+        >
+          <SwitchToB />
+          <Routes>
+            <Route
+              element={<SuggestionDetailPage mode="mine" />}
+              path={`${SUGGESTION_BASE.mine}/:suggestionId`}
+            />
+          </Routes>
+        </MemoryRouter>
+      </CurrentUserProvider>,
+    )
+
+    fireEvent.click(await screen.findByRole('button', { name: '撤回建議' }))
+    fireEvent.click(await screen.findByRole('button', { name: '確認撤回' }))
+    await waitFor(() => expect(getSuggestion).toHaveBeenCalledTimes(2))
+    fireEvent.click(screen.getByRole('button', { name: '切到 B' }))
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'B 的範本建議' }),
+    ).toBeVisible()
+
+    resolveLateA(lateA)
+    await waitFor(() =>
+      expect(
+        screen.getByRole('heading', { level: 1, name: 'B 的範本建議' }),
+      ).toBeVisible(),
+    )
+    expect(screen.queryByText('晚到的 A 內容')).toBeNull()
+    expect(
+      screen.queryByText('已撤回第 2 版建議，內容與歷程保留。'),
+    ).toBeNull()
+  })
 })
 
 describe('讀取失敗與權限', () => {

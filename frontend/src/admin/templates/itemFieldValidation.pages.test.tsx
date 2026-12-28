@@ -6,14 +6,11 @@ import {
   waitFor,
   within,
 } from '@testing-library/react'
-import { Route, Routes } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { CurrentUserProvider } from '../../auth/useCurrentUser'
 import { currentUserFixture } from '../../testing/contractFixtures'
 import { DataMemoryRouter } from '../../testing/DataMemoryRouter'
-import { projectItemApi, type ProjectItemApi } from '../projectItems/api'
-import ProjectItemChangePage from '../projectItems/ProjectItemChangePage'
 import * as api from './api'
 import type { TemplateItem } from './api'
 import TemplatesPage from './TemplatesPage'
@@ -56,7 +53,7 @@ afterEach(() => {
 })
 
 async function openEditor(
-  page: 'template' | 'project',
+  page: 'template',
   source = structuredClone(item),
   duplicate = false,
 ) {
@@ -74,12 +71,6 @@ async function openEditor(
       expect(init?.method).toBe(page === 'template' ? 'PUT' : 'PATCH')
       const payload = JSON.parse(String(init?.body))
       write(payload)
-      if (duplicate && page === 'project') {
-        return Response.json(
-          { error: { code: 'project_inspection_item.duplicate_name' } },
-          { status: 409 },
-        )
-      }
       return Response.json({
         ...source,
         ...payload,
@@ -106,30 +97,6 @@ async function openEditor(
       ],
     })
     element = <TemplatesPage canManage />
-  } else {
-    const projectApi: ProjectItemApi = {
-      loadPreview: vi.fn(async () => ({
-        item: {
-          ...source,
-          id: 'item-1',
-          project_id: 'project-1',
-          source_template_name: '共同來源',
-          source_category_name: null,
-          source_system_name: null,
-          applied_at: '2026-10-24T00:00:00Z',
-        },
-        affectedTasks: [],
-      })),
-      update: projectItemApi.update,
-    }
-    element = (
-      <Routes>
-        <Route
-          path="/projects/:projectId/items/:checklistId"
-          element={<ProjectItemChangePage api={projectApi} />}
-        />
-      </Routes>
-    )
   }
   render(
     <CurrentUserProvider
@@ -160,15 +127,10 @@ async function openEditor(
         name: page === 'template' ? '儲存檢查表' : '儲存變更',
       }),
     )
-  const confirm = () => {
-    if (page === 'project') {
-      fireEvent.click(screen.getByRole('button', { name: '確認儲存' }))
-    }
-  }
-  return { write, save, confirm }
+  return { write, save }
 }
 
-describe.each(['template', 'project'] as const)('%s 共用欄位規則', (page) => {
+describe.each(['template'] as const)('%s 共用欄位規則', (page) => {
   it.each([
     ['下限', ''],
     ['上限', '   '],
@@ -210,7 +172,7 @@ describe.each(['template', 'project'] as const)('%s 共用欄位規則', (page) 
   )
 
   it.each(['0', '0.5'])('非區間有效容差 %s 正確序列化', async (tolerance) => {
-    const { write, save, confirm } = await openEditor(page)
+    const { write, save } = await openEditor(page)
     fireEvent.click(screen.getByRole('radio', { name: '＝' }))
     fireEvent.change(screen.getByRole('textbox', { name: /^標準值/ }), {
       target: { value: '3' },
@@ -219,7 +181,6 @@ describe.each(['template', 'project'] as const)('%s 共用欄位規則', (page) 
       target: { value: tolerance },
     })
     save()
-    confirm()
     await waitFor(() => expect(write).toHaveBeenCalledTimes(1))
     const point = write.mock.calls[0][0].inspection_points[0]
     expect(point.numeric_standard).toMatchObject({
@@ -248,7 +209,7 @@ describe.each(['template', 'project'] as const)('%s 共用欄位規則', (page) 
       lower_bound: null,
       upper_bound: null,
     })
-    const { write, save, confirm } = await openEditor(page, source)
+    const { write, save } = await openEditor(page, source)
     expect(
       screen.getByRole('radio', { name: '標準值 ± 容許誤差' }),
     ).toBeChecked()
@@ -257,7 +218,6 @@ describe.each(['template', 'project'] as const)('%s 共用欄位規則', (page) 
       target: { value: '更新共同項目' },
     })
     save()
-    confirm()
     await waitFor(() => expect(write).toHaveBeenCalledTimes(1))
     const point = write.mock.calls[0][0].inspection_points[0]
     expect(point.numeric_standard).toMatchObject({
@@ -273,11 +233,7 @@ describe.each(['template', 'project'] as const)('%s 共用欄位規則', (page) 
   })
 
   it('同名維持各頁的唯一範圍與錯誤來源', async () => {
-    const { write, save, confirm } = await openEditor(
-      page,
-      structuredClone(item),
-      true,
-    )
+    const { write, save } = await openEditor(page, structuredClone(item), true)
     fireEvent.change(screen.getByLabelText(/檢查表名稱/), {
       target: { value: '既有名稱' },
     })
@@ -288,7 +244,6 @@ describe.each(['template', 'project'] as const)('%s 共用欄位規則', (page) 
       ).toBeGreaterThan(0)
       expect(write).not.toHaveBeenCalled()
     } else {
-      confirm()
       expect(await screen.findByRole('alert')).toHaveTextContent(
         '這個專案已有同名查核項目，請換個名稱。',
       )

@@ -248,7 +248,11 @@ function AdminProjectsPage() {
                 fit: true,
                 card: 'meta',
                 numeric: true,
-                render: (project) => `啟用成員 ${project.member_count} 人`,
+                render: (project) => (
+                  <span className="project-member-count">
+                    啟用成員 {project.member_count} 人
+                  </span>
+                ),
               },
               {
                 key: 'dates',

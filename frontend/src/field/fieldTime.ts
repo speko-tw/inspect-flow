@@ -33,3 +33,16 @@ export function photoCountText(
   const base = `已拍 ${count} 張，需至少 ${minimum} 張`
   return missing > 0 ? `${base}，還差 ${missing} 張` : `${base} ✓`
 }
+
+/** 將時間轉成臺灣日期，避免 UTC 跨日時把今天算錯。 */
+export function taiwanToday(date = new Date()): string {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Taipei',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(date)
+  return ['year', 'month', 'day']
+    .map((key) => parts.find((part) => part.type === key)?.value)
+    .join('-')
+}

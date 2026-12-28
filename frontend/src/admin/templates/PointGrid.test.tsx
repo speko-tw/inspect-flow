@@ -112,11 +112,11 @@ describe('PointGrid', () => {
     render(<Harness />)
     fireEvent.click(screen.getByRole('button', { name: '卡片' }))
     const first = screen.getByLabelText('檢查項目名稱 第 1 項')
-    fireEvent.click(screen.getByRole('button', { name: '再填一個檢查項目' }))
+    fireEvent.click(screen.getByRole('button', { name: '再填一個項次' }))
     expect(screen.getAllByRole('article')).toHaveLength(1)
     expect(first).toHaveFocus()
     fireEvent.change(first, { target: { value: '第一列' } })
-    fireEvent.click(screen.getByRole('button', { name: '再填一個檢查項目' }))
+    fireEvent.click(screen.getByRole('button', { name: '再填一個項次' }))
     expect(screen.getAllByRole('article')).toHaveLength(2)
     expect(screen.getByLabelText('檢查項目名稱 第 2 項')).toHaveFocus()
     fireEvent.change(screen.getByLabelText('檢查項目名稱 第 2 項'), {
@@ -136,7 +136,7 @@ describe('PointGrid', () => {
       'true',
     )
     expect(
-      screen.queryByLabelText('檢查項目名稱 新檢查項目'),
+      screen.queryByLabelText('檢查項目名稱 新項次'),
     ).not.toBeInTheDocument()
 
     act(() => media.change(true))
@@ -185,15 +185,15 @@ describe('PointGrid', () => {
       '留存項次',
     )
     expect(
-      screen.queryByLabelText('檢查項目名稱 新檢查項目'),
+      screen.queryByLabelText('檢查項目名稱 新項次'),
     ).not.toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: '再填一個檢查項目' }))
+    fireEvent.click(screen.getByRole('button', { name: '再填一個項次' }))
     expect(screen.getByLabelText('檢查項目名稱 第 2 項')).toBeInTheDocument()
     fireEvent.change(screen.getByLabelText('檢查項目名稱 第 2 項'), {
       target: { value: '第二項' },
     })
     expect(
-      screen.queryByLabelText('檢查項目名稱 新檢查項目'),
+      screen.queryByLabelText('檢查項目名稱 新項次'),
     ).not.toBeInTheDocument()
     expect(screen.getByText('已填 2／200')).toBeVisible()
     fireEvent.click(screen.getByRole('button', { name: '表格' }))
@@ -201,12 +201,10 @@ describe('PointGrid', () => {
       '留存項次',
     )
     expect(screen.getByLabelText('檢查項目名稱 第 2 項')).toHaveValue('第二項')
-    expect(
-      screen.getByLabelText('檢查項目名稱 新檢查項目'),
-    ).toBeInTheDocument()
+    expect(screen.getByLabelText('檢查項目名稱 新項次')).toBeInTheDocument()
   })
 
-  it('卡片模式使用共同貼上預覽並顯示加入檢查項目', () => {
+  it('卡片模式使用共同貼上預覽並顯示加入項次', () => {
     stubMedia(false)
     render(<Harness />)
     fireEvent.click(screen.getByRole('button', { name: '貼上表格資料' }))
@@ -218,11 +216,9 @@ describe('PointGrid', () => {
       within(dialog).getByText('偵測格式：試算表複製的表格'),
     ).toBeVisible()
     expect(
-      within(dialog).getByRole('button', { name: '加入檢查項目' }),
+      within(dialog).getByRole('button', { name: '加入項次' }),
     ).toBeEnabled()
-    fireEvent.click(
-      within(dialog).getByRole('button', { name: '加入檢查項目' }),
-    )
+    fireEvent.click(within(dialog).getByRole('button', { name: '加入項次' }))
     expect(screen.getByLabelText('檢查項目名稱 第 1 項')).toHaveValue('壓力')
   })
 
@@ -255,7 +251,7 @@ describe('PointGrid', () => {
     fireEvent.change(screen.getByLabelText('檢查項目名稱 第 1 項'), {
       target: { value: '保留第一項' },
     })
-    fireEvent.click(screen.getByRole('button', { name: '再填一個檢查項目' }))
+    fireEvent.click(screen.getByRole('button', { name: '再填一個項次' }))
     const title = screen.getByLabelText('檢查項目名稱 第 2 項')
     fireEvent.change(title, { target: { value: '暫填項次' } })
     fireEvent.change(title, { target: { value: '' } })
@@ -277,9 +273,7 @@ describe('PointGrid', () => {
       target: { value: '\t\t\t\t1\t\r\n' },
     })
     expect(within(dialog).getByText('1 列需修正')).toBeVisible()
-    fireEvent.click(
-      within(dialog).getByRole('button', { name: '加入檢查項目' }),
-    )
+    fireEvent.click(within(dialog).getByRole('button', { name: '加入項次' }))
 
     const title = screen.getByLabelText('檢查項目名稱 第 1 項')
     expect(title).toBeVisible()
@@ -292,7 +286,7 @@ describe('PointGrid', () => {
   it('卡片 Enter 移到下一個可見欄位', () => {
     stubMedia(false)
     render(<Harness />)
-    fireEvent.click(screen.getByRole('button', { name: '再填一個檢查項目' }))
+    fireEvent.click(screen.getByRole('button', { name: '再填一個項次' }))
     const title = screen.getByLabelText('檢查項目名稱 第 1 項')
     title.focus()
     fireEvent.keyDown(title, { key: 'Enter' })
@@ -301,12 +295,12 @@ describe('PointGrid', () => {
 
   it('末列輸入即保留原列並建立新的空白尾列', () => {
     render(<Harness />)
-    const tail = screen.getByLabelText('檢查項目名稱 新檢查項目')
+    const tail = screen.getByLabelText('檢查項目名稱 新項次')
     fireEvent.change(tail, { target: { value: '外觀檢查' } })
     expect(screen.getByLabelText('檢查項目名稱 第 1 項')).toHaveValue(
       '外觀檢查',
     )
-    expect(screen.getByLabelText('檢查項目名稱 新檢查項目')).toHaveValue('')
+    expect(screen.getByLabelText('檢查項目名稱 新項次')).toHaveValue('')
   })
 
   it('按 Enter 移到下一列同欄，IME 組字時不跳列', () => {
@@ -484,7 +478,7 @@ describe('PointGrid', () => {
       within(dialog).getByRole('button', { name: '加入表格' }),
     ).toBeDisabled()
     expect(within(dialog).getByRole('alert')).toHaveTextContent(
-      '加入後超過 200 個檢查項目',
+      '加入後超過 200 個項次',
     )
   })
 
@@ -497,14 +491,12 @@ describe('PointGrid', () => {
     expect(
       screen.queryByLabelText('檢查項目名稱 第 2 項'),
     ).not.toBeInTheDocument()
-    expect(
-      screen.getByLabelText('檢查項目名稱 新檢查項目'),
-    ).toBeInTheDocument()
+    expect(screen.getByLabelText('檢查項目名稱 新項次')).toBeInTheDocument()
   })
 
   it('至少照片數欄位限制在既有 API 接受的 1 到 20', () => {
     render(<Harness />)
-    const photos = screen.getByLabelText('至少照片數 新檢查項目')
+    const photos = screen.getByLabelText('至少照片數 新項次')
     expect(photos).toHaveAttribute('min', '1')
     expect(photos).toHaveAttribute('max', '20')
   })
@@ -519,7 +511,7 @@ describe('PointGrid', () => {
       testBlankPointRow(),
     ]
     render(<Harness initialRows={rows} />)
-    fireEvent.change(screen.getByLabelText('檢查項目名稱 新檢查項目'), {
+    fireEvent.change(screen.getByLabelText('檢查項目名稱 新項次'), {
       target: { value: '最後一個項次' },
     })
 
@@ -532,7 +524,7 @@ describe('PointGrid', () => {
       within(lastRow!).getByRole('button', { name: '移除第 200 列' }),
     ).toBeEnabled()
     expect(
-      screen.queryByLabelText('檢查項目名稱 新檢查項目'),
+      screen.queryByLabelText('檢查項目名稱 新項次'),
     ).not.toBeInTheDocument()
   })
 
@@ -546,7 +538,7 @@ describe('PointGrid', () => {
       testBlankPointRow(),
     ]
     render(<Harness initialRows={rows} />)
-    const tailPhotos = screen.getByLabelText('至少照片數 新檢查項目')
+    const tailPhotos = screen.getByLabelText('至少照片數 新項次')
     expect(tailPhotos).toBeEnabled()
     fireEvent.change(tailPhotos, { target: { value: '' } })
 
@@ -561,11 +553,11 @@ describe('PointGrid', () => {
 
   it('真正空白尾列輸入空白不會多長出一列', () => {
     render(<Harness />)
-    fireEvent.change(screen.getByLabelText('檢查項目名稱 新檢查項目'), {
+    fireEvent.change(screen.getByLabelText('檢查項目名稱 新項次'), {
       target: { value: '   ' },
     })
     expect(screen.getAllByLabelText(/檢查項目名稱/)).toHaveLength(1)
-    expect(screen.getByLabelText('檢查項目名稱 新檢查項目')).toHaveValue('   ')
+    expect(screen.getByLabelText('檢查項目名稱 新項次')).toHaveValue('   ')
   })
 
   function pasteInto(element: HTMLElement, text: string) {
@@ -576,7 +568,7 @@ describe('PointGrid', () => {
 
   it('單格或單行文字交還原生貼上，含 Tab 或多行才開預覽', () => {
     render(<Harness />)
-    const title = screen.getByLabelText('檢查項目名稱 新檢查項目')
+    const title = screen.getByLabelText('檢查項目名稱 新項次')
 
     // fireEvent 回傳 false 代表預設動作被取消（有攔截）。
     expect(pasteInto(title, '管路無滲漏')).toBe(true)
@@ -590,8 +582,8 @@ describe('PointGrid', () => {
 
   it('說明欄無 Tab 的多行文字走原生貼上，有 Tab 仍開預覽；單行輸入欄多行仍攔截', () => {
     render(<Harness />)
-    const instruction = screen.getByLabelText('說明 新檢查項目')
-    const title = screen.getByLabelText('檢查項目名稱 新檢查項目')
+    const instruction = screen.getByLabelText('說明 新項次')
+    const title = screen.getByLabelText('檢查項目名稱 新項次')
 
     expect(pasteInto(instruction, '第一行\n第二行')).toBe(true)
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
@@ -603,7 +595,7 @@ describe('PointGrid', () => {
   it('說明欄貼上含 Tab 的資料仍開預覽', () => {
     render(<Harness />)
 
-    expect(pasteInto(screen.getByLabelText('說明 新檢查項目'), '甲\t無')).toBe(
+    expect(pasteInto(screen.getByLabelText('說明 新項次'), '甲\t無')).toBe(
       false,
     )
     expect(screen.getByRole('dialog')).toBeVisible()
@@ -611,7 +603,7 @@ describe('PointGrid', () => {
 
   it('只有一層貼上監聽：兩行資料開一個預覽並以貼上內容填入', () => {
     render(<Harness />)
-    pasteInto(screen.getByLabelText('說明 新檢查項目'), '甲\t無\n乙\t無')
+    pasteInto(screen.getByLabelText('說明 新項次'), '甲\t無\n乙\t無')
 
     const dialog = screen.getByRole('dialog', { name: '預覽貼上的表格資料' })
     expect(within(dialog).getByLabelText('貼上表格資料內容')).toHaveValue(
@@ -622,10 +614,7 @@ describe('PointGrid', () => {
 
   it('取消預覽會清掉貼上內容，重開不殘留', () => {
     render(<Harness />)
-    pasteInto(
-      screen.getByLabelText('檢查項目名稱 新檢查項目'),
-      '甲\t無\n乙\t無',
-    )
+    pasteInto(screen.getByLabelText('檢查項目名稱 新項次'), '甲\t無\n乙\t無')
     fireEvent.click(screen.getByRole('button', { name: '取消' }))
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
 
@@ -693,7 +682,7 @@ describe('PointGrid', () => {
     })
   })
 
-  it('已達 200 檢查項目：新增與複製停用並以說明關聯', () => {
+  it('已達 200 項次：新增與複製停用並以說明關聯', () => {
     const rows = [
       ...Array.from({ length: 200 }, (_, index) => ({
         ...testBlankPointRow(),
@@ -704,7 +693,7 @@ describe('PointGrid', () => {
     ]
     render(<Harness initialRows={rows} />)
     // 200 列的畫面用 role 查詢很慢，改用 label 與屬性查詢。
-    const hint = screen.getByText(/已達 200 個檢查項目上限/)
+    const hint = screen.getByText(/已達 200 個項次上限/)
     const add = document.querySelector<HTMLElement>('[data-point-add-row]')!
     const copy = screen.getByLabelText('複製第 1 列')
 
@@ -714,12 +703,12 @@ describe('PointGrid', () => {
     expect(copy).toHaveAccessibleDescription(hint.textContent ?? '')
   })
 
-  it('再填一個檢查項目、複製、移除後焦點交給對應列，不掉到頁面', () => {
+  it('再填一個項次、複製、移除後焦點交給對應列，不掉到頁面', () => {
     const first = { ...testBlankPointRow(), title: '一列' }
     render(<Harness initialRows={[first, testBlankPointRow()]} />)
 
-    fireEvent.click(screen.getByRole('button', { name: '再填一個檢查項目' }))
-    expect(screen.getByLabelText('檢查項目名稱 新檢查項目')).toHaveFocus()
+    fireEvent.click(screen.getByRole('button', { name: '再填一個項次' }))
+    expect(screen.getByLabelText('檢查項目名稱 新項次')).toHaveFocus()
 
     fireEvent.click(screen.getByRole('button', { name: '複製第 1 列' }))
     expect(screen.getByLabelText('檢查項目名稱 第 2 項')).toHaveFocus()

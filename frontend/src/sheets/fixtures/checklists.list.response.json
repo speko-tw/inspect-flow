@@ -69,7 +69,8 @@
             }
           ]
         }
-      ]
+      ],
+      "content_version": "DEMO-content-version"
     },
     {
       "id": "6c1f0e0a-0000-4000-8000-000000000023",
@@ -85,7 +86,8 @@
       "used_sheet_count": null,
       "open_sheet_count": null,
       "source": null,
-      "inspection_points": null
+      "inspection_points": null,
+      "content_version": "DEMO-content-version"
     }
   ],
   "next_cursor": null,

@@ -3,8 +3,6 @@
     {
       "task_id": "task",
       "task_name": "DEMO 任務",
-      "plan_id": "plan",
-      "plan_name": "DEMO 計畫",
       "zone_id": null,
       "zone_name": null,
       "inspection_level": "self_inspection",
@@ -13,12 +11,12 @@
       "ineligible_reason": null,
       "id": "a",
       "project_item_id": "work-a",
-      "title": "DEMO 三個項次",
+      "title": "DEMO 三個檢查項目",
       "points": [
         {
           "id": "p1",
           "sequence": 1,
-          "title": "DEMO 項次 1",
+          "title": "DEMO 檢查項目 1",
           "instruction": "DEMO 說明",
           "result_id": "r1",
           "measurement_ids": ["m1"],
@@ -28,7 +26,7 @@
         {
           "id": "p2",
           "sequence": 2,
-          "title": "DEMO 項次 2",
+          "title": "DEMO 檢查項目 2",
           "instruction": "DEMO 說明",
           "result_id": "r2",
           "measurement_ids": ["m2"],
@@ -38,7 +36,7 @@
         {
           "id": "p3",
           "sequence": 3,
-          "title": "DEMO 項次 3",
+          "title": "DEMO 檢查項目 3",
           "instruction": "DEMO 說明",
           "result_id": "r3",
           "measurement_ids": ["m3"],
@@ -59,7 +57,7 @@
           "id": "first",
           "overview": false,
           "point_ids": ["p1"],
-          "caption": "註記：項次一",
+          "caption": "註記：檢查項目一",
           "thumbnail_url": "/first?max_edge=320",
           "image_url": "/first"
         },
@@ -67,7 +65,7 @@
           "id": "both",
           "overview": false,
           "point_ids": ["p1", "p2"],
-          "caption": "註記：項次一與二",
+          "caption": "註記：檢查項目一與二",
           "thumbnail_url": "/both?max_edge=320",
           "image_url": "/both"
         },
@@ -84,8 +82,6 @@
     {
       "task_id": "task",
       "task_name": "DEMO 任務",
-      "plan_id": "plan",
-      "plan_name": "DEMO 計畫",
       "zone_id": null,
       "zone_name": null,
       "inspection_level": "self_inspection",
@@ -94,14 +90,14 @@
       "ineligible_reason": null,
       "id": "b",
       "project_item_id": "work-b",
-      "title": "DEMO 沒有項次",
+      "title": "DEMO 沒有檢查項目",
       "points": [],
       "photos": [
         {
           "id": "bare",
           "overview": true,
           "point_ids": [],
-          "caption": "註記：沒有項次",
+          "caption": "註記：沒有檢查項目",
           "thumbnail_url": "/bare?max_edge=320",
           "image_url": "/bare"
         }
@@ -231,7 +227,7 @@
       "omitted": []
     },
     {
-      "name": "取消不符合的項次",
+      "name": "取消不符合的檢查項目",
       "actions": [
         ["item", "a", true],
         ["point", "p2", false]
@@ -314,10 +310,10 @@
         "judgments": 2,
         "photos": 3
       },
-      "omitted": ["「DEMO 三個項次」有 1 個不符合沒有收錄：項次 2。"]
+      "omitted": ["「DEMO 三個檢查項目」有 1 個不符合沒有收錄：檢查項目 2。"]
     },
     {
-      "name": "取消項次再勾回",
+      "name": "取消檢查項目再勾回",
       "actions": [
         ["item", "a", true],
         ["point", "p2", false],
@@ -527,10 +523,12 @@
         "judgments": 2,
         "photos": 4
       },
-      "omitted": ["「DEMO 三個項次」有 1 個不符合沒有收錄：項次 2 的判定。"]
+      "omitted": [
+        "「DEMO 三個檢查項目」有 1 個不符合沒有收錄：檢查項目 2 的判定。"
+      ]
     },
     {
-      "name": "判定取消後，項次取消再勾回",
+      "name": "判定取消後，檢查項目取消再勾回",
       "actions": [
         ["item", "a", true],
         ["judgment", "p1", false],
@@ -638,7 +636,7 @@
       "omitted": []
     },
     {
-      "name": "共用照片的兩個項次都取消",
+      "name": "共用照片的兩個檢查項目都取消",
       "actions": [
         ["item", "a", true],
         ["point", "p1", false],
@@ -692,10 +690,10 @@
         "judgments": 1,
         "photos": 1
       },
-      "omitted": ["「DEMO 三個項次」有 1 個不符合沒有收錄：項次 2。"]
+      "omitted": ["「DEMO 三個檢查項目」有 1 個不符合沒有收錄：檢查項目 2。"]
     },
     {
-      "name": "共用照片的項次勾回一個",
+      "name": "共用照片的檢查項目勾回一個",
       "actions": [
         ["item", "a", true],
         ["point", "p1", false],
@@ -780,7 +778,7 @@
         "judgments": 2,
         "photos": 3
       },
-      "omitted": ["「DEMO 三個項次」有 1 個不符合沒有收錄：項次 2。"]
+      "omitted": ["「DEMO 三個檢查項目」有 1 個不符合沒有收錄：檢查項目 2。"]
     },
     {
       "name": "取消共用照片",
@@ -1199,7 +1197,7 @@
       "omitted": []
     },
     {
-      "name": "照片取消後，所屬項次取消再勾回",
+      "name": "照片取消後，所屬檢查項目取消再勾回",
       "actions": [
         ["item", "a", true],
         ["photo", "first", false],
@@ -1302,7 +1300,7 @@
       "omitted": []
     },
     {
-      "name": "只剩一個項次而且沒有判定",
+      "name": "只剩一個檢查項目而且沒有判定",
       "actions": [
         ["item", "a", true],
         ["point", "p1", false],
@@ -1357,7 +1355,7 @@
         "judgments": 0,
         "photos": 1
       },
-      "omitted": ["「DEMO 三個項次」有 1 個不符合沒有收錄：項次 2。"]
+      "omitted": ["「DEMO 三個檢查項目」有 1 個不符合沒有收錄：檢查項目 2。"]
     },
     {
       "name": "照片全部取消",
@@ -1550,10 +1548,12 @@
         "judgments": 2,
         "photos": 3
       },
-      "omitted": ["「DEMO 三個項次」有 1 個不符合沒有收錄：項次 2 的判定。"]
+      "omitted": [
+        "「DEMO 三個檢查項目」有 1 個不符合沒有收錄：檢查項目 2 的判定。"
+      ]
     },
     {
-      "name": "項次全部取消，只剩沒有項次的項目",
+      "name": "檢查項目全部取消，只剩沒有檢查項目的項目",
       "actions": [
         ["item", "a", true],
         ["item", "b", true],
@@ -1604,10 +1604,10 @@
         "judgments": 0,
         "photos": 1
       },
-      "omitted": ["「DEMO 三個項次」有 1 個不符合沒有收錄：項次 2。"]
+      "omitted": ["「DEMO 三個檢查項目」有 1 個不符合沒有收錄：檢查項目 2。"]
     },
     {
-      "name": "項次全部取消後勾回項目",
+      "name": "檢查項目全部取消後勾回項目",
       "actions": [
         ["item", "a", true],
         ["judgment", "p2", false],
@@ -1714,10 +1714,12 @@
         "judgments": 2,
         "photos": 4
       },
-      "omitted": ["「DEMO 三個項次」有 1 個不符合沒有收錄：項次 2 的判定。"]
+      "omitted": [
+        "「DEMO 三個檢查項目」有 1 個不符合沒有收錄：檢查項目 2 的判定。"
+      ]
     },
     {
-      "name": "沒有項次的項目取消照片",
+      "name": "沒有檢查項目的項目取消照片",
       "actions": [
         ["item", "b", true],
         ["photo", "bare", false]
@@ -1743,7 +1745,7 @@
       "omitted": []
     },
     {
-      "name": "沒有項次的項目照片取消再勾回",
+      "name": "沒有檢查項目的項目照片取消再勾回",
       "actions": [
         ["item", "b", true],
         ["photo", "bare", false],

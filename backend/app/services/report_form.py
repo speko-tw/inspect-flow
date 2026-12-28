@@ -1,6 +1,5 @@
 """R3：表單預填與樣板實際使用的可編輯欄位。"""
 
-from datetime import datetime
 from functools import lru_cache
 from uuid import UUID
 from zoneinfo import ZoneInfo
@@ -8,7 +7,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy.orm import Session
 
 from app.db.clock import utc_now
-from app.models import Project, Report, ReportTemplateVersion
+from app.models import Project, Report, ReportTemplate, ReportTemplateVersion
 from app.services.report_docx_template import build_mvp_template
 from app.services.report_templates import (
     FIELD_CATALOG,
@@ -20,27 +19,21 @@ from app.services.report_templates import (
 def form_defaults(
     project: Project, items: list[dict], selected_ids: set[UUID]
 ) -> dict[str, str]:
-    """分項、位置與日期只組成唯讀摘要，名稱以區間避免撞名。"""
+    """分項、位置與日期只組成唯讀摘要；預設名稱見下方規則。"""
     selected = [item for item in items if UUID(item["id"]) in selected_ids]
-    zones = list(
-        dict.fromkeys(item.get("zone_name") or "未分區" for item in selected)
-    )
-    dates = sorted(
-        {
-            datetime.fromisoformat(item["completed_at"])
-            .astimezone(ZoneInfo("Asia/Taipei"))
-            .date()
-            .isoformat()
-            for item in selected
-            if item.get("completed_at")
-        }
-    )
-    scope = (zones[0] if zones else project.name) + (
-        f" 等 {len(zones)} 區" if len(zones) > 1 else ""
-    )
-    period = "～".join(dict.fromkeys([dates[0], dates[-1]])) if dates else ""
+    # RPT-R02：預設名稱是「首個分項名稱等 N 項查驗報告 日期」（只有一個分項
+    # 時省略「等 N 項」）；日期是建立當天（台北），挑選頁預告同一個寫法。
+    titles = [item["title"] for item in selected if item.get("title")]
+    today = utc_now().astimezone(ZoneInfo("Asia/Taipei")).strftime("%Y/%m/%d")
+    if not titles:
+        scope = project.name
+    elif len(titles) == 1:
+        scope = titles[0]
+    else:
+        scope = f"{titles[0]}等 {len(titles)} 項"
+    name = f"{scope}查驗報告 {today}"
     return {
-        "name": f"{scope} 自主檢查報告 {period}".strip()[:200],
+        "name": name[:200],
         "header.project.name": project.name,
         "header.project.business_number": project.project_code or "",
         "header.company.client": project.client_name or "",
@@ -64,7 +57,8 @@ _BUILTIN_PRINTED = {
     "project.name": "每頁頁首與自主檢查表",
     "project.business_number": "自主檢查表",
     "report.date": "頁首",
-    "report.workflow": "自主檢查表的施工流程勾選",
+    "company.client": "報告抬頭",
+    "project.location": "報告抬頭",
 }
 
 
@@ -86,7 +80,15 @@ def editable_fields(db: Session, report: Report) -> list[dict]:
     version = db.get(ReportTemplateVersion, report.template_version_id)
     fields = (version.mapping_json if version else {}).get("fields", [])
     mapped = {field.get("source_path") for field in fields}
-    builtin = mapped == _builtin_paths()
+    template = db.get(ReportTemplate, version.template_id) if version else None
+    builtin = (
+        bool(template and template.is_builtin) and mapped == _builtin_paths()
+    )
+    printed = dict(_BUILTIN_PRINTED)
+    if "cover" in (report.optional_pages or []):
+        printed["report.review_note"] = "送審面單"
+    if "application" in (report.optional_pages or []):
+        printed["report.application_date"] = "查驗申請單"
     # 這四項是已核可原型明列的專案文字，一律列出。
     shown = mapped | {
         "project.name",
@@ -95,6 +97,8 @@ def editable_fields(db: Session, report: Report) -> list[dict]:
         "project.location",
         "report.date",
     }
+    if builtin:
+        shown |= printed.keys()
     result = []
     for label, (section, path, editable, *_) in FIELD_CATALOG.items():
         if (
@@ -103,8 +107,10 @@ def editable_fields(db: Session, report: Report) -> list[dict]:
             or path in {"report.document_number", "company.logo"}
         ):
             continue
-        if path in _BUILTIN_PRINTED and builtin:
-            where = f"印在{_BUILTIN_PRINTED[path]}"
+        if path in printed and builtin:
+            where = f"印在{printed[path]}"
+        elif builtin:
+            where = "目前的樣板不會印出這一欄"
         elif path in mapped:
             where = f"印在樣板的「{label}」欄"
         else:

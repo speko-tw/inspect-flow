@@ -181,7 +181,8 @@ def _generate(world, db, task_ids=None):
 
 
 def _info_by_task(docx: bytes) -> dict[str, dict[str, str]]:
-    """逐張自主檢查表讀「任務名稱」「檢查人員」，鍵為任務名稱。"""
+    """依 RPT-R08 類型表頭讀分項名稱與檢查人員，保持逐張對應。"""
+    name_labels = {"材料／設備名稱", "分項工程名稱", "測試對象"}
     found = {}
     for table in Document(BytesIO(docx)).tables:
         values = {}
@@ -192,10 +193,17 @@ def _info_by_task(docx: bytes) -> dict[str, dict[str, str]]:
                     cells.append(cell)
             for label, value in zip(cells, cells[1:], strict=False):
                 text = label.text.strip()
-                if text in {"任務名稱", "檢查人員"}:
+                if text in name_labels:
+                    assert "分項名稱" not in values
+                    values["分項名稱"] = value.text.strip()
+                elif text == "檢查人員":
                     values[text] = value.text.strip()
-        if "任務名稱" in values:
-            found[values["任務名稱"]] = values
+        if "分項名稱" in values:
+            assert "檢查人員" in values
+            task_name = values["分項名稱"]
+            assert task_name and task_name not in found
+            found[task_name] = values
+    assert found, "DOCX 必須包含現行類型表頭與逐張檢查人員"
     return found
 
 
@@ -229,7 +237,7 @@ def test_regular_completion_prints_the_completer(
     _, base = _generate(world, db_session)
     assert _inspector_text(world, base, "本人任務") == _NAMES["field_user"]
     assert _field_inspector(world, task_id) == _NAMES["field_user"]
-    # 報告表單據此對二級（監造）專案常駐提示目前沿用一級格式。
+    # RPT-R30：保留實際層級供內建版面切換簽名欄，不再提示沿用一級。
     coverage = world["admin"].get(base).json()["coverage"]
     assert {item["inspection_level"] for item in coverage} == {
         "self_inspection" if role == "contractor" else "spot_check"

@@ -74,35 +74,28 @@ try {
     hasText: '示範廠擴建機電工程',
   })
   await projectCard.getByRole('link', { name: '開啟專案' }).click()
-  await page.getByRole('link', { name: '查核計畫' }).click()
-  await page.getByRole('heading', { name: '查核計畫' }).first().waitFor()
+  // 專案頁籤「查驗單」→ 開單詳情 → 派出（舊的查核計畫層已不存在）。
   await page
-    .getByRole('link', {
-      name: '示範廠擴建機電工程查核計畫',
-    })
+    .getByRole('link', { name: '查驗單', exact: true })
+    .first()
     .click()
-  await page
-    .getByRole('link', {
-      name: '擴建廠機房派工示範',
-      exact: true,
-    })
-    .click()
-  await page.getByText('擴建廠機房派工示範').waitFor()
-  const walkthrough = page.locator('article').filter({
-    hasText: '擴建廠機房派工示範',
+  await page.getByRole('heading', { name: '查驗單' }).first().waitFor()
+  await page.getByText('擴建廠機房派工示範').first().click()
+  await page.getByRole('heading', { name: '擴建廠機房派工示範' }).waitFor()
+  await page.getByRole('button', { name: '派出', exact: true }).click()
+  await page.getByRole('button', { name: '確認派出' }).click()
+  await page.getByRole('button', { name: '確認派出' }).waitFor({
+    state: 'hidden',
   })
-  await walkthrough.getByRole('button', { name: '派出任務' }).click()
-  await page.getByRole('button', { name: '確認' }).click()
-  await page.getByText('已派出任務，現場可以查看了。').waitFor()
+  await page.getByText('待填', { exact: true }).first().waitFor()
   await saveScreenshot('01-office-dispatch.png')
 
   await signIn('field')
-  await page.getByText('擴建廠機房派工示範').click()
-  await page.getByRole('heading', { name: '排水橫管坡度' }).waitFor()
+  await page.getByText('擴建廠機房派工示範').first().click()
+  await page.getByRole('heading', { name: '擴建廠機房派工示範' }).waitFor()
   await saveScreenshot('02-field-task-detail.png')
-  await page.getByRole('button', { name: '開始查核' }).click()
-  await page.getByRole('button', { name: '確認' }).click()
-  await page.getByText('進行中').waitFor()
+  await page.getByRole('button', { name: '開始填寫' }).first().click()
+  await page.getByRole('heading', { name: '排水橫管坡度' }).waitFor()
   await saveScreenshot('03-field-task-started.png')
 
   await signIn('admin')

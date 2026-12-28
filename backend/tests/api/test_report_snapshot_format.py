@@ -29,7 +29,7 @@ from tests.report_snapshots import make_snapshot_outdated
 # 匯入的 fixture 與測試參數同名，參數行才需要關閉 F811。
 
 # 沒有版本（v0.7.6 以前）、較舊與較新（還原到舊版程式）的快照。
-_OTHER_VERSIONS = [None, 0, SNAPSHOT_FORMAT_VERSION + 1]
+_OTHER_VERSIONS = [None, 0, 1, SNAPSHOT_FORMAT_VERSION + 1]
 
 
 def _listed(client, base) -> dict:
@@ -164,7 +164,8 @@ def test_regenerating_an_outdated_preview_makes_it_issuable(
     assert snapshot is not None
     data = snapshot.data_snapshot_json
     assert data[SNAPSHOT_FORMAT_KEY] == SNAPSHOT_FORMAT_VERSION
-    assert data["report"]["revision_label"] == "A"
+    assert data["report"]["letter"] == "A"
+    assert "revision_label" not in data["report"]
     assert data["report"]["date"]
     assert _issue(client, base).status_code == 200
 
@@ -234,5 +235,80 @@ def test_issued_report_is_untouched_by_a_format_change(
     report = _report(db_session, report_id)
     assert report.preview_stale is False
     assert report.updated_at == updated_at
-    revised = client.post(base + ":revise", json={"revision_note": "新版"})
+    revised = client.post(
+        base + ":revise",
+        json={"previous_sent": False, "revision_note": "新版"},
+    )
     assert revised.status_code == 201, revised.text
+
+
+def test_format_one_formal_downloads_keep_frozen_bytes(
+    pending,  # noqa: F811 - 共用真實產製 fixture
+    db_session,
+):
+    """合成格式 1 核發資料只驗讀取與下載，不冒稱重新走舊版核發流程。"""
+    from copy import deepcopy
+    from hashlib import sha256
+    from io import BytesIO
+
+    from app.db.clock import utc_now
+    from app.services.report_docx import render_report_docx
+    from app.services.report_generation import _snapshot_hash
+
+    world, actor, client, base, report_id = pending
+    report = _report(db_session, report_id)
+    original = db_session.get(ReportSnapshot, report.snapshot_id)
+    assert original is not None
+    legacy = deepcopy(original.data_snapshot_json)
+    legacy["format_version"] = 1
+    legacy["report"]["revision_label"] = legacy["report"]["letter"]
+    legacy["report"].pop("optional_pages", None)
+    legacy["company_roles"] = []
+    storage = LocalStorage(get_storage_settings().root)
+    photos = {}
+    for item in legacy["inspection_items"]:
+        item.pop("sheet", None)
+        item.update(plan_id=None, plan_name=None)
+        for point in item["points"]:
+            point.pop("defects", None)
+            if point.get("result"):
+                point["result"].pop("na_kind", None)
+        for photo in item["photos"]:
+            with storage.open(UUID(photo["office_storage_key"])) as stream:
+                photos[photo["office_sha256"]] = stream.read()
+    docx = render_report_docx(legacy, photo_bytes=photos, preview=False)
+    pdf = b"%PDF-1.7\nDEMO frozen format one\n%%EOF"
+    frozen = ReportSnapshot(
+        report_id=report.id,
+        form_revision=report.form_revision,
+        source_revision_hash=original.source_revision_hash,
+        data_snapshot_json=legacy,
+        snapshot_sha256=_snapshot_hash(legacy),
+        created_by=actor.id,
+        updated_by=actor.id,
+    )
+    db_session.add(frozen)
+    db_session.flush()
+    report.snapshot_id = frozen.id
+    report.status = "ISSUED"
+    report.issued_at = utc_now()
+    report.issued_by = actor.id
+    report.issued_by_name = actor.name_zh or actor.username
+    for extension, content in (("docx", docx), ("pdf", pdf)):
+        key = storage.save(BytesIO(content))
+        setattr(report, f"issued_{extension}_storage_key", str(key))
+        setattr(
+            report, f"issued_{extension}_sha256", sha256(content).hexdigest()
+        )
+        setattr(report, f"issued_{extension}_byte_size", len(content))
+    db_session.commit()
+    world["project"].name = "DEMO 來源已改，舊核發內容不可變"
+    db_session.commit()
+    assert client.get(base).json()["system_updated"] is False
+    for _ in range(2):
+        for extension, expected in (("docx", docx), ("pdf", pdf)):
+            downloaded = client.get(f"{base}/issued.{extension}")
+            assert downloaded.status_code == 200, downloaded.text
+            assert downloaded.content == expected
+    db_session.refresh(frozen)
+    assert frozen.data_snapshot_json == legacy

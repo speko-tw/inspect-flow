@@ -55,6 +55,7 @@ export function SuggestionContentEditor({
   cancelHref,
   cancelState,
   onSave,
+  readOnly = false,
   writeLocked,
   verificationBusy,
   verificationMessage,
@@ -79,6 +80,8 @@ export function SuggestionContentEditor({
     content: SuggestionContent,
     submitAfter: boolean,
   ) => Promise<SaveOutcome>
+  /** 新狀態已不能寫入時保留草稿內容供唯讀查看與複製。 */
+  readOnly?: boolean
   writeLocked: boolean
   verificationBusy: boolean
   verificationMessage: string
@@ -130,6 +133,35 @@ export function SuggestionContentEditor({
       sequence: index + 1,
     })),
   }
+  const copyableDraft = [
+    `檢查表名稱：${title}`,
+    `說明：${instruction}`,
+    ...points.flatMap((point, index) => {
+      const numeric = point.numeric_standard
+      const standard = point.text_standard?.text
+        ? `文字標準：${point.text_standard.text}`
+        : numeric
+          ? `數值標準：${JSON.stringify(numeric)}`
+          : '檢查標準：未設定'
+      const fields = point.measurement_fields.length
+        ? point.measurement_fields.map(
+            (field) =>
+              `- ${field.name}（${field.field_type}${
+                field.unit ? `、${field.unit}` : ''
+              }）`,
+          )
+        : ['- 無實測欄位']
+      return [
+        '',
+        `檢查項目 ${index + 1}：${point.title}`,
+        `說明：${point.instruction}`,
+        standard,
+        `照片至少：${photoDraft[String(index)] ?? '1'} 張`,
+        '實測欄位：',
+        ...fields,
+      ]
+    }),
+  ].join('\n')
   const localErrors = attempted
     ? validateItemFields(draft, photoDraft, { stablePointErrorKeys: true })
     : {}
@@ -255,142 +287,156 @@ export function SuggestionContentEditor({
       <p className="muted-text" id="suggestion-editor-base">
         目前已存第 {revisionNo} 版；本次修改另存新版本，前版與審核紀錄保留。
       </p>
-      <TemplateItemEditor
-        replacePoints={setPoints}
-        initialOpenPoint={nameOnly ? null : 0}
-        movePoint={(from, to) => {
-          const order = points.map((_point, index) => index)
-          ;[order[from], order[to]] = [order[to], order[from]]
-          setPoints(order.map((index) => points[index]))
-          setPhotoDraft((current) =>
-            Object.fromEntries(
-              order.map((index, position) => [
-                String(position),
-                current[String(index)] ?? '1',
-              ]),
-            ),
-          )
-          setServerErrors({})
-          setConfirmField('')
-        }}
-        moveField={(pointIndex, from, to) => {
-          setPoints((current) =>
-            current.map((point, index) => {
-              if (index !== pointIndex) return point
-              const fields = [...point.measurement_fields]
-              ;[fields[from], fields[to]] = [fields[to], fields[from]]
-              return { ...point, measurement_fields: fields }
-            }),
-          )
-          setServerErrors({})
-        }}
-        addPoint={() =>
-          setPoints((current) => [
-            ...current,
-            blankPoint(current.length + 1, { stableClientKey: true }),
-          ])
-        }
-        cancelHref={cancelHref}
-        cancelState={cancelState}
-        cancelLabel="取消修改"
-        actionsLayout="bottom-bar"
-        clearPointServerErrors={(index) => {
-          const key = points[index]?.clientKey
-          if (!key) return
-          setServerErrors((current) =>
-            Object.fromEntries(
-              Object.entries(current).filter(
-                ([name]) => !name.startsWith(`point:${key}:`),
+      {readOnly ? (
+        <section aria-label="未儲存草稿可複製">
+          <label htmlFor="suggestion-readonly-draft">
+            未儲存草稿（唯讀，可複製）
+          </label>
+          <textarea
+            id="suggestion-readonly-draft"
+            readOnly
+            rows={Math.max(5, copyableDraft.split('\n').length)}
+            value={copyableDraft}
+          />
+        </section>
+      ) : (
+        <TemplateItemEditor
+          replacePoints={setPoints}
+          initialOpenPoint={nameOnly ? null : 0}
+          movePoint={(from, to) => {
+            const order = points.map((_point, index) => index)
+            ;[order[from], order[to]] = [order[to], order[from]]
+            setPoints(order.map((index) => points[index]))
+            setPhotoDraft((current) =>
+              Object.fromEntries(
+                order.map((index, position) => [
+                  String(position),
+                  current[String(index)] ?? '1',
+                ]),
               ),
-            ),
-          )
-        }}
-        confirmField={confirmField}
-        contextLabel={contextLabel}
-        dirty={dirty}
-        errors={{ ...serverErrors, ...localErrors }}
-        focusRequest={focusRequest}
-        itemDraft={draft}
-        mode="edit-item"
-        photoDraft={photoDraft}
-        readOnly={busy}
-        saveDisabled={writeLocked}
-        removePoint={(index) => {
-          setPoints((current) =>
-            current.filter((_point, position) => position !== index),
-          )
-          setPhotoDraft((current) => {
-            const next: Record<string, string> = {}
-            for (const [key, value] of Object.entries(current)) {
-              const position = Number(key)
-              if (position < index) next[key] = value
-              if (position > index) next[String(position - 1)] = value
-            }
-            return next
-          })
-        }}
-        requestError=""
-        resetMode={() => {}}
-        saveItem={submitForm}
-        saveLabel="儲存新版本"
-        selected={null}
-        setConfirmField={setConfirmField}
-        setGuard={() => {}}
-        setPhotoDraft={setPhotoDraft}
-        stablePointErrorKeys
-        systemId=""
-        updateDraft={(changes: Partial<TemplateItem>) => {
-          if (changes.instruction !== undefined) {
-            setInstruction(changes.instruction)
+            )
+            setServerErrors({})
+            setConfirmField('')
+          }}
+          moveField={(pointIndex, from, to) => {
+            setPoints((current) =>
+              current.map((point, index) => {
+                if (index !== pointIndex) return point
+                const fields = [...point.measurement_fields]
+                ;[fields[from], fields[to]] = [fields[to], fields[from]]
+                return { ...point, measurement_fields: fields }
+              }),
+            )
+            setServerErrors({})
+          }}
+          addPoint={() =>
+            setPoints((current) => [
+              ...current,
+              blankPoint(current.length + 1, { stableClientKey: true }),
+            ])
           }
-          if (changes.title === undefined) return
-          setTitle(changes.title)
-          setServerErrors((current) =>
-            Object.fromEntries(
-              Object.entries(current).filter(([key]) => key !== 'title'),
-            ),
-          )
-        }}
-        updateField={(pointIndex, fieldIndex, changes) =>
-          setPoints((current) =>
-            current.map((point, index) =>
-              index !== pointIndex
-                ? point
-                : {
-                    ...point,
-                    measurement_fields: point.measurement_fields.map(
-                      (field, position) =>
-                        position === fieldIndex
-                          ? { ...field, ...changes }
-                          : field,
-                    ),
-                  },
-            ),
-          )
-        }
-        updateNumeric={(index, changes) =>
-          setPoints((current) =>
-            current.map((point, position) =>
-              position === index
-                ? {
-                    ...point,
-                    numeric_standard: {
-                      ...point.numeric_standard!,
-                      ...changes,
+          cancelHref={cancelHref}
+          cancelState={cancelState}
+          cancelLabel="取消修改"
+          actionsLayout="bottom-bar"
+          clearPointServerErrors={(index) => {
+            const key = points[index]?.clientKey
+            if (!key) return
+            setServerErrors((current) =>
+              Object.fromEntries(
+                Object.entries(current).filter(
+                  ([name]) => !name.startsWith(`point:${key}:`),
+                ),
+              ),
+            )
+          }}
+          confirmField={confirmField}
+          contextLabel={contextLabel}
+          dirty={dirty}
+          errors={{ ...serverErrors, ...localErrors }}
+          focusRequest={focusRequest}
+          itemDraft={draft}
+          mode="edit-item"
+          photoDraft={photoDraft}
+          readOnly={busy || readOnly}
+          saveDisabled={writeLocked || readOnly}
+          removePoint={(index) => {
+            setPoints((current) =>
+              current.filter((_point, position) => position !== index),
+            )
+            setPhotoDraft((current) => {
+              const next: Record<string, string> = {}
+              for (const [key, value] of Object.entries(current)) {
+                const position = Number(key)
+                if (position < index) next[key] = value
+                if (position > index) next[String(position - 1)] = value
+              }
+              return next
+            })
+          }}
+          requestError=""
+          resetMode={() => {}}
+          saveItem={submitForm}
+          saveLabel="儲存新版本"
+          selected={null}
+          setConfirmField={setConfirmField}
+          setGuard={() => {}}
+          setPhotoDraft={setPhotoDraft}
+          stablePointErrorKeys
+          systemId=""
+          updateDraft={(changes: Partial<TemplateItem>) => {
+            if (changes.instruction !== undefined) {
+              setInstruction(changes.instruction)
+            }
+            if (changes.title === undefined) return
+            setTitle(changes.title)
+            setServerErrors((current) =>
+              Object.fromEntries(
+                Object.entries(current).filter(([key]) => key !== 'title'),
+              ),
+            )
+          }}
+          updateField={(pointIndex, fieldIndex, changes) =>
+            setPoints((current) =>
+              current.map((point, index) =>
+                index !== pointIndex
+                  ? point
+                  : {
+                      ...point,
+                      measurement_fields: point.measurement_fields.map(
+                        (field, position) =>
+                          position === fieldIndex
+                            ? { ...field, ...changes }
+                            : field,
+                      ),
                     },
-                  }
-                : point,
-            ),
-          )
-        }
-        updatePoint={(index, changes) =>
-          setPoints((current) =>
-            current.map((point, position) =>
-              position === index ? { ...point, ...changes } : point,
-            ),
-          )
-        }
-      />
+              ),
+            )
+          }
+          updateNumeric={(index, changes) =>
+            setPoints((current) =>
+              current.map((point, position) =>
+                position === index
+                  ? {
+                      ...point,
+                      numeric_standard: {
+                        ...point.numeric_standard!,
+                        ...changes,
+                      },
+                    }
+                  : point,
+              ),
+            )
+          }
+          updatePoint={(index, changes) =>
+            setPoints((current) =>
+              current.map((point, position) =>
+                position === index ? { ...point, ...changes } : point,
+              ),
+            )
+          }
+        />
+      )}
       {writeLocked && (
         <section aria-label="寫入結果核對" className="suggestion-write-lock">
           <Notice variant="info">

@@ -31,9 +31,9 @@ describe('稽核事件白話對照', () => {
     ['project.closed', null, '結案專案'],
     ['project.archived', null, '封存專案'],
     ['project.restored', null, '恢復專案'],
-    ['project_inspection_item.deleted', null, '刪除查核項目'],
-    ['project_inspection_item.deactivated', null, '停用查核項目'],
-    ['project_inspection_item.reactivated', null, '恢復查核項目'],
+    ['project_inspection_item.deleted', null, '刪除檢查表'],
+    ['project_inspection_item.deactivated', null, '停用檢查表'],
+    ['project_inspection_item.reactivated', null, '恢復檢查表'],
     ['user.created', null, '新增人員'],
     ['user.email_changed', null, '修改人員電子郵件'],
     ['user.account_expiry_changed', null, '修改帳號到期日'],
@@ -258,7 +258,7 @@ it.each([
   ).toBe('範本項目：排水管坡度檢查')
 })
 
-it('取消任務從快照取任務名稱', () => {
+it('作廢查驗單從快照取查驗單名稱', () => {
   expect(
     entityLabel(
       auditLogEntryFixture({
@@ -268,7 +268,7 @@ it('取消任務從快照取任務名稱', () => {
       }),
       noLookup,
     ),
-  ).toBe('任務：給水管試壓')
+  ).toBe('查驗單：給水管試壓')
 })
 
 it('角色只改權限時仍顯示角色名；帳號快照可提供刪除前名稱', () => {
@@ -320,9 +320,9 @@ it.each([
   ['evidence.photo_deleted', '刪除照片'],
   ['evidence.photo_updated', '修改照片資料'],
   ['inspection_result.follow_up_registered', '登記改善複查'],
-  ['inspection_task.corrected', '更正已完成任務'],
+  ['inspection_task.corrected', '更正已完成的查驗單'],
   ['report.generation_failed', '報告產製失敗'],
-  ['project_inspection_item.created', '新增查核項目'],
+  ['project_inspection_item.created', '新增檢查表'],
   ['template_suggestion.submitted', '提出範本建議'],
   ['template_suggestion.approved', '核准範本建議'],
   ['template_suggestion.returned', '退回範本建議'],
@@ -363,9 +363,9 @@ it('下拉分組涵蓋後端每個事件碼，且每個事件碼只出現在一�
   expect([...grouped].sort()).toEqual([...auditContract.event_types].sort())
   expect(EVENT_TYPE_GROUPS.map((group) => group.label)).toEqual([
     '照片',
-    '任務與計畫',
-    '專案與查核項目',
-    '分區與角色',
+    '查驗單與計畫',
+    '專案與檢查表',
+    '位置與角色',
     '人員與帳號',
     '公司',
     '權限',
@@ -436,4 +436,20 @@ describe('操作者顯示', () => {
       }),
     ).toBe('robot（未填姓名）')
   })
+})
+
+it.each([
+  ['report.sent', '登記報告送出'],
+  ['report.owner_responded', '登記業主回覆'],
+  ['report.paper_returned', '登記紙本退回'],
+  ['report.print_ready_marked', '標示報告可列印'],
+  ['report.event_voided', '作廢報告登記'],
+  ['report.default_template_changed', '修改報告預設樣板'],
+  ['report.number_start_changed', '修改報告起始號'],
+])('報告事件 %s 有白話名稱與報告篩選選項', (code, label) => {
+  expect(eventTypeOptionLabel(code)).toBe(label)
+  expect(eventLabel(auditLogEntryFixture({ event_type: code }))).toBe(label)
+  expect(
+    EVENT_TYPE_GROUPS.find((group) => group.label === '報告')?.codes,
+  ).toContain(code)
 })

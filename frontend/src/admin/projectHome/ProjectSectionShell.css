@@ -15,7 +15,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-2);
+  gap: var(--space-3);
   margin: 0 0 var(--space-3);
   padding: 0;
   list-style: none;
@@ -27,14 +27,17 @@
 }
 .project-breadcrumbs li + li::before {
   content: '/' / '';
-  margin-inline-end: var(--space-2);
+  margin-inline-end: var(--space-3);
   color: var(--color-text-secondary);
 }
+/* 點擊區寬 44：兩個字的連結（例如「概況」）本身只有 28，用左右內距補到 44，
+   再用等量負邊距把內距還給版面，文字和斜線之間的距離才一致、不會被撐開。 */
 .project-breadcrumbs a {
   display: inline-flex;
-  min-width: 44px;
   align-items: center;
   min-height: 44px;
+  padding-inline: var(--space-2);
+  margin-inline: calc(var(--space-2) * -1);
 }
 .project-home-layout .project-section-nav {
   display: flex;
@@ -85,8 +88,9 @@
    麵包屑、頁籤仍維持原本的 44px 點擊區。 */
 @media (max-width: 40rem) {
   .project-home-layout .project-breadcrumbs ol {
-    margin-bottom: 0;
-    gap: 0 var(--space-2);
+    /* 麵包屑折行後，最後一格不能緊貼專案標題：行距 4、與標題間距 8。 */
+    margin-bottom: var(--space-2);
+    gap: var(--space-1) var(--space-2);
   }
   .project-home-layout .project-home-header {
     padding-bottom: var(--space-2);

@@ -15,8 +15,8 @@ import { resultLabel, severityLabel } from './resultCopy'
 import type { Draft, DetailPoint, Point } from './resultTypes'
 
 /**
- * 已作答項次的唯讀詳情：判定與實測值、照片，並讓有權限的人進入更正；
- * 下方是這個項次的更正紀錄。更正草稿與錯誤狀態由上層持有。
+ * 已作答檢查項目的唯讀詳情：判定與實測值、照片，並讓有權限的人進入更正；
+ * 下方是這個檢查項目的更正紀錄。更正草稿與錯誤狀態由上層持有。
  */
 export function ResultDetail({
   taskId,
@@ -118,7 +118,7 @@ export function ResultDetail({
       {discardAction === 'back' && discardBox}
       <Card className="field-result-detail">
         <h2 ref={screenHeadingRef} tabIndex={-1}>
-          項次 {current.sequence}：{current.title}
+          檢查項目 {current.sequence}：{current.title}
         </h2>
         <p>
           判定：{resultLabel(current.result.outcome)}
@@ -142,7 +142,7 @@ export function ResultDetail({
           )
         })}
         <section
-          aria-label="項次照片"
+          aria-label="檢查項目照片"
           className="field-result-photos"
           ref={photoHostRef}
           tabIndex={-1}

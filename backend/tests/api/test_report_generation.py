@@ -329,17 +329,29 @@ def test_builtin_template_upgrade_preserves_legacy_version_and_existing_report(
     with storage.open(UUID(report.preview_docx_storage_key)) as stream:
         rendered_docx = stream.read()
     rendered_document = Document(BytesIO(rendered_docx))
+    frozen = db_session.get(ReportSnapshot, report.snapshot_id)
+    assert frozen is not None
+    checklist_name = frozen.data_snapshot_json["inspection_items"][0]["sheet"][
+        "checklist_name"
+    ]
     assert any(
-        paragraph.text == "自主檢查表"
+        paragraph.text == checklist_name
         for paragraph in rendered_document.paragraphs
     )
+    assert all(
+        len(table.columns) == 6
+        for table in rendered_document.tables
+        if table.rows[0].cells[0].text == "序號"
+    )
     assert any(
-        table.rows[0].cells[0].text == "項次"
+        table.rows[0].cells[0].text == "序號"
         for table in rendered_document.tables
     )
     preview_header = rendered_document.sections[0].header.tables[0].cell(0, 1)
-    assert "（預覽）" in preview_header.text
+    assert "A" in preview_header.text
+    assert "（預覽）" not in preview_header.text
     assert "／PREVIEW" not in preview_header.text
+    assert "預覽 PREVIEW" in rendered_document.sections[0].header._element.xml
     assert report.template_version_id != legacy_version.id
     assert world["report"].template_version_id == legacy_version.id
     db_session.refresh(template)
@@ -843,7 +855,21 @@ def test_real_renderer_uses_snapshot_photo_and_converter_receives_same_docx(
             for name in archive.namelist()
             if name.startswith("word/media/")
         ]
-    assert "自主檢查表" in xml
+    snapshot_record = db_session.get(Report, UUID(data["report_id"]))
+    assert snapshot_record is not None
+    frozen = db_session.get(ReportSnapshot, snapshot_record.snapshot_id)
+    assert frozen is not None
+    checklist_name = frozen.data_snapshot_json["inspection_items"][0]["sheet"][
+        "checklist_name"
+    ]
+    assert checklist_name in xml
+    assert "自主檢查表" not in xml
+    point_table = next(
+        t
+        for t in Document(BytesIO(docx_response.content)).tables
+        if t.rows[0].cells[0].text == "序號"
+    )
+    assert len(point_table.columns) == 6
     assert "合成查核項目" in xml
     assert "符合" in xml
     assert "12.5" in xml

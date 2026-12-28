@@ -46,7 +46,7 @@ def test_office_permission_safe_projection_and_snapshot_trace(
     assert field.json()["items"][1]["points"][0]["result"] is None
     assert office.json()["items"][1]["points"][0]["result"] is None
     answer = field.json()["items"][0]["points"][0]["result"]
-    assert answer["recorded_by"] == {"name_zh": name, "is_me": True}
+    assert answer["filled_by_me"] is True
     assert set(answer) == {
         "point_id",
         "outcome",
@@ -59,7 +59,6 @@ def test_office_permission_safe_projection_and_snapshot_trace(
         "filled_by_me",
         "measurements",
         "revision",
-        "recorded_by",
         "updated_at",
         "voided_at",
         "void_reason",
@@ -67,7 +66,7 @@ def test_office_permission_safe_projection_and_snapshot_trace(
     assert answer["filled_by"]["name_zh"] == name
     assert answer["judged_by"]["name_zh"] == name
     extra = office.json()["items"][0]["points"][0]["result"]
-    assert extra["follow_up"] == {"status": "OPEN", "count": 0, "latest": None}
+    assert "follow_up" not in extra and "recorded_by" not in extra
     assert extra["voided_at"] is None
     row = db_session.scalar(select(InspectionResult))
     assert row.task_id == UUID(world["task_id"])

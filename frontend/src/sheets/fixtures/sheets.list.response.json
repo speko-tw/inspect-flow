@@ -54,6 +54,7 @@
         "total": 1,
         "open": 1
       },
+      "photo_count": 0,
       "has_record": true,
       "overdue": {
         "is_overdue": false,
@@ -128,6 +129,7 @@
         "total": 2,
         "open": 1
       },
+      "photo_count": 0,
       "has_record": true,
       "overdue": {
         "is_overdue": false,
@@ -196,6 +198,7 @@
         "total": 0,
         "open": 0
       },
+      "photo_count": 0,
       "has_record": false,
       "overdue": {
         "is_overdue": true,
@@ -264,6 +267,7 @@
         "total": 0,
         "open": 0
       },
+      "photo_count": 0,
       "has_record": true,
       "overdue": {
         "is_overdue": false,
@@ -320,6 +324,7 @@
         "total": 0,
         "open": 0
       },
+      "photo_count": 0,
       "has_record": false,
       "overdue": {
         "is_overdue": false,

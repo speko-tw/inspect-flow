@@ -1,0 +1,7 @@
+/* 結案與恢復的確認框用共用 ConfirmBox，這裡只剩恢復原因欄的版面。 */
+.project-restore-reason {
+  display: block;
+  width: 100%;
+  min-height: 6rem;
+  box-sizing: border-box;
+}

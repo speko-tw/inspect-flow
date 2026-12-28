@@ -14,7 +14,7 @@ it('#1249 範本舊編輯器共用標題辨識、欄位對應與可調判定', (
     },
   })
   expect(within(dialog).getByLabelText('第 4 欄對應')).toHaveValue('skip')
-  fireEvent.click(within(dialog).getByRole('button', { name: '加入檢查項目' }))
+  fireEvent.click(within(dialog).getByRole('button', { name: '加入項次' }))
   expect(append).toHaveBeenCalledWith([
     expect.objectContaining({
       title: 'DEMO 接頭',

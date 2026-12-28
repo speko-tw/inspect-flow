@@ -1,12 +1,17 @@
 """FEV T5：真實 API 的修改、軟刪除、項目作廢及稽核交易。"""
 
 from copy import deepcopy
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import pytest
 from sqlalchemy import select
 
-from app.models import AuditLog, Evidence, TaskInspectionItem
+from app.models import (
+    AuditLog,
+    Evidence,
+    EvidencePointLink,
+    TaskInspectionItem,
+)
 from app.services.evidence_images import default_layer
 from tests.api.test_evidence_read import (
     _add_photo,
@@ -14,6 +19,9 @@ from tests.api.test_evidence_read import (
 )
 from tests.api.test_evidence_read import (
     read_world as read_world,
+)
+from tests.api.test_inspection_planning_api import (
+    _patch_item_from_open_version,
 )
 from tests.fixed_roles import set_member_role
 
@@ -31,11 +39,28 @@ def _events(world, photo, kind):
     ).all()
 
 
+def _changed_standards(world, tag=""):
+    """每個點位換一句新標準：新版只對「內容有變」的點位作廢結果與照片。"""
+    points = _source_points(world)
+    for point in points:
+        point["text_standard"] = {
+            "text": f"DEMO 新標準 {tag} {point['sequence']}"
+        }
+    return points
+
+
 def _change(world, *, reinspect=True, **changes):
-    return world["admin"].patch(
+    changes.setdefault("inspection_points", _changed_standards(world))
+    return _patch_item_from_open_version(
+        world["admin"],
         f"/api/v1/projects/{world['project'].id}/inspection-items/"
         f"{world['item'].id}",
-        json={"title": "標準修訂", "reinspect": reinspect, **changes},
+        json={
+            "title": "標準修訂",
+            "apply_to_open_sheets": True,
+            "reinspect": reinspect,
+            **changes,
+        },
     )
 
 
@@ -90,7 +115,7 @@ def test_kd55_photo_only_item_voids_and_marks_reinspection(read_world):
         f"/api/v1/projects/{w['project'].id}/inspection-items/"
         f"{w['item'].id}/tasks"
     )
-    assert w["admin"].get(impact).json()["items"][0]["has_result"] is True
+    assert w["admin"].get(impact).json()["items"][0]["has_record"] is True
     result = _change(w)
     assert result.status_code == 200, result.text
     row = w["db"].get(Evidence, UUID(photo["id"]))
@@ -155,7 +180,8 @@ def test_layer_audit_history_and_repeat_office_application(read_world):
 
 def _source_points(w):
     response = w["admin"].get(
-        f"/api/v1/projects/{w['project'].id}/inspection-items"
+        f"/api/v1/projects/{w['project'].id}/inspection-items",
+        params={"include": "points"},
     )
     assert response.status_code == 200, response.text
     points = next(
@@ -169,6 +195,9 @@ def _source_points(w):
             {"min_count": row["min_count"]}
             for row in point["evidence_requirements"]
         ] or [{"min_count": 1}]
+        # 新版寫入端要求每個實測欄帶 client_id；既有欄位沿用自己的 id。
+        for field in point.get("measurement_fields") or []:
+            field.setdefault("client_id", field["id"])
     return points
 
 
@@ -446,7 +475,7 @@ def test_partial_patch_targets_and_validation(read_world):
     assert rejected.json()["error"]["code"] == "evidence.invalid_target"
 
 
-def test_cancel_restore_defers_invalidation_and_is_atomic(read_world):
+def test_cancelled_sheet_keeps_photos_and_restore_is_atomic(read_world):
     """AC18／27：取消時唯讀且不作廢，恢復的同一交易才作廢。"""
     w = read_world
     photo = _add_photo(w)
@@ -478,20 +507,12 @@ def test_cancel_restore_defers_invalidation_and_is_atomic(read_world):
     _assert_rollback(w, "restore", before)
     restored = w["admin"].post(task + ":restore")
     assert restored.status_code == 200, restored.text
+    # SHT-R48：作廢期間的檢查表變更不套用到這張單，恢復時照片不變、不作廢。
     w["db"].refresh(row)
-    assert row.void_reason == "STANDARD_CHANGED"
+    assert row.voided_at is None and row.void_reason is None
     item = w["db"].get(TaskInspectionItem, w["item_id"])
     w["db"].refresh(item)
     assert item.needs_reinspection is False
-    check = w["field"].get(
-        f"/api/v1/field/inspection-tasks/{w['task']}/completion-check"
-    )
-    assert check.status_code == 200, check.text
-    assert check.json()["ready"] is False
-    assert any(
-        p["kind"] == "result_missing" and p["item_id"] == str(w["item_id"])
-        for p in check.json()["problems"]
-    )
 
 
 def _assert_rollback(w, action, before, *, fault="audit"):
@@ -558,6 +579,82 @@ def test_audit_and_commit_failure_roll_back_metadata_events_and_files(
             _assert_rollback(w, action, _state(w), fault=fault)
 
 
+def test_apply_then_patch_revives_voided_point_link(read_world):
+    """SHT-R48：套用後重選點位要復活原 link 並保留其資料列。"""
+    from app.models import EvidencePointLink
+    from tests.api.test_evidence_upload import _jpeg, _upload
+
+    w = read_world
+    points = _source_points(w)
+    extra = deepcopy(points[0])
+    extra.pop("id")
+    extra["sequence"] = 2
+    extra["title"] = "第二項次"
+    expanded = _change(
+        w,
+        inspection_points=points + [extra],
+        apply_to_open_sheets=True,
+    )
+    assert expanded.status_code == 200, expanded.text
+    points = _source_points(w)
+    uploaded = _upload(
+        w,
+        w["task"],
+        w["item_id"],
+        [point["id"] for point in points],
+        _jpeg(),
+        uuid4(),
+    )
+    assert uploaded.status_code == 201, uploaded.text
+    photo = uploaded.json()
+    point_ids = [UUID(value) for value in photo["point_ids"]]
+    db = w["db"]
+    original = {
+        link.source_point_id: link.id
+        for link in db.scalars(
+            select(EvidencePointLink).where(
+                EvidencePointLink.evidence_id == UUID(photo["id"])
+            )
+        )
+    }
+
+    changed_points = deepcopy(points)
+    changed_points[0]["evidence_requirements"][0]["min_count"] = 2
+    applied = _change(
+        w,
+        inspection_points=changed_points,
+        apply_to_open_sheets=True,
+    )
+    assert applied.status_code == 200, applied.text
+    db.expire_all()
+    links = list(
+        db.scalars(
+            select(EvidencePointLink).where(
+                EvidencePointLink.evidence_id == UUID(photo["id"])
+            )
+        )
+    )
+    by_point = {link.source_point_id: link for link in links}
+    assert by_point[point_ids[0]].voided_at is not None
+    assert by_point[point_ids[1]].voided_at is None
+    assert db.get(Evidence, UUID(photo["id"])).voided_at is None
+
+    _, _, url = _paths(w, photo)
+    patched = w["field"].patch(url, json={"point_ids": photo["point_ids"]})
+    assert patched.status_code == 200, patched.text
+    assert set(patched.json()["point_ids"]) == set(photo["point_ids"])
+    db.expire_all()
+    links = list(
+        db.scalars(
+            select(EvidencePointLink).where(
+                EvidencePointLink.evidence_id == UUID(photo["id"])
+            )
+        )
+    )
+    assert {link.source_point_id: link.id for link in links} == original
+    assert all(link.voided_at is None for link in links)
+
+
 def test_stable_points_text_reorder_and_deleted_point_invalidation(read_world):
     """AC17：真 PATCH 保留點位身分；選不要時鎖結構，選要則作廢。"""
     from uuid import uuid4
@@ -618,18 +715,27 @@ def test_stable_points_text_reorder_and_deleted_point_invalidation(read_world):
         }
 
     assert counts(coverage) == counts(after)
-    denied = _change(w, reinspect=False, inspection_points=points[:1])
-    assert denied.status_code == 422
-    assert (
-        denied.json()["error"]["code"]
-        == "project_inspection_item.structure_locked"
+    # SHT-R48：減少點位不再回 422；被移除項目的照片留為歷史，不默默消失。
+    removed_point_id = UUID(points[1]["id"])
+    removed = _change(w, reinspect=False, inspection_points=points[:1])
+    assert removed.status_code == 200, removed.text
+    # 照片仍涵蓋留下的項目所以不作廢；只有指到被移除項目的對應失效並留下
+    # 原因（歷史保留，不刪檔）。
+    w["db"].expire_all()
+    links = (
+        w["db"]
+        .scalars(
+            select(EvidencePointLink).where(
+                EvidencePointLink.source_point_id == removed_point_id
+            )
+        )
+        .all()
+    )
+    assert links and all(
+        link.voided_at is not None and link.void_reason == "STANDARD_CHANGED"
+        for link in links
     )
     assert w["field_reader"].get(url).json()["voided_at"] is None
-    changed = _change(w, inspection_points=points[:1])
-    assert changed.status_code == 200, changed.text
-    assert (
-        w["field_reader"].get(url).json()["void_reason"] == "STANDARD_CHANGED"
-    )
 
 
 def test_maintenance_cli_records_system_actor_reason_and_rules(read_world):

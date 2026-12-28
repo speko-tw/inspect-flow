@@ -218,6 +218,9 @@ def _sample_model(mapping: dict[str, Any], now: datetime) -> dict[str, Any]:
             "document_number": "DEMO-B-B1-CE-RPT-001",
             "revision": 1,
             "revision_label": "A",
+            "selection": {
+                "self_inspection_result": "符合 3、不符合 1、不適用 1"
+            },
             "date": today,
             "name": "地下室防水層施作 自主檢查報告",
             # 比照正式報告：公司與申請資料由建立報告的人在表單填寫。
@@ -250,19 +253,60 @@ _TEMPLATE_FAULTS = {
 }
 
 
-def render_template_preview(content: bytes) -> bytes:
+def render_template_preview(
+    content: bytes, *, builtin_template: bool = False
+) -> bytes:
     """回傳套上示範資料的 DOCX；頁碼、簽名留白與重複列都同正式報告。"""
     try:
         mapping = template_mapping(content)
     except (TemplatePackageError, TemplateSyntaxError) as exc:
         # 早期存入的樣板可能過不了後來加強的檢查，要說得出原因。
         raise ReportTemplateError(exc.code) from exc
+    builtin = builtin_template and is_builtin_mvp_template(content)
+    model = _sample_model(mapping, utc_now())
+    # 所有樣板試印使用目前格式，與真正產製讀取同一組來源形狀。
+    model["format_version"] = 2
+    model["report"].update(letter="A", send_no=1, optional_pages=[])
+    model["report"].pop("revision_label", None)
+    model["template_version"]["is_builtin"] = builtin
+    model["company_roles"] = [
+        {"role_key": "contractor", "name": "DEMO 承包廠商"},
+        {"role_key": "supervisor", "name": "DEMO 監造單位"},
+    ]
+    for item in model["inspection_items"]:
+        item["task_id"] = item["id"]
+        item["sheet"] = {
+            "name": item["title"],
+            "checklist_name": "DEMO 檢查表",
+            "inspection_type": "BUILD",
+            "inspection_date": model["report"]["date"],
+            "location": {
+                "zone_name": item["zone_name"],
+                "text": item["location_text"],
+            },
+        }
+        for point in item["points"]:
+            if point["result"].get("outcome") == "NA":
+                point["result"]["na_kind"] = "NONE"
+            point["defects"] = (
+                [
+                    {
+                        "seq": 1,
+                        "place_note": "DEMO 缺失位置",
+                        "description": "DEMO 待改善說明",
+                        "severity": "MINOR",
+                        "latest_follow_up": None,
+                    }
+                ]
+                if point["result"].get("outcome") == "FAIL"
+                else []
+            )
     try:
         return render_report_docx(
-            _sample_model(mapping, utc_now()),
+            model,
             photo_bytes=_sample_photos(),
             template_docx=content,
-            builtin_template=is_builtin_mvp_template(content),
+            builtin_template=builtin,
             preview=True,
         )
     except ReportRenderError as exc:

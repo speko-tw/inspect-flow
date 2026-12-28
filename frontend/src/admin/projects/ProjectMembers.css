@@ -246,6 +246,16 @@
   min-width: 0;
 }
 
+.member-transfer-fields {
+  display: grid;
+  gap: var(--space-3);
+  max-width: 40rem;
+}
+
+.member-transfer-intro {
+  margin: 0;
+}
+
 .member-manager-transfer select,
 .member-manager-transfer textarea {
   width: 100%;

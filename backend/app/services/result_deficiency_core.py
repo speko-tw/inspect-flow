@@ -198,10 +198,29 @@ def register_follow_up(
             raise ValueError("photos")
         parsed_photo_ids = [UUID(str(identity)) for identity in photo_ids]
         photo_ids = set(parsed_photo_ids)
-        if len(parsed_photo_ids) != len(photo_ids):
-            raise ValueError("duplicate photos")
     except (AttributeError, TypeError, ValueError) as error:
-        raise APIError(ErrorCode.REQUEST_VALIDATION_FAILED, 422) from error
+        raise APIError(
+            ErrorCode.REQUEST_VALIDATION_FAILED,
+            422,
+            fields=[{"path": "/photo_ids", "code": "field.invalid"}],
+        ) from error
+    duplicate_indexes = [
+        index
+        for index, identity in enumerate(parsed_photo_ids)
+        if identity in parsed_photo_ids[:index]
+    ]
+    if duplicate_indexes:
+        raise APIError(
+            ErrorCode.REQUEST_VALIDATION_FAILED,
+            422,
+            fields=[
+                {
+                    "path": f"/photo_ids/{index}",
+                    "code": "field.invalid",
+                }
+                for index in duplicate_indexes
+            ],
+        )
     if state == "IMPROVED" and not photo_ids:
         raise APIError(
             ErrorCode.DEFICIENCY_PHOTO_REQUIRED,
@@ -240,7 +259,14 @@ def register_follow_up(
         raise APIError(
             ErrorCode.REQUEST_VALIDATION_FAILED,
             422,
-            fields=[{"path": "/photo_ids", "code": "field.invalid"}],
+            fields=[
+                {
+                    "path": f"/photo_ids/{index}",
+                    "code": "field.invalid",
+                }
+                for index, identity in enumerate(parsed_photo_ids)
+                if identity not in {photo.id for photo in photos}
+            ],
         )
     company = db.get(Company, user.company_id) if user.company_id else None
     identity = {
@@ -299,35 +325,6 @@ def register_follow_up(
     )
     db.flush()
     return response, False
-
-
-def latest_follow_up_summaries(db: Session, result_ids) -> dict:
-    """結果層舊顯示欄位由缺失改善資料推導，沒有舊表的相容寫入。"""
-    deficiencies = db.scalars(
-        select(ResultDeficiency).where(
-            ResultDeficiency.result_id.in_(result_ids)
-        )
-    ).all()
-    records = _records(db, [row.id for row in deficiencies])
-    grouped = defaultdict(list)
-    for deficiency in deficiencies:
-        grouped[deficiency.result_id].extend(records[deficiency.id])
-    output = {}
-    for result_id, entries in grouped.items():
-        entries.sort(key=lambda row: (row.created_at, row.id))
-        if entries:
-            latest = entries[-1]
-            output[result_id] = {
-                "status": latest.state,
-                "count": len(entries),
-                "latest": {
-                    "id": str(latest.id),
-                    "outcome": latest.state,
-                    "note": latest.note,
-                    "created_at": format_utc(latest.created_at),
-                },
-            }
-    return output
 
 
 def follow_up_counts(db: Session, task_ids) -> dict:

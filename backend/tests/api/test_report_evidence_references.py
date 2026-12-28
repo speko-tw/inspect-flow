@@ -28,7 +28,7 @@ def test_draft_does_not_lock_issued_and_superseded_do(pending, db_session):
         lock_photo(db_session, photo.task_id, photo.id)
     assert caught.value.details == {"reason": "referenced_by_report"}
     db_session.rollback()
-    revision = client.post(base + ":revise", json={})
+    revision = client.post(base + ":revise", json={"previous_sent": False})
     assert revision.status_code == 201
     next_base = base.rsplit("/", 1)[0] + "/" + revision.json()["report_id"]
     assert client.post(next_base + ":generate").status_code == 200

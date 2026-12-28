@@ -212,6 +212,11 @@ export const ROUTES = {
     title: PAGE_TITLES.mySuggestions,
     permission: 'authenticated',
   },
+  projectIntakeQuantities: {
+    path: '/projects/:projectId/intake-quantities',
+    title: '進貨數量統計',
+    permission: 'project-access',
+  },
   projectHome: {
     path: '/projects/:projectId',
     title: PAGE_TITLES.projectHome,
@@ -261,6 +266,11 @@ export const ROUTES = {
     permission: 'project-access',
   },
   // 位置與批次：放在概況內「管理」，不是頁籤。
+  projectBatches: {
+    path: '/projects/:projectId/batches',
+    title: '批次管理',
+    permission: 'project-access',
+  },
   projectZones: {
     path: '/projects/:projectId/zones',
     title: PAGE_TITLES.projectZones,
@@ -271,82 +281,7 @@ export const ROUTES = {
     title: PAGE_TITLES.projectZoneNew,
     permission: 'project-access',
   },
-  // 查驗單。`/sheets/planning*` 是【暫存程式】：現有「計畫與任務」頁在新頁
-  // 取代前的過渡位置，由 T6（改占位頁）與 T24（開單頁、刪 planning/*）
-  // 移除；靜態段須排在 :sheetId 之前比對。
-  projectPlanning: {
-    path: '/projects/:projectId/sheets/planning',
-    title: PAGE_TITLES.projectPlanning,
-    permission: 'project-access',
-  },
-  projectPlanNew: {
-    path: '/projects/:projectId/sheets/planning/new',
-    title: '新增查核計畫',
-    permission: 'project-access',
-  },
-  projectPlan: {
-    path: '/projects/:projectId/sheets/planning/:planId',
-    title: '計畫詳情',
-    permission: 'project-access',
-  },
-  projectTaskNew: {
-    path: '/projects/:projectId/sheets/planning/:planId/tasks/new',
-    title: '新增查驗單',
-    permission: 'project-access',
-  },
-  projectTask: {
-    path: '/projects/:projectId/sheets/planning/:planId/tasks/:taskId',
-    title: PAGE_TITLES.projectTask,
-    permission: 'project-access',
-  },
-  projectTaskEdit: {
-    path: '/projects/:projectId/sheets/planning/:planId/tasks/:taskId/edit',
-    title: '修改查驗單',
-    permission: 'project-access',
-  },
-  projectProgress: {
-    path: '/projects/:projectId/sheets',
-    title: PAGE_TITLES.projectProgress,
-    permission: 'project-access',
-  },
-  projectProgressTask: {
-    path: '/projects/:projectId/sheets/:sheetId',
-    title: PAGE_TITLES.projectTask,
-    permission: 'project-access',
-  },
-  // 報告。新增、詳情、版次頁由 report-delivery 掛載。
-  projectReports: {
-    path: '/projects/:projectId/reports',
-    title: PAGE_TITLES.projectReports,
-    permission: 'project-access',
-  },
-  // 現場（查核人員）。路徑群組依 FUI-R14：清單、單頁（含分頁）、逐項
-  // 填寫、完成前檢視。
-  fieldShell: {
-    path: '/sheets/*',
-    title: PAGE_TITLES.tasks,
-    permission: 'field-task-access',
-  },
-  fieldTasks: {
-    path: '/sheets',
-    title: PAGE_TITLES.tasks,
-    permission: 'field-task-access',
-  },
-  fieldTask: {
-    path: '/sheets/:id',
-    title: PAGE_TITLES.tasks,
-    permission: 'field-task-access',
-  },
-} as const satisfies Record<string, ProductRoute>
-
-/**
- * v0.8.0 完整路由表中「頁面還沒掛上」的部分（SHT 路由表）。它們尚未註冊到
- * 任何 `<Route>`，直接輸入網址仍是找不到頁面；負責各頁的任務掛上頁面時，
- * 把該筆移進 `ROUTES` 與 `ACCESS_ROUTES`（`routes.test.ts` 要求 `ROUTES`
- * 與實際註冊的頁面一致，所以不能先放進 `ROUTES`）。路徑在這裡先定案，
- * 各任務與測試引用同一份，不各寫各的。
- */
-export const PLANNED_ROUTES = {
+  // 查驗單：靜態段須排在 :sheetId 之前比對。
   projectSheetNew: {
     path: '/projects/:projectId/sheets/new',
     title: TERMS.open,
@@ -357,9 +292,9 @@ export const PLANNED_ROUTES = {
     title: '一次開多張',
     permission: 'project-access',
   },
-  projectSheetEdit: {
-    path: '/projects/:projectId/sheets/:sheetId/edit',
-    title: '修改查驗單',
+  projectProgress: {
+    path: '/projects/:projectId/sheets',
+    title: PAGE_TITLES.projectProgress,
     permission: 'project-access',
   },
   projectSheetPhotos: {
@@ -377,14 +312,15 @@ export const PLANNED_ROUTES = {
     title: PAGE_TITLES.projectTask,
     permission: 'project-access',
   },
-  projectBatches: {
-    path: '/projects/:projectId/batches',
-    title: '批次管理',
+  projectProgressTask: {
+    path: '/projects/:projectId/sheets/:sheetId',
+    title: PAGE_TITLES.projectTask,
     permission: 'project-access',
   },
-  projectIntakeQuantities: {
-    path: '/projects/:projectId/intake-quantities',
-    title: '進貨數量統計',
+  // 報告。新增、詳情、版次頁由 report-delivery 掛載。
+  projectReports: {
+    path: '/projects/:projectId/reports',
+    title: PAGE_TITLES.projectReports,
     permission: 'project-access',
   },
   projectReportNew: {
@@ -402,13 +338,31 @@ export const PLANNED_ROUTES = {
     title: '版次與更正紀錄',
     permission: 'project-access',
   },
-  fieldSheetPhotos: {
-    path: '/sheets/:id/photos',
+  // 現場（查核人員）。路徑群組依 FUI-R14：清單、單頁（含分頁）、逐項
+  // 填寫、完成前檢視。
+  fieldShell: {
+    path: '/sheets/*',
+    title: PAGE_TITLES.tasks,
+    permission: 'field-task-access',
+  },
+  fieldTasks: {
+    path: '/sheets',
     title: PAGE_TITLES.tasks,
     permission: 'field-task-access',
   },
   fieldSheetDeficiencies: {
     path: '/sheets/:id/deficiencies',
+    title: PAGE_TITLES.tasks,
+    permission: 'field-task-access',
+  },
+
+  fieldSheetPhotos: {
+    path: '/sheets/:id/photos',
+    title: PAGE_TITLES.tasks,
+    permission: 'field-task-access',
+  },
+  fieldTask: {
+    path: '/sheets/:id',
     title: PAGE_TITLES.tasks,
     permission: 'field-task-access',
   },
@@ -421,6 +375,21 @@ export const PLANNED_ROUTES = {
     path: '/sheets/:id/review',
     title: PAGE_TITLES.tasks,
     permission: 'field-task-access',
+  },
+} as const satisfies Record<string, ProductRoute>
+
+/**
+ * v0.8.0 完整路由表中「頁面還沒掛上」的部分（SHT 路由表）。它們尚未註冊到
+ * 任何 `<Route>`，直接輸入網址仍是找不到頁面；負責各頁的任務掛上頁面時，
+ * 把該筆移進 `ROUTES` 與 `ACCESS_ROUTES`（`routes.test.ts` 要求 `ROUTES`
+ * 與實際註冊的頁面一致，所以不能先放進 `ROUTES`）。路徑在這裡先定案，
+ * 各任務與測試引用同一份，不各寫各的。
+ */
+export const PLANNED_ROUTES = {
+  projectSheetEdit: {
+    path: '/projects/:projectId/sheets/:sheetId/edit',
+    title: '修改查驗單',
+    permission: 'project-access',
   },
 } as const satisfies Record<string, ProductRoute>
 
@@ -539,31 +508,39 @@ const ACCESS_ROUTES: Array<{ route: ProductRoute; end: boolean }> = [
   // 靜態段先於動態段：`new`、`library`、`planning` 先於 :id 類路由。
   { route: ROUTES.projectInspectionTemplates, end: true },
   { route: ROUTES.projectItemNew, end: true },
-  { route: ROUTES.projectTaskEdit, end: true },
-  { route: ROUTES.projectTaskNew, end: true },
-  { route: ROUTES.projectTask, end: true },
-  { route: ROUTES.projectPlanNew, end: true },
-  { route: ROUTES.projectPlan, end: true },
-  { route: ROUTES.projectPlanning, end: true },
+  { route: ROUTES.projectSheetPhotos, end: true },
+  { route: ROUTES.projectSheetDeficiencies, end: true },
+  { route: ROUTES.projectSheetLog, end: true },
+  { route: ROUTES.projectSheetNew, end: true },
+  { route: ROUTES.projectSheetsMany, end: true },
   { route: ROUTES.projectProgressTask, end: true },
   { route: ROUTES.projectProgress, end: true },
   { route: ROUTES.projectReports, end: true },
+  { route: ROUTES.projectReportNew, end: true },
+  { route: ROUTES.projectReport, end: true },
+  { route: ROUTES.projectReportHistory, end: true },
   { route: ROUTES.projectItemChange, end: true },
   { route: ROUTES.projectItems, end: true },
   { route: ROUTES.projectMemberEdit, end: true },
   { route: ROUTES.projectEdit, end: true },
   { route: ROUTES.projectMemberNew, end: true },
+  { route: ROUTES.projectBatches, end: true },
   { route: ROUTES.projectZones, end: true },
   { route: ROUTES.projectZoneNew, end: true },
   { route: ROUTES.projectMembers, end: true },
   { route: ROUTES.projectNew, end: true },
   { route: ROUTES.projectListManage, end: true },
+  { route: ROUTES.projectIntakeQuantities, end: true },
   { route: ROUTES.projectHome, end: true },
   { route: ROUTES.adminProjects, end: true },
   { route: ROUTES.reviewSuggestions, end: false },
   { route: ROUTES.reportTemplates, end: true },
   { route: ROUTES.reportTemplateDetail, end: false },
   { route: ROUTES.adminTemplates, end: true },
+  { route: ROUTES.fieldSheetFill, end: true },
+  { route: ROUTES.fieldSheetReview, end: true },
+  { route: ROUTES.fieldSheetPhotos, end: true },
+  { route: ROUTES.fieldSheetDeficiencies, end: true },
   { route: ROUTES.fieldTask, end: true },
   { route: ROUTES.fieldTasks, end: true },
   { route: ROUTES.fieldShell, end: false },

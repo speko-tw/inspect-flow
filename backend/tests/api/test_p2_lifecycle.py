@@ -867,15 +867,14 @@ def test_deleted_member_is_permanently_retired_and_history_keeps_membership(
     assert db_session.get(ProjectMember, member.id) is not None
     task_history = client.get(f"/api/v1/inspection-tasks/{task.id}")
     assert task_history.status_code == 200, task_history.text
+    # 契約的 PersonRef 只有 id 與姓名；姓名仍是刪除前最後已知的名字。
     assert task_history.json()["started_by_user"] == {
         "id": str(target.id),
         "name_zh": "待刪除姓名",
-        "name_source": "pre_deletion_last_known_name",
     }
     assert task_history.json()["completed_by_user"] == {
         "id": str(target.id),
         "name_zh": "待刪除姓名",
-        "name_source": "pre_deletion_last_known_name",
     }
     event = db_session.scalar(
         select(AuditLog).where(

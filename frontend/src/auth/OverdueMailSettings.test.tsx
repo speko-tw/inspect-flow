@@ -37,7 +37,7 @@ describe('ADM-R87 逾期通知開關', () => {
     vi.stubGlobal('fetch', fetchMock)
     show(false)
     const personal = await screen.findByRole('checkbox', {
-      name: '寄給我查核計畫逾期彙整信',
+      name: '寄給我逾期查驗單彙整信',
     })
     await waitFor(() => expect(personal).toBeChecked())
     expect(screen.queryByRole('checkbox', { name: /全站/ })).toBeNull()
@@ -93,7 +93,7 @@ describe('ADM-R87 逾期通知開關', () => {
     vi.stubGlobal('fetch', fetchMock)
     show(true)
     const global = await screen.findByRole('checkbox', {
-      name: '全站啟用查核計畫逾期彙整信',
+      name: '全站啟用逾期查驗單彙整信',
     })
     await waitFor(() => expect(global).toBeChecked())
     const urls = fetchMock.mock.calls.map((call) => String(call[0]))

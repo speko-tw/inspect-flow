@@ -106,8 +106,6 @@ def serialize_results(
     db: Session,
     results,
     user_id: UUID,
-    *,
-    office: bool = False,
 ) -> list[dict]:
     """CMV-R06：批次取實測值，明列可見欄位，避免關聯查詢隨項次增加。"""
     measurements = defaultdict(list)
@@ -125,13 +123,6 @@ def serialize_results(
                     "unit": value.unit,
                 }
             )
-    follow_ups = {}
-    if office and ids:
-        from app.services.result_deficiency_core import (
-            latest_follow_up_summaries,
-        )
-
-        follow_ups = latest_follow_up_summaries(db, ids)
     rendered = []
     for result in results:
         data = {
@@ -141,13 +132,7 @@ def serialize_results(
             "comment": result.comment,
             "na_reason": result.na_reason,
             "na_kind": result.na_kind,
-            # CMV-R06：保留舊現場頁使用的填寫者欄位；新頁同時讀取
-            # filled_by、judged_by 與 filled_by_me（SHT-R10）。
-            "recorded_by": {
-                "name_zh": result.filled_by_snapshot.get("name_zh"),
-                "is_me": result.filled_by_snapshot.get("user_id")
-                == str(user_id),
-            },
+            # 填寫者與判定者分開存快照（SHT-R10）。
             "filled_by": {
                 key: result.filled_by_snapshot.get(key)
                 for key in (
@@ -176,11 +161,6 @@ def serialize_results(
             "void_reason": result.void_reason,
             "updated_at": format_utc(result.updated_at),
         }
-        if office:
-            data["follow_up"] = follow_ups.get(
-                result.id,
-                {"status": "OPEN", "count": 0, "latest": None},
-            )
         rendered.append(data)
     return rendered
 
@@ -189,8 +169,6 @@ def read_results(
     db: Session,
     task: InspectionTask,
     user_id: UUID,
-    *,
-    office: bool = False,
 ) -> dict:
     """CMV-R06：從目前快照組作答表，未作答維持 null。"""
     rows = db.execute(
@@ -241,7 +219,7 @@ def read_results(
             InspectionResult.voided_at.is_(None),
         )
     ).all()
-    rendered = serialize_results(db, results, user_id, office=office)
+    rendered = serialize_results(db, results, user_id)
     by_point = {result["point_id"]: result for result in rendered}
     by_snapshot = defaultdict(list)
     for point in points:
@@ -285,9 +263,7 @@ def voided_results(
             InspectionResult.task_id == task.id,
             InspectionResult.voided_at.is_not(None),
         ),
-        serialize_batch=lambda rows: serialize_results(
-            db, rows, user_id, office=True
-        ),
+        serialize_batch=lambda rows: serialize_results(db, rows, user_id),
     )
 
 

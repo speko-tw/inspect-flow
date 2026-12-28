@@ -153,7 +153,7 @@ describe('稽核查詢頁', () => {
     fireEvent.click(screen.getByRole('button', { name: '查詢' }))
 
     expect(
-      await screen.findByText('新增分區', { selector: 'h2' }),
+      await screen.findByText('新增位置', { selector: 'h2' }),
     ).toBeVisible()
     expect(auditCalls).toBe(2)
     expect(fetcher.mock.calls.every(([, init]) => !init?.method)).toBe(true)
@@ -339,7 +339,7 @@ describe('稽核查詢頁', () => {
     })
 
     fireEvent.click(screen.getByRole('button', { name: '安娜．甲公司' }))
-    await screen.findByText('新增分區', { selector: 'h2' })
+    await screen.findByText('新增位置', { selector: 'h2' })
     fireEvent.click(screen.getByRole('button', { name: '測試返回' }))
     expect(await screen.findByText('安娜．甲公司')).toBeVisible()
     expect(screen.getByText('第二頁操作者')).toBeVisible()
@@ -371,7 +371,7 @@ describe('稽核查詢頁', () => {
     const fetcher = mockFetch()
     renderAuditLogPage()
     expect(
-      await screen.findByText('新增分區', { selector: 'h2' }),
+      await screen.findByText('新增位置', { selector: 'h2' }),
     ).toBeInTheDocument()
     expect(
       await screen.findByRole('option', { name: '班 (ben)' }),
@@ -508,7 +508,7 @@ describe('稽核查詢頁', () => {
   it('拒絕反向時間範圍且不送出查詢', async () => {
     const fetcher = mockFetch()
     renderAuditLogPage()
-    await screen.findByText('新增分區', { selector: 'h2' })
+    await screen.findByText('新增位置', { selector: 'h2' })
     const before = fetcher.mock.calls.length
     setDateTime('起始時間（含）', '2026-10-11T08:00')
     const toInput = setDateTime('結束時間（不含）', '2026-10-10T08:00')
@@ -524,7 +524,7 @@ describe('稽核查詢頁', () => {
     )
     expect(fetcher.mock.calls).toHaveLength(before)
     expect(
-      screen.getByText('新增分區', { selector: 'h2' }),
+      screen.getByText('新增位置', { selector: 'h2' }),
     ).toBeInTheDocument()
 
     setDateTime('起始時間（含）', '2026-10-09T08:00')
@@ -548,13 +548,13 @@ describe('稽核查詢頁', () => {
   it('事件類型是白話下拉，含「全部」，送出時仍傳事件碼', async () => {
     const fetcher = mockFetch()
     renderAuditLogPage()
-    await screen.findByText('新增分區', { selector: 'h2' })
+    await screen.findByText('新增位置', { selector: 'h2' })
     const select = screen.getByRole('combobox', { name: '事件類型' })
     expect(select).toHaveValue('')
     const options = within(select).getAllByRole('option')
     expect(options[0]).toHaveTextContent('全部')
     expect(
-      within(select).getByRole('option', { name: '新增分區' }),
+      within(select).getByRole('option', { name: '新增位置' }),
     ).toHaveValue('project_zone.created')
     expect(
       within(select).getByRole('option', { name: '停用或啟用人員' }),
@@ -597,7 +597,7 @@ describe('稽核查詢頁', () => {
   it('在第二頁更改篩選後重新查第一頁', async () => {
     const fetcher = mockFetch()
     renderAuditLogPage()
-    await screen.findByText('新增分區', { selector: 'h2' })
+    await screen.findByText('新增位置', { selector: 'h2' })
     fireEvent.click(screen.getByRole('button', { name: '下一頁' }))
     await screen.findByText('第 2 頁')
     fireEvent.change(screen.getByLabelText('事件類型'), {
@@ -630,7 +630,7 @@ describe('稽核查詢頁', () => {
 
     expect(await screen.findByRole('alert')).toHaveTextContent(message)
     expect(screen.queryByText('載入稽核紀錄中…')).toBeNull()
-    expect(screen.queryByText('新增分區', { selector: 'h2' })).toBeNull()
+    expect(screen.queryByText('新增位置', { selector: 'h2' })).toBeNull()
   })
 
   it('顯示空結果狀態', async () => {
@@ -706,7 +706,7 @@ it('T13：範本快照先顯示白話欄位，識別碼只在進階原文', asyn
   const changedName = within(column).getByRole('row', { name: /名稱/ })
   expect(changedName).toHaveTextContent('排水管坡度檢查（業主版）')
   expect(
-    within(column).getByRole('row', { name: /查核項次/ }),
+    within(column).getByRole('row', { name: /檢查項目/ }),
   ).toHaveTextContent('1 項')
   expect(within(column).queryByRole('row', { name: /順序/ })).toBeNull()
   expect(column.textContent).not.toMatch(/system_id|field_type|title/)
@@ -1033,7 +1033,7 @@ describe('稽核查詢頁：網址驅動與操作者彙總', () => {
       Response.json(auditLogOperatorPageFixture()),
     )
     renderWithProbe('/admin/audit-logs')
-    await screen.findByText('新增分區', { selector: 'h2' })
+    await screen.findByText('新增位置', { selector: 'h2' })
 
     const operatorsSegment = screen.getByRole('button', { name: /依操作者/ })
     operatorsSegment.focus()
@@ -1065,7 +1065,7 @@ describe('稽核查詢頁：網址驅動與操作者彙總', () => {
     link.focus()
     fireEvent.click(link)
 
-    await screen.findByText('新增分區', { selector: 'h2' })
+    await screen.findByText('新增位置', { selector: 'h2' })
     expect(document.activeElement).not.toBe(document.body)
     await waitForFocus(() => screen.getByText('本頁 1 筆紀錄'))
     expect(requestsTo(fetcher, '/roles')).toHaveLength(0)
@@ -1118,7 +1118,7 @@ describe('稽核查詢頁：網址驅動與操作者彙總', () => {
     mockFetch()
     renderWithProbe('/admin/audit-logs?view=all')
 
-    await screen.findByText('新增分區', { selector: 'h2' })
+    await screen.findByText('新增位置', { selector: 'h2' })
     expect(screen.queryByText(/的操作紀錄/)).toBeNull()
     expect(
       screen.queryByRole('button', { name: '‹ 返回操作者清單' }),
@@ -1205,7 +1205,7 @@ describe('稽核查詢頁：網址驅動與操作者彙總', () => {
   it('查詢成功後焦點留在查詢鈕，不移到結果狀態區', async () => {
     mockFetch()
     renderAuditLogPage()
-    await screen.findByText('新增分區', { selector: 'h2' })
+    await screen.findByText('新增位置', { selector: 'h2' })
     fireEvent.change(screen.getByLabelText('事件類型'), {
       target: { value: 'project_zone.updated' },
     })
@@ -1213,7 +1213,7 @@ describe('稽核查詢頁：網址驅動與操作者彙總', () => {
     submit.focus()
     fireEvent.click(submit)
 
-    await screen.findByText('新增分區', { selector: 'h2' })
+    await screen.findByText('新增位置', { selector: 'h2' })
     expect(document.activeElement).toBe(submit)
   })
 
@@ -1281,7 +1281,7 @@ describe('稽核查詢頁：網址驅動與操作者彙總', () => {
         : Response.json({}, { status: 500 })
     })
     renderWithProbe('/admin/audit-logs')
-    await screen.findByText('新增分區', { selector: 'h2' })
+    await screen.findByText('新增位置', { selector: 'h2' })
     fireEvent.change(screen.getByLabelText('事件類型'), {
       target: { value: 'project_zone.updated' },
     })
@@ -1289,7 +1289,7 @@ describe('稽核查詢頁：網址驅動與操作者彙總', () => {
     await waitFor(() => {
       expect(searchOf().get('event_type')).toBe('project_zone.updated')
     })
-    await screen.findByText('新增分區', { selector: 'h2' })
+    await screen.findByText('新增位置', { selector: 'h2' })
 
     const back = screen.getByRole('button', { name: '測試返回' })
     back.focus()
@@ -1317,7 +1317,7 @@ describe('稽核查詢頁：網址驅動與操作者彙總', () => {
   it('起訖時間永遠是 datetime-local：空值未聚焦顯示「不限」，聚焦或有值顯示原生欄位', async () => {
     mockFetch()
     renderAuditLogPage()
-    await screen.findByText('新增分區', { selector: 'h2' })
+    await screen.findByText('新增位置', { selector: 'h2' })
 
     const input = screen.getByLabelText('起始時間（含）')
     const control = input.closest('.audit-datetime-control') as HTMLElement
@@ -1328,6 +1328,10 @@ describe('稽核查詢頁：網址驅動與操作者彙總', () => {
     expect(within(control).getByText('不限')).toHaveAttribute(
       'aria-hidden',
       'true',
+    )
+    expect(within(control).getByText('不限')).toHaveAttribute(
+      'data-audit-ignore',
+      'Safari 原生空日期欄會覆蓋這個裝飾文字',
     )
     expect(screen.queryByRole('button', { name: '清除起始時間' })).toBeNull()
 
@@ -1344,7 +1348,7 @@ describe('稽核查詢頁：網址驅動與操作者彙總', () => {
   it('有值時顯示原生欄位；清除後焦點留在欄位並可再輸入，離開才顯示「不限」', async () => {
     mockFetch()
     renderAuditLogPage()
-    await screen.findByText('新增分區', { selector: 'h2' })
+    await screen.findByText('新增位置', { selector: 'h2' })
 
     const input = setDateTime('起始時間（含）', '2026-10-10T08:00')
     const control = input.closest('.audit-datetime-control') as HTMLElement
@@ -1369,7 +1373,7 @@ describe('稽核查詢頁：網址驅動與操作者彙總', () => {
   it('編輯中（含網址帶值後）清掉一段不會被換成「不限」', async () => {
     mockFetch()
     renderWithProbe('/admin/audit-logs?view=all&from=2026-10-10T00:00:00.000Z')
-    await screen.findByText('新增分區', { selector: 'h2' })
+    await screen.findByText('新增位置', { selector: 'h2' })
     const input = screen.getByLabelText('起始時間（含）') as HTMLInputElement
     expect(input.value).not.toBe('')
     input.focus()
@@ -1386,7 +1390,7 @@ describe('稽核查詢頁：網址驅動與操作者彙總', () => {
     const showPicker = installShowPicker()
     mockFetch()
     renderAuditLogPage()
-    await screen.findByText('新增分區', { selector: 'h2' })
+    await screen.findByText('新增位置', { selector: 'h2' })
     const input = screen.getByLabelText('起始時間（含）')
 
     fireEvent.pointerDown(input)
@@ -1402,7 +1406,7 @@ describe('稽核查詢頁：網址驅動與操作者彙總', () => {
     const showPicker = installShowPicker()
     mockFetch()
     renderAuditLogPage()
-    await screen.findByText('新增分區', { selector: 'h2' })
+    await screen.findByText('新增位置', { selector: 'h2' })
     const input = screen.getByLabelText('起始時間（含）')
 
     // 沒有 pointerdown 的 click（例如鍵盤或程式觸發）。
@@ -1422,7 +1426,7 @@ describe('稽核查詢頁：網址驅動與操作者彙總', () => {
   it('瀏覽器不支援 showPicker 或呼叫時丟錯，欄位仍可正常輸入', async () => {
     mockFetch()
     renderAuditLogPage()
-    await screen.findByText('新增分區', { selector: 'h2' })
+    await screen.findByText('新增位置', { selector: 'h2' })
     const input = screen.getByLabelText('起始時間（含）')
 
     // 不支援：HTMLInputElement 上沒有 showPicker。
@@ -1445,7 +1449,7 @@ describe('稽核查詢頁：網址驅動與操作者彙總', () => {
   it('網址帶起訖值，清空後離開欄位顯示「不限」，送出不再帶條件', async () => {
     const fetcher = mockFetch()
     renderWithProbe('/admin/audit-logs?view=all&from=2026-10-10T00:00:00.000Z')
-    await screen.findByText('新增分區', { selector: 'h2' })
+    await screen.findByText('新增位置', { selector: 'h2' })
     const input = screen.getByLabelText('起始時間（含）') as HTMLInputElement
     fireEvent.click(screen.getByRole('button', { name: '清除起始時間' }))
     fireEvent.blur(input)
@@ -1462,7 +1466,7 @@ describe('稽核查詢頁：網址驅動與操作者彙總', () => {
   it('起訖時間填值後送出的值不變，清除後不再帶條件', async () => {
     const fetcher = mockFetch()
     renderAuditLogPage()
-    await screen.findByText('新增分區', { selector: 'h2' })
+    await screen.findByText('新增位置', { selector: 'h2' })
     setDateTime('起始時間（含）', auditContract.local_from)
     fireEvent.click(screen.getByRole('button', { name: '查詢' }))
     await waitFor(() => {
@@ -1478,14 +1482,14 @@ describe('稽核查詢頁：網址驅動與操作者彙總', () => {
   it('事件類型下拉依類別分組，並涵蓋每個事件', async () => {
     mockFetch()
     renderAuditLogPage()
-    await screen.findByText('新增分區', { selector: 'h2' })
+    await screen.findByText('新增位置', { selector: 'h2' })
     const select = screen.getByRole('combobox', { name: '事件類型' })
     const groups = [...select.querySelectorAll('optgroup')]
     expect(groups.map((group) => group.label)).toEqual([
       '照片',
-      '任務與計畫',
-      '專案與查核項目',
-      '分區與角色',
+      '查驗單與計畫',
+      '專案與檢查表',
+      '位置與角色',
       '人員與帳號',
       '公司',
       '權限',
@@ -1518,7 +1522,7 @@ describe('稽核查詢頁：網址驅動與操作者彙總', () => {
     renderAuditLogPage()
 
     const row = (
-      await screen.findByText('新增分區', { selector: 'h2' })
+      await screen.findByText('新增位置', { selector: 'h2' })
     ).closest('tr') as HTMLElement
     const link = await within(row).findByRole('button', { name: '班' })
     expect(link).toBeVisible()
@@ -1567,7 +1571,7 @@ describe('稽核查詢頁：網址驅動與操作者彙總', () => {
     mockFetch()
     renderAuditLogPage()
     const row = (
-      await screen.findByText('新增分區', { selector: 'h2' })
+      await screen.findByText('新增位置', { selector: 'h2' })
     ).closest('tr') as HTMLElement
     expect(document.querySelector('.data-table-detail')).toBeNull()
     const toggle = within(row).getByRole('button', {
@@ -1590,7 +1594,7 @@ describe('稽核查詢頁：網址驅動與操作者彙總', () => {
     renderWithProbe(
       '/admin/audit-logs?view=all&event_type=project_zone.created',
     )
-    await screen.findByText('新增分區', { selector: 'h2' })
+    await screen.findByText('新增位置', { selector: 'h2' })
     const select = screen.getByRole('combobox', { name: '事件類型' })
     expect(select).toHaveValue('project_zone.created')
 
@@ -1613,7 +1617,7 @@ describe('稽核查詢頁：網址驅動與操作者彙總', () => {
     renderAuditLogPage([
       '/admin/audit-logs?view=all&event_type=future.unmapped',
     ])
-    await screen.findByText('新增分區', { selector: 'h2' })
+    await screen.findByText('新增位置', { selector: 'h2' })
     const select = screen.getByRole('combobox', { name: '事件類型' })
     expect(select).toHaveValue('future.unmapped')
     expect(

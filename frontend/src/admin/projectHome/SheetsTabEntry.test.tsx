@@ -15,8 +15,17 @@ import { WorkflowSummaryProvider } from './WorkflowSummaryProvider'
 
 const mocks = vi.hoisted(() => ({ getWorkflowSummary: vi.fn() }))
 vi.mock('./api', () => ({ getWorkflowSummary: mocks.getWorkflowSummary }))
-vi.mock('../progress/ProgressPage', () => ({
-  default: () => <p>進度頁內容</p>,
+vi.mock('../sheets/list/SheetListPage', () => ({
+  default: ({ canCreate }: { canCreate: boolean }) => (
+    <main>
+      <p>查驗單頁內容</p>
+      {canCreate && (
+        <a className="btn btn-primary" href="/projects/project-1/sheets/new">
+          ＋ 開查驗單
+        </a>
+      )}
+    </main>
+  ),
 }))
 
 // 四層角色逐層包含（inspection_* 的 min_role：read＝查閱人員起、
@@ -86,23 +95,16 @@ describe('查驗單頁籤的開單入口', () => {
     ROLES.flatMap((role) => STATES.map((state) => [role, state] as const)),
   )('%s × %s', async (role, state) => {
     renderSheets(role, state)
-    await screen.findByText('進度頁內容')
+    await screen.findByText('查驗單頁內容')
     const primary = screen.queryByRole('link', { name: /開查驗單/ })
-    const secondary = screen.getByRole('link', {
-      name: primary ? /開查驗單/ : '查看查核計畫',
-    })
-    expect(secondary).toHaveAttribute(
-      'href',
-      '/projects/project-1/sheets/planning',
-    )
     const canOpen =
       (role === 'engineer' || role === 'manager') && state === 'ACTIVE'
-    // 能開單且進行中：主按鈕；其餘一律有連結，但不是主按鈕。
+    // 只有能開單且專案進行中時才顯示開單主按鈕。
     expect(Boolean(primary)).toBe(canOpen)
-    expect(secondary.classList.contains('btn-primary')).toBe(canOpen)
-    expect(
-      screen.getAllByRole('link', { name: /開查驗單|查看查核計畫/ }),
-    ).toHaveLength(1)
+    if (primary) {
+      expect(primary).toHaveAttribute('href', '/projects/project-1/sheets/new')
+      expect(primary).toHaveClass('btn-primary')
+    }
   })
 
   it('canOpenSheet：沒有寫入權或專案不是進行中都不給主按鈕', () => {

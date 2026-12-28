@@ -129,6 +129,20 @@ def test_upgrade_head_creates_a_single_head_and_stamps_it(db_url):
     assert _stamped_version(db_url) == expected_head
 
 
+def test_report_m3_is_the_only_head_after_support_reports(db_url):
+    """RPT-R43：M3 接在報告支援 migration 後且沒有第二個 head。"""
+    cfg = _alembic_config()
+    script_dir = ScriptDirectory.from_config(cfg)
+    heads = script_dir.get_heads()
+    assert heads == ["c1172a1b2c3d"]
+    revision = script_dir.get_revision(heads[0])
+    assert revision is not None
+    assert revision.down_revision == "b1226a964001"
+
+    command.upgrade(cfg, "head")
+    assert _stamped_version(db_url) == "c1172a1b2c3d"
+
+
 def test_baseline_upgrade_creates_no_tables_besides_alembic_version(
     db_url,
 ):

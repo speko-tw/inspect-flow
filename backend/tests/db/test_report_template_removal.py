@@ -688,7 +688,7 @@ def _continuous_section() -> bytes:
             {"ITEM_FIELDS": frozenset()},
             _continuous_section(),
             "CONTINUOUS_SECTION_ON_ITEM_PAGE",
-            "樣板的檢查表中間有不換頁的分節，表頭和檢查項次會對不上",
+            "樣板的檢查表中間有不換頁的分節，表頭和檢查項目會對不上",
         ),
     ],
 )

@@ -460,8 +460,38 @@ def edited(content: dict, title: str | None = None, note: str | None = None):
 
 def source_item(admin: Raw, project: str, item_id: str) -> dict:
     """讀回來源專案項目，用於比對「提議不改來源」。"""
-    items = admin.call("GET", f"/projects/{project}/inspection-items")
+    items = admin.call(
+        "GET", f"/projects/{project}/inspection-items?include=points"
+    )
     return next(i for i in items["items"] if i["id"] == item_id)
+
+
+def edit_item(
+    admin: Raw, project: str, item_id: str, change: dict
+) -> tuple[int, object]:
+    """與介面相同的修改流程：讀內容版本、先預覽、再帶預覽憑證儲存。
+
+    沒有影響未完成單的修改仍要先預覽；這裡一律不更新現有查驗單。
+    """
+    path = f"/projects/{project}/inspection-items/{item_id}"
+    row = next(
+        i
+        for i in admin.call("GET", f"/projects/{project}/inspection-items")[
+            "items"
+        ]
+        if i["id"] == item_id
+    )
+    body = {**change, "content_version": row["content_version"]}
+    preview = admin.call("POST", path + ":preview-change", body)
+    return admin.req(
+        "PATCH",
+        path,
+        {
+            **body,
+            "preview_token": preview["preview_token"],
+            "apply_to_open_sheets": False,
+        },
+    )
 
 
 def scenario_ac33(f: Flow, base: str) -> None:
@@ -536,21 +566,33 @@ def scenario_ac34_ac43(f: Flow) -> None:
     project = f.project
     slope = "排水管坡度與吊架檢查"
     # 來源項目掛一筆現場任務，證明任務引用不被複製或改動。
-    plan = admin.call(
-        "POST", f"/projects/{project}/inspection-plans", {"name": "驗收計畫"}
-    )
     zone = admin.call("POST", f"/projects/{project}/zones", {"name": "驗收區"})
-    task = admin.call(
+    # 計畫已退場：以「開單」建立查驗單（Idempotency-Key 由呼叫端帶）。
+    created = admin.send(
         "POST",
-        f"/inspection-plans/{plan['id']}/tasks",
+        f"/projects/{project}/inspection-tasks:create-batch",
+        json.dumps(
+            {
+                "mode": "DRAFT",
+                "rows": [
+                    {
+                        "name": "驗收任務",
+                        "inspection_type": "TEST",
+                        "system": {"name": "DEMO"},
+                        "checklist_id": f.item(slope),
+                        "locations": [{"zone_id": zone["id"]}],
+                        "location_text": "A 棟",
+                        "assignee_id": f.w["users"]["field"]["id"],
+                    }
+                ],
+            }
+        ).encode(),
         {
-            "name": "驗收任務",
-            "item_ids": [f.item(slope)],
-            "zone_id": zone["id"],
-            "location_text": "A 棟",
-            "suggested_assignee_id": f.w["users"]["field"]["id"],
+            "Idempotency-Key": str(uuid.uuid4()),
+            "Content-Type": "application/json",
         },
     )
+    task = {"id": created["items"][0]["sheet"]["id"]}
     admin.call("POST", f"/inspection-tasks/{task['id']}:dispatch")
     f.s["field"].call("POST", f"/inspection-tasks/{task['id']}:start")
     original = source_item(admin, project, f.item(slope))
@@ -575,14 +617,11 @@ def scenario_ac34_ac43(f: Flow) -> None:
         and admin.call("GET", f"/inspection-tasks/{task['id']}")
         == task_before,
     )
-    status, _ = admin.req(
-        "PATCH",
-        f"/projects/{project}/inspection-items/{f.item(slope)}",
-        {
-            "title": "來源被改名",
-            "instruction": "來源被改說明",
-            "reinspect": False,
-        },
+    status, _ = edit_item(
+        admin,
+        project,
+        f.item(slope),
+        {"title": "來源被改名", "instruction": "來源被改說明"},
     )
     again = f.get("lin", detail["id"])
     check(
@@ -659,11 +698,7 @@ def scenario_ac34_ac43(f: Flow) -> None:
         "detail": approved,
         "revisions": f.revisions("wu", sug["id"]),
     }
-    admin.call(
-        "PATCH",
-        f"/projects/{project}/inspection-items/{f.item(title)}",
-        {"title": "核准後被改名", "reinspect": False},
-    )
+    edit_item(admin, project, f.item(title), {"title": "核准後被改名"})
     mid = admin.call("GET", f"/templates/{template_id}")
     gone, _ = admin.req(
         "DELETE", f"/projects/{project}/inspection-items/{f.item(title)}"

@@ -48,7 +48,7 @@ export function ReportTemplateCatalog() {
         <a href={exampleTemplateUrl()} download="自主檢查表示範樣板.docx">
           下載示範樣板
         </a>
-        照著改：表頭有分項、位置、日期與檢查人員，每個查核項目會各印一張。
+        照著改：表頭有分項、位置、日期與檢查人員，每個檢查表會各印一張。
       </p>
       {error && <Notice variant="error">{error}</Notice>}
       {feedback && <Notice>{feedback}</Notice>}

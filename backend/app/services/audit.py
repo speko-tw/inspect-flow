@@ -73,7 +73,8 @@ docstring for why.
 import logging
 import re
 import uuid
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Iterator, Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 from enum import StrEnum
@@ -606,6 +607,23 @@ def _format_actor_snapshot(session: Session, operator: User) -> str:
     return f"{name}．{company_name}"
 
 
+_BATCH_ACTOR_KEY = "batch_audit_actor_snapshots"
+
+
+@contextmanager
+def batch_actor_snapshots(session: Session) -> Iterator[None]:
+    """同一次批次操作共用操作者快照；不快取權限，退出即清除。"""
+    previous = session.info.get(_BATCH_ACTOR_KEY)
+    session.info[_BATCH_ACTOR_KEY] = {}
+    try:
+        yield
+    finally:
+        if previous is None:
+            session.info.pop(_BATCH_ACTOR_KEY, None)
+        else:
+            session.info[_BATCH_ACTOR_KEY] = previous
+
+
 def record_audit_event(
     session: Session,
     event_type: str,
@@ -726,7 +744,15 @@ def _record_audit_event(
             f"Audit operator {operator_id} does not exist"
         )
     if actor_snapshot is None:
-        actor_snapshot = _format_actor_snapshot(session, operator)
+        snapshots = session.info.get(_BATCH_ACTOR_KEY)
+        if snapshots is None:
+            actor_snapshot = _format_actor_snapshot(session, operator)
+        else:
+            if operator.id not in snapshots:
+                snapshots[operator.id] = _format_actor_snapshot(
+                    session, operator
+                )
+            actor_snapshot = snapshots[operator.id]
     log_values = dict(
         created_at=clock.utc_now(),
         created_by=operator.id,
@@ -1677,7 +1703,7 @@ register_audit_event(
     "report.form_updated",
     entity_type="report",
     kind=AuditEventKind.UPDATED,
-    fields=("name", "text_fields"),
+    fields=("name", "text_fields", "company_roles", "optional_pages"),
     always_recorded=("name", "text_fields"),
     nullable_fields=("name",),
     project_scoped=True,
@@ -1710,7 +1736,7 @@ register_audit_event(
     "report.revision_created",
     entity_type="report",
     kind=AuditEventKind.CREATED,
-    fields=("predecessor_id", "revision"),
+    fields=("predecessor_id", "revision", "letter", "send_no"),
     project_scoped=True,
 )
 register_audit_event(
@@ -1846,6 +1872,71 @@ for _batch_event, _batch_kind in (
     )
 
 
+# SHT-R52：修改與完成後更正基本資料；只列有變動的欄位前後值。
+_SHEET_EDIT_FIELDS = (
+    "name",
+    "system",
+    "phase",
+    "due_date",
+    "batch_id",
+    "zone_id",
+    "location_text",
+    "arrival_date",
+    "delivery_no",
+    "storage_location",
+    "received_qty",
+    "received_qty_unit",
+    "medium",
+    "test_pressure",
+)
+_SHEET_EDIT_NULLABLE = (
+    "phase",
+    "due_date",
+    "batch_id",
+    "zone_id",
+    "location_text",
+    "arrival_date",
+    "delivery_no",
+    "storage_location",
+    "received_qty",
+    "received_qty_unit",
+    "medium",
+    "test_pressure",
+)
+register_audit_event(
+    "inspection_task.updated",
+    entity_type="inspection_task",
+    kind=AuditEventKind.UPDATED,
+    fields=_SHEET_EDIT_FIELDS,
+    optional_fields=_SHEET_EDIT_FIELDS,
+    nullable_fields=_SHEET_EDIT_NULLABLE,
+    project_scoped=True,
+)
+_CORRECTED_FIELDS = (
+    "name",
+    "zone_id",
+    "location_text",
+    "arrival_date",
+    "delivery_no",
+    "received_qty",
+    "received_qty_unit",
+    "inspection_date",
+)
+register_audit_event(
+    "inspection_task.basics_corrected",
+    entity_type="inspection_task",
+    kind=AuditEventKind.UPDATED,
+    fields=(*_CORRECTED_FIELDS, "reason"),
+    optional_fields=_CORRECTED_FIELDS,
+    nullable_fields=(
+        *(name for name in _CORRECTED_FIELDS if name not in ("name",)),
+        "reason",
+    ),
+    always_recorded=("reason",),
+    project_scoped=True,
+)
+
+
 # 批次不適用會清掉尚未送出的草稿，件數必須與同筆交易一起留存。
 register_audit_event(
     "inspection_task.bulk_na",
@@ -1889,5 +1980,86 @@ register_audit_event(
     entity_type="project_zone",
     kind=AuditEventKind.DELETED,
     fields=("project_id", "name"),
+    project_scoped=True,
+)
+
+
+# SHT-R48：每張實際更新的單保留套用摘要與使用者選擇。
+register_audit_event(
+    "inspection_task.checklist_applied",
+    entity_type="inspection_task",
+    kind=AuditEventKind.UPDATED,
+    fields=(
+        "standard_revision",
+        "changes",
+        "apply_to_open_sheets",
+        "reinspect",
+    ),
+    always_recorded=(
+        "standard_revision",
+        "changes",
+        "apply_to_open_sheets",
+        "reinspect",
+    ),
+    nullable_fields=("reinspect",),
+    project_scoped=True,
+)
+
+register_audit_event(
+    "report.sent",
+    entity_type="report",
+    kind=AuditEventKind.CREATED,
+    fields=("letter", "send_no"),
+    project_scoped=True,
+)
+
+register_audit_event(
+    "report.owner_responded",
+    entity_type="report",
+    kind=AuditEventKind.CREATED,
+    fields=("letter", "send_no", "response", "reply_channel"),
+    nullable_fields=("reply_channel",),
+    project_scoped=True,
+)
+
+register_audit_event(
+    "report.paper_returned",
+    entity_type="report",
+    kind=AuditEventKind.CREATED,
+    fields=("letter", "send_no"),
+    project_scoped=True,
+)
+
+register_audit_event(
+    "report.print_ready_marked",
+    entity_type="report",
+    kind=AuditEventKind.CREATED,
+    fields=("letter", "send_no"),
+    project_scoped=True,
+)
+
+register_audit_event(
+    "report.event_voided",
+    entity_type="report",
+    kind=AuditEventKind.CREATED,
+    fields=("letter", "send_no", "voided_kind"),
+    project_scoped=True,
+)
+
+register_audit_event(
+    "report.default_template_changed",
+    entity_type="report",
+    kind=AuditEventKind.UPDATED,
+    fields=("default_template_id",),
+    nullable_fields=("default_template_id",),
+    project_scoped=True,
+)
+
+register_audit_event(
+    "report.number_start_changed",
+    entity_type="report",
+    kind=AuditEventKind.UPDATED,
+    fields=("report_number_start",),
+    nullable_fields=("report_number_start",),
     project_scoped=True,
 )

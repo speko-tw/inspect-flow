@@ -6,6 +6,7 @@
 """
 
 import json
+import re
 from io import BytesIO
 from pathlib import Path
 from uuid import UUID
@@ -135,10 +136,12 @@ def _expected(entries: list[dict]) -> dict:
         if row["selected"]
     }
     result: dict = {"items": [], "points": [], "photos": []}
+    photos_by_task: dict[str, list] = {}
     for item in _CONTRACT["items"]:
         if ("inspection_item", item["id"]) not in sent:
             continue
         result["items"].append(item["title"])
+        task_photos = photos_by_task.setdefault(item["task_id"], [])
         judged = {}
         for point in item["points"]:
             if ("inspection_point", point["id"]) not in sent:
@@ -154,15 +157,30 @@ def _expected(entries: list[dict]) -> dict:
             if ("evidence", photo["id"]) not in sent:
                 continue
             shown = [judged[x] for x in photo["point_ids"] if x in judged]
-            result["photos"].append(
-                {
-                    "項次": "、".join(str(n) for n, _ in shown) or "總覽",
-                    "結果": "、".join(x or "—" for _, x in shown) or "總覽",
-                    "註記": photo["caption"]
-                    if ("evidence_caption", photo["id"]) in sent
-                    else None,
-                }
+            task_photos.append(
+                (
+                    photo["overview"],
+                    {
+                        "項次": "、".join(str(n) for n, _ in shown) or "總覽",
+                        "結果": (shown[0][1] or "只記錄")
+                        if len(shown) == 1
+                        else "、".join(
+                            f"檢查項目 {n} {x or '只記錄'}" for n, x in shown
+                        )
+                        or None,
+                        "註記": photo["caption"]
+                        if ("evidence_caption", photo["id"]) in sent
+                        else None,
+                    },
+                )
             )
+    # RPT-R08：同張單的總覽先印，內部收錄節點不各印一份統計。
+    result["photos"] = [
+        values
+        for task_photos in photos_by_task.values()
+        for _, values in sorted(task_photos, key=lambda row: not row[0])
+    ]
+    result["sheet_count"] = len(photos_by_task)
     return result
 
 
@@ -172,29 +190,30 @@ def _document(env) -> dict:
     key = UUID(env["report"].preview_docx_storage_key)
     with LocalStorage(env["storage_root"]).open(key) as stream:
         document = Document(BytesIO(stream.read()))
-    points, photos, totals = [], [], []
+    points, photos = [], []
+    totals = [
+        p.text for p in document.paragraphs if p.text.startswith("統計：")
+    ]
     for table in document.tables:
         for row in table.rows:
             cells = row.cells
-            if cells[0].text.startswith("合計"):
-                totals.append(cells[0].text)
-            elif len(cells) == 7 and cells[0].text.isdigit():
+            if len(cells) == 6 and cells[0].text.isdigit():
                 marked = [
                     label
                     for label in _LABELS.values()
-                    if f"■{label}" in cells[4].text.replace(" ", "")
+                    if cells[4].text.startswith(label)
                 ]
                 points.append(
                     (int(cells[0].text), marked[0] if marked else None)
                 )
             else:
-                lines = [p.text for p in cells[-1].paragraphs]
+                lines = cells[-1].text.splitlines()
                 if lines and lines[0].startswith("照片 "):
                     values = dict(x.split("：", 1) for x in lines[1:])
                     photos.append(
                         {
-                            "項次": values["項次"],
-                            "結果": values["結果"].lstrip("▲ "),
+                            "項次": values["涵蓋檢查項目"],
+                            "結果": values.get("結果"),
                             "註記": values.get("註記"),
                         }
                     )
@@ -248,15 +267,28 @@ def test_screen_payload_snapshot_and_document_agree(env, ids):
         assert document["photos"] == want["photos"], name
         assert document["images"] == summary["photos"], name
         judged = [label for _, label in want["points"]]
-        assert sum("合計" in line for line in document["totals"]) == len(
-            items
-        ), name
+        assert len(document["totals"]) == want["sheet_count"], name
         for label in _LABELS.values():
-            printed = sum(
-                int(line.split(f"　{label} ")[1].split("　")[0])
-                for line in document["totals"]
-            )
+            printed = 0
+            for line in document["totals"]:
+                match = re.search(rf"(?:：|、){label} (\d+)", line)
+                assert match is not None, (name, label, line)
+                printed += int(match.group(1))
             assert printed == judged.count(label), (name, label)
+
+        recorded = sum(
+            int(value)
+            for line in document["totals"]
+            for value in re.findall(r"只記錄 (\d+)", line)
+        )
+        assert recorded == judged.count(None), name
+        assert sum(
+            int(value)
+            for line in document["totals"]
+            for value in re.findall(
+                r"(?:：|、)(?:符合|不符合|不適用|只記錄) (\d+)", line
+            )
+        ) == len(document["points"]), name
 
         # 重開：讀回的勾選與存進去的相同，提醒與畫面上的相同。
         assert {

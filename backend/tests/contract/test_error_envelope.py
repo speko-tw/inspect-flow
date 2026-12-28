@@ -82,11 +82,10 @@ ALLOWED_CODE_MENTIONS: frozenset[str] = frozenset(
         "backend/tests/contract/test_error_envelope.py",
         # Shared API response fixtures contain error.code values,
         # not a second hand-maintained error-code lookup table.
-        "frontend/src/admin/projectItems/fixtures/project-patch-bound-unit.json",
+        "backend/tests/fixtures/api-errors/project-patch-bound-unit.json",
         "frontend/src/admin/templates/fixtures/template-write-field-error.json",
-        # #451 規劃區段：前端測試重播這些 API 422 回應，並由後端契約
-        # 測試對照真實輸出。
-        "frontend/src/admin/planning/fixtures/name-too-long-422.json",
+        # 後端契約測試對照真實輸出的 API 422 回應。
+        "backend/tests/fixtures/api-errors/name-too-long-422.json",
         "backend/tests/fixtures/api-errors/task-location-validation-422.json",
         "backend/tests/fixtures/api-errors/task-assignee-validation-422.json",
         "backend/tests/fixtures/api-errors/task-cancel-validation-422.json",
@@ -123,7 +122,11 @@ def _is_table_like_line(line: str, code: str) -> bool:
     API-AC10c：呼叫參數或集合尾逗號不構成錯誤碼對照；CSV 需有值。
     一般內文提及錯誤碼不屬於另行維護的查找表。
     """
-    if line.lstrip().startswith("|") and code in line:
+    # 先排除不含完整代碼的行；後續 regex 只匹配同一個字面值。
+    # 大倉庫逐行遍歷所有代碼時，避免反覆編譯必定不匹配的 pattern。
+    if code not in line:
+        return False
+    if line.lstrip().startswith("|"):
         return True
 
     pattern = (

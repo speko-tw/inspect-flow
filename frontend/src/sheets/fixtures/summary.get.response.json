@@ -10,6 +10,7 @@
   "can_manage_lifecycle": true,
   "can_apply_templates": true,
   "can_view_intake_quantities": true,
+  "viewer_project_role": "manager",
   "viewer_permission_codes": ["inspection_task.read"],
   "member_count": 5,
   "inspection_item_count": 3,
@@ -80,7 +81,8 @@
       "id": "6c1f0e0a-0000-4000-8000-0000000002bd",
       "number": "DEMO-RPT-001",
       "issued_at": "2026-12-23T09:00:00Z"
-    }
+    },
+    "print_ready": 0
   },
   "onboarding": {
     "has_members": true,

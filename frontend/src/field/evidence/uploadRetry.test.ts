@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from 'vitest'
 
 import { HttpError } from '../../http'
+import { ContractError } from '../../sheets/contract'
+import { UnreadableResponseError } from '../../sheets/writeGuard'
 import {
   BASE_DELAY_MS,
   MAX_AUTO_RETRIES,
@@ -21,6 +23,9 @@ describe('可重試的失敗分類（FEV-R08）', () => {
     [new HttpError(403, 'permission.denied'), false],
     [new HttpError(409, 'evidence.requirement_changed'), false],
     [new HttpError(404), false],
+    // 已送出但回應讀不懂：自動再傳只會多送一張，改手動重送確認。
+    [new UnreadableResponseError('Photo upload'), false],
+    [new ContractError('UploadResponse', ['x']), false],
   ])('%s → %s', (error, expected) => {
     expect(isRetryable(error)).toBe(expected)
   })

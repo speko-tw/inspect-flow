@@ -5,6 +5,106 @@ import { parseBatchRows } from './batchRows'
 const paste = (header: string[], row: string[]) =>
   parseBatchRows([header.join('\t'), row.join('\t')].join('\n'))
 
+describe('#1305 D2 保留檢查表格式欄位與名稱別名', () => {
+  it('解析貼上格式文件的八欄範例並保留實測與選填資料', () => {
+    const parsed = parseBatchRows(
+      [
+        [
+          '項次名稱',
+          '判定',
+          '標準內容',
+          '單位',
+          '照片至少',
+          '說明',
+          '實測欄',
+          '選填',
+        ].join('\t'),
+        ['鋼筋間距', '數值', '≥ 20', 'mm', '2', '抽查位置', '數值', '是'].join(
+          '\t',
+        ),
+      ].join('\n'),
+      { sheetFormat: true },
+    )
+
+    expect(parsed.parseError).toBeUndefined()
+    expect(parsed.columns).toEqual([
+      'title',
+      'judgment',
+      'standard',
+      'unit',
+      'photos',
+      'instruction',
+      'measurement',
+      'optional',
+    ])
+    expect(parsed.rows[0]).toMatchObject({
+      title: '鋼筋間距',
+      judgment: 'numeric',
+      standard: '≥ 20',
+      unit: 'mm',
+      photos: '2',
+      instruction: '抽查位置',
+      measurement: '數值',
+      optional: '是',
+    })
+    expect(parsed.issues).toEqual([])
+  })
+
+  it('略過序號欄並保留檢查項目名稱與檢查表欄位', () => {
+    const parsed = parseBatchRows(
+      [
+        [
+          '序號',
+          '檢查項目名稱',
+          '判定',
+          '標準內容',
+          '單位',
+          '照片至少',
+          '說明',
+          '實測欄',
+          '選填',
+        ].join('\t'),
+        [
+          '7',
+          '橋面坡度',
+          '數值',
+          '≤ 2.5',
+          '%',
+          '1',
+          '施工完成後量測',
+          '數值',
+          '否',
+        ].join('\t'),
+      ].join('\n'),
+      { sheetFormat: true },
+    )
+
+    expect(parsed.parseError).toBeUndefined()
+    expect(parsed.columns).toEqual([
+      'skip',
+      'title',
+      'judgment',
+      'standard',
+      'unit',
+      'photos',
+      'instruction',
+      'measurement',
+      'optional',
+    ])
+    expect(parsed.rows[0]).toMatchObject({
+      title: '橋面坡度',
+      judgment: 'numeric',
+      standard: '≤ 2.5',
+      unit: '%',
+      photos: '1',
+      instruction: '施工完成後量測',
+      measurement: '數值',
+      optional: '否',
+    })
+    expect(parsed.issues).toEqual([])
+  })
+})
+
 describe('#1249 R3 弱別名只在沒有衝突時自動對應', () => {
   it.each([
     {

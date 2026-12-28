@@ -53,6 +53,26 @@ describe('後端同源的 mock 請求驗證', () => {
     )
   })
 
+  it('required 缺漏回 field.required，型別錯誤與多餘欄位維持 field.invalid', () => {
+    for (const [model, body, path, code] of [
+      [
+        'ChecklistPreviewBody',
+        { title: 'DEMO' },
+        '/content_version',
+        'field.required',
+      ],
+      ['SheetPatch', {}, '/expected_row_version', 'field.required'],
+      ['ZonePatch', { is_active: 'true' }, '/is_active', 'field.invalid'],
+      ['ZoneCreate', { name: 'DEMO', extra: true }, '/extra', 'field.invalid'],
+    ] as const) {
+      expect(() => validateInput(model, body)).toThrow(
+        expect.objectContaining({
+          fields: [expect.objectContaining({ path, code })],
+        }),
+      )
+    }
+  })
+
   it('同時正規化可空分支、子物件與陣列內的 trimmed 欄位', () => {
     expect(
       validateInput('ZoneBatchCreate', {

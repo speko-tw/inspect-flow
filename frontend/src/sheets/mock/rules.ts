@@ -191,6 +191,8 @@ export function presentSheet(
       total: deficiencies.length,
       open: openDeficiencyCount(deficiencies),
     },
+    // 模擬環境沒有跨項共用的照片，以各項照片數加總代替去重後總數。
+    photo_count: points.reduce((sum, point) => sum + point.photo_count, 0),
     has_record: hasRecord,
     overdue: { is_overdue: overdueDays > 0, days: Math.max(0, overdueDays) },
     report_refs: live,

@@ -34,6 +34,7 @@ from app.services.evidence_labels import (
     field_upload_time,
     system_labelled_photo_ids,
     uploader_display_name,
+    wire_labels,
     with_system_uploader,
 )
 
@@ -298,7 +299,7 @@ def _resolved_labels(evidence: Evidence, system_ids: set[UUID]) -> dict:
     ):
         if source in overrides:
             labels[target] = overrides[source]
-    return labels
+    return wire_labels(labels)
 
 
 def serialize_photos(
@@ -320,6 +321,9 @@ def serialize_photos(
     access = calculate_effective_access(
         db, user_id=user_id, project_id=task.project_id
     )
+    can_edit = access.is_admin or "evidence.manage" in (
+        access.project_permissions
+    )
     references = photo_report_references(
         db,
         identifiers,
@@ -340,7 +344,10 @@ def serialize_photos(
         select(
             EvidencePointLink.evidence_id, EvidencePointLink.source_point_id
         )
-        .where(EvidencePointLink.evidence_id.in_(identifiers))
+        .where(
+            EvidencePointLink.evidence_id.in_(identifiers),
+            EvidencePointLink.voided_at.is_(None),
+        )
         .order_by(EvidencePointLink.source_point_id)
     ):
         links[photo_id].append(str(point_id))
@@ -372,6 +379,7 @@ def serialize_photos(
                 ),
             )
             .where(Evidence.id.in_(identifiers))
+            .where(EvidencePointLink.voided_at.is_(None))
             .order_by(Evidence.id, TaskSnapshotPoint.sequence)
         )
         for photo_id, sequence in rows:
@@ -455,7 +463,13 @@ def serialize_photos(
                             "height": variant.height,
                             "byte_size": variant.byte_size,
                             "sha256": variant.sha256,
-                            "edit_params": variant.edit_params,
+                            # 編修參數只給能編修的人（工程師以上）；查核與
+                            # 查閱人員看圖與說明就夠，不需要知道怎麼修的。
+                            **(
+                                {"edit_params": variant.edit_params}
+                                if can_edit
+                                else {}
+                            ),
                         }
                         for name, variant in versions.items()
                     },

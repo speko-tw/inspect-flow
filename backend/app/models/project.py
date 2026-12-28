@@ -1,8 +1,9 @@
 """專案的業務欄位與長度檢查（DOM-R40～R44、DOM-R76）。"""
 
+import uuid
 from datetime import date, datetime
 
-from sqlalchemy import CheckConstraint, Date, Integer, String, text
+from sqlalchemy import CheckConstraint, Date, ForeignKey, Integer, String, text
 from sqlalchemy.orm import Mapped, mapped_column, validates
 
 from app.company_roles import (
@@ -59,6 +60,10 @@ class Project(AuditMixin, TimestampedBase):
             name="lifecycle_state",
         ),
         CheckConstraint("lifecycle_revision >= 0", name="lifecycle_revision"),
+        CheckConstraint(
+            "report_number_start IS NULL OR report_number_start >= 1",
+            name="report_number_start_positive",
+        ),
     )
     # DOM-R94：server_default 讓歷史 migration 可省略新增欄位。
     lifecycle_state: Mapped[str] = mapped_column(
@@ -93,6 +98,14 @@ class Project(AuditMixin, TimestampedBase):
         BoundedString(COMPANY_ROLE_MAX_LENGTH, _check_company_role),
         nullable=False,
         server_default=DEFAULT_COMPANY_ROLE,
+    )
+    # RPT-R37：預設樣板由報告 service 驗證可見範圍。
+    default_report_template_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("report_templates.id", ondelete="RESTRICT"),
+        server_default=text("NULL"),
+    )
+    report_number_start: Mapped[int | None] = mapped_column(
+        Integer, server_default=text("NULL")
     )
     planned_start_date: Mapped[date | None] = mapped_column(
         Date, nullable=True

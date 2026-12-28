@@ -42,6 +42,7 @@ export type RowActions = {
 
 type PointRowViewProps = {
   row: PointRow
+  sheetFormat?: boolean
   /** 在目前可見列清單中的位置，用於「第 N 項」。 */
   index: number
   /** 表格模式的空白尾列。 */
@@ -74,6 +75,7 @@ function sameRowErrors(left: RowErrors, right: RowErrors): boolean {
 
 function PointRowViewBase({
   row,
+  sheetFormat = false,
   index,
   tail,
   card,
@@ -84,13 +86,19 @@ function PointRowViewBase({
   actions,
   onBlurValidate,
 }: PointRowViewProps) {
-  const accessibleRow = tail ? '新檢查項目' : `第 ${index + 1} 項`
+  const accessibleRow = tail
+    ? sheetFormat
+      ? '新檢查項目'
+      : '新項次'
+    : `第 ${index + 1} 項`
   const fields = POINT_COLUMNS.map((column) => {
+    const label =
+      sheetFormat && column.key === 'title' ? '檢查項目' : column.label
     const key = column.key
     const error = rowErrors[key]
     const common = {
       id: controlId(row.id, key),
-      'aria-label': `${column.label} ${accessibleRow}`,
+      'aria-label': `${label} ${accessibleRow}`,
       'aria-invalid': Boolean(error),
       'aria-required': REQUIRED_FIELDS.includes(key) || undefined,
       'aria-describedby':
@@ -115,7 +123,7 @@ function PointRowViewBase({
         <select
           {...common}
           onChange={(event) => actions.update(row.id, key, event.target.value)}
-          value={row.judgment}
+          value={sheetFormat ? row.judgment || 'none' : row.judgment}
         >
           <option value="">請選擇</option>
           <option value="none">無</option>
@@ -146,7 +154,9 @@ function PointRowViewBase({
                   ? '輸入文字條件'
                   : '—'
               : key === 'title' && tail && !blocked
-                ? '輸入檢查項目名稱，自動新增下一列'
+                ? sheetFormat
+                  ? '輸入檢查項目，自動新增下一列'
+                  : '輸入項次名稱，自動新增下一列'
                 : undefined
           }
           type={key === 'photos' ? 'number' : 'text'}
@@ -248,7 +258,9 @@ function PointRowViewBase({
                 key={column.key}
               >
                 <label htmlFor={controlId(row.id, column.key)}>
-                  {column.label}
+                  {sheetFormat && column.key === 'title'
+                    ? '檢查項目'
+                    : column.label}
                   {REQUIRED_FIELDS.includes(column.key) && (
                     <>
                       {' '}
@@ -287,6 +299,7 @@ export const PointRowView = memo(
   PointRowViewBase,
   (previous, next) =>
     previous.row === next.row &&
+    previous.sheetFormat === next.sheetFormat &&
     previous.index === next.index &&
     previous.tail === next.tail &&
     previous.card === next.card &&

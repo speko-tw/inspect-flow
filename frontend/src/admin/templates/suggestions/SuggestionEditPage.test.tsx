@@ -246,6 +246,49 @@ describe('TPL-R32 審核者修改待審內容', () => {
     expect(saveRevision).toHaveBeenCalledTimes(1)
   })
 
+  it('核對後狀態已被處理時保留未存草稿供唯讀查看', async () => {
+    const { detail, revisions } = returnedCase()
+    vi.mocked(saveRevision).mockRejectedValue(
+      new SuggestionWriteTimeoutError(),
+    )
+    renderEdit('mine', LIN.id, detail, revisions)
+    await screen.findByText(/目前已存第 1 版/)
+    fireEvent.change(titleInput(), { target: { value: '仍要保留的草稿' } })
+    fireEvent.click(screen.getByRole('button', { name: '儲存新版本' }))
+    const lock = await screen.findByRole('region', { name: '寫入結果核對' })
+
+    const freshRevision = makeRevision(2, {
+      content: makeContent({ title: '伺服器已處理的版本' }),
+    })
+    const fresh = makeDetail({
+      status: 'APPROVED',
+      current_revision: freshRevision,
+      current_revision_id: freshRevision.id,
+      revision_no: freshRevision.revision_no,
+    })
+    vi.mocked(getSuggestion).mockResolvedValue(fresh)
+    vi.mocked(listRevisions).mockResolvedValue([freshRevision])
+    fireEvent.click(
+      within(lock).getByRole('button', { name: '重新讀取最新建議資料' }),
+    )
+
+    expect(
+      await screen.findByText(
+        '這件建議已由其他人處理；未儲存草稿保留在下方供查看與複製，目前不能再儲存。',
+      ),
+    ).toBeVisible()
+    const draftCopy = screen.getByRole('textbox', {
+      name: '未儲存草稿（唯讀，可複製）',
+    })
+    expect(draftCopy).toHaveAttribute('readonly')
+    const copyableText = (draftCopy as HTMLTextAreaElement).value
+    expect(copyableText).toContain('仍要保留的草稿')
+    expect(copyableText).toContain('檢查項目 1：鋼筋間距')
+    expect(copyableText).toContain('間距（number、mm）')
+    expect(screen.queryByRole('button', { name: '儲存新版本' })).toBeNull()
+    expect(saveRevision).toHaveBeenCalledTimes(1)
+  })
+
   it('後端 422 把錯誤貼在對應欄位並保留草稿', async () => {
     const { detail, revisions } = pendingCase()
     vi.mocked(saveRevision).mockRejectedValue(
@@ -510,7 +553,7 @@ it('#1254 R1 審核建議貼上後檢查項目存在且實際儲存新版', asyn
   fireEvent.change(within(dialog).getByLabelText('貼上表格資料內容'), {
     target: { value: '檢查項目\t檢查標準\t照片至少\nDEMO 新管路\t無漏水\t5' },
   })
-  fireEvent.click(within(dialog).getByRole('button', { name: '加入檢查項目' }))
+  fireEvent.click(within(dialog).getByRole('button', { name: '加入項次' }))
   expect(screen.getByDisplayValue('DEMO 新管路')).toBeInTheDocument()
   fireEvent.click(screen.getByRole('button', { name: '儲存新版本' }))
   await waitFor(() => expect(saveRevision).toHaveBeenCalled())

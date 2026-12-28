@@ -11,6 +11,8 @@ export interface MatrixCell {
   total: number
   /** 有缺失的張數；0 或不給就不顯示紅字。 */
   defects?: number
+  /** 尚未完成的草稿張數。 */
+  draft?: number | null
 }
 
 export interface MatrixRow {
@@ -25,6 +27,9 @@ function add(a: MatrixCell, b: MatrixCell | undefined): MatrixCell {
     done: a.done + b.done,
     total: a.total + b.total,
     defects: (a.defects ?? 0) + (b.defects ?? 0),
+    ...(a.draft != null || b.draft != null
+      ? { draft: (a.draft ?? 0) + (b.draft ?? 0) }
+      : {}),
   }
 }
 
@@ -39,23 +44,49 @@ export function sumCells(
 
 function describe(cell: MatrixCell): string {
   const defects = cell.defects ? `，缺失 ${cell.defects} 張` : ''
-  return `${cell.total} 張裡完成 ${cell.done} 張${defects}`
+  const done = cell.total > 0 ? `${cell.total} 張裡完成 ${cell.done} 張` : ''
+  const draft = cell.draft ? `，草稿 ${cell.draft} 張` : ''
+  return `${done}${defects}${draft}`.replace(/^，/, '')
 }
 
 /** 一格的內容：「n/m」與有缺失時的紅字。 */
 function Fraction({ cell }: { cell: MatrixCell }) {
   return (
     <>
-      <span className={styles.matrixLine}>
-        <span className={styles.matrixFraction}>
-          <NoBreak>
-            {cell.done}/{cell.total}
-          </NoBreak>
+      {cell.total > 0 && (
+        <span className={styles.matrixLine}>
+          <span className={styles.matrixFraction}>
+            <NoBreak>
+              {cell.done}/{cell.total}
+            </NoBreak>
+          </span>
         </span>
-      </span>
-      {cell.defects ? (
-        <span className={styles.matrixDefects}>
-          <NoBreak>缺失 {cell.defects}</NoBreak>
+      )}
+      {cell.defects || cell.draft ? (
+        <span
+          style={{
+            display: 'flex',
+            justifyContent: 'center',
+            gap: 'var(--space-1)',
+            flexWrap: 'nowrap',
+          }}
+        >
+          {cell.defects ? (
+            <span className={styles.matrixDefects}>
+              <NoBreak>缺失 {cell.defects}</NoBreak>
+            </span>
+          ) : null}
+          {cell.draft ? (
+            <small
+              style={{
+                color: 'var(--color-text-secondary)',
+                fontSize: 'var(--font-size-micro)',
+                whiteSpace: 'nowrap',
+              }}
+            >
+              草稿 {cell.draft}
+            </small>
+          ) : null}
         </span>
       ) : null}
     </>
@@ -148,7 +179,8 @@ export function ProgressMatrix({
                     cell !== undefined &&
                     cell.total > 0 &&
                     cell.done === cell.total &&
-                    !cell.defects
+                    !cell.defects &&
+                    !(cell.draft ?? 0)
                   const className = [
                     styles.matrixChip,
                     complete ? styles.matrixChipDone : '',

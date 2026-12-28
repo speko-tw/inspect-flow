@@ -1,11 +1,13 @@
 // 使用者與公司管理 API（DOM-R04、DOM-R05、DOM-R06、DOM-R14）。
 
 import {
+  RequestTimeoutError,
   errorDetailStrings,
   httpErrorMessage,
   listAllPages as listAllHttpPages,
   request as httpRequest,
   type PageParams,
+  type RequestOptions,
 } from '../http'
 import { ManagementApiError } from '../shared/managementApiError'
 
@@ -270,8 +272,48 @@ export interface BatchUserStatusInput {
   restore?: BatchUserStatusItem[]
 }
 
-export function request<T>(path: string, init?: RequestInit): Promise<T> {
-  return httpRequest<T>(path, init, ManagementApiError)
+export function request<T>(
+  path: string,
+  init?: RequestInit,
+  options?: RequestOptions,
+): Promise<T> {
+  return httpRequest<T>(path, init, ManagementApiError, options)
+}
+
+/** 人員與公司頁寫入的期限：超過就說「還不確定有沒有存到」，不自動重送。 */
+export const WRITE_TIMEOUT_MS = 30_000
+
+/** 寫入請求：同 `request`，但有期限；逾時丟 `RequestTimeoutError`。 */
+export function writeRequest<T>(path: string, init: RequestInit): Promise<T> {
+  return httpRequest<T>(path, init, ManagementApiError, {
+    timeoutMs: WRITE_TIMEOUT_MS,
+  })
+}
+
+/**
+ * 逾時後結果不明、重按會重複影響的寫入：重新讀取確認之前不准再送，
+ * 避免多建帳號、重複操作邀請，或重設兩次讓第一組密碼白費。
+ */
+const unsureWrites = new Set<string>()
+
+async function guardedWrite<T>(
+  key: string,
+  run: () => Promise<T>,
+): Promise<T> {
+  if (unsureWrites.has(key)) throw new RequestTimeoutError('POST')
+  try {
+    return await run()
+  } catch (error) {
+    if (error instanceof RequestTimeoutError) unsureWrites.add(key)
+    throw error
+  }
+}
+
+/** 重新讀取到這個人（或人員清單）後，才解開結果不明的鎖。 */
+function confirmedByRead(prefix: string) {
+  for (const key of [...unsureWrites]) {
+    if (key.startsWith(prefix)) unsureWrites.delete(key)
+  }
 }
 
 /** 走完分頁，失敗拋 `ManagementApiError`（其他功能區共用）。 */
@@ -298,21 +340,26 @@ function listPath(path: string, options: ListPageOptions = {}): string {
 export function listUsersPage(
   options: ListPageOptions = {},
 ): Promise<UserPage> {
-  return request(listPath('/users', options))
+  return request<UserPage>(listPath('/users', options)).then((page) => {
+    confirmedByRead('create:')
+    return page
+  })
 }
 
 export function createUser(input: UserInput): Promise<CreatedUser> {
-  return request('/users', {
-    method: 'POST',
-    body: JSON.stringify(input),
-  })
+  return guardedWrite(`create:${input.username}`, () =>
+    writeRequest<CreatedUser>('/users', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    }),
+  )
 }
 
 export function updateUser(
   id: string,
   input: Partial<UserInput>,
 ): Promise<UserDetail> {
-  return request(`/users/${id}`, {
+  return writeRequest(`/users/${id}`, {
     method: 'PATCH',
     body: JSON.stringify(input),
   })
@@ -327,14 +374,23 @@ export function overrideUserEmail(
   id: string,
   email: string,
 ): Promise<UserDetail> {
-  return request(`/users/${encodeURIComponent(id)}/email-overrides`, {
-    method: 'POST',
-    body: JSON.stringify({ email, confirm: true }),
-  })
+  return guardedWrite(`email-override:${id}`, () =>
+    writeRequest(`/users/${encodeURIComponent(id)}/email-overrides`, {
+      method: 'POST',
+      body: JSON.stringify({ email, confirm: true }),
+    }),
+  )
 }
 
 export function getUser(id: string): Promise<UserDetail> {
-  return request(`/users/${encodeURIComponent(id)}`)
+  return request<UserDetail>(`/users/${encodeURIComponent(id)}`).then(
+    (user) => {
+      confirmedByRead(`invite:${id}`)
+      confirmedByRead(`reset:${id}`)
+      confirmedByRead(`email-override:${id}`)
+      return user
+    },
+  )
 }
 
 export function linkUserCompany(
@@ -342,7 +398,7 @@ export function linkUserCompany(
   companyId: string | null,
   fields: Pick<UserInput, 'department' | 'location' | 'employee_no'> = {},
 ): Promise<UserDetail> {
-  return request(`/users/${id}/company`, {
+  return writeRequest(`/users/${id}/company`, {
     method: 'PUT',
     body: JSON.stringify({ company_id: companyId, ...fields }),
   })
@@ -352,7 +408,7 @@ export function setUserAdmin(
   id: string,
   isAdmin: boolean,
 ): Promise<UserDetail> {
-  return request(`/users/${id}/admin`, {
+  return writeRequest(`/users/${id}/admin`, {
     method: 'PUT',
     body: JSON.stringify({ is_admin: isAdmin }),
   })
@@ -370,7 +426,7 @@ export function setUserManagementRights(
   id: string,
   managementRights: UserManagementRights,
 ): Promise<UserManagementRightsResponse> {
-  return request(`/users/${encodeURIComponent(id)}/management-rights`, {
+  return writeRequest(`/users/${encodeURIComponent(id)}/management-rights`, {
     method: 'PUT',
     body: JSON.stringify(managementRights),
   })
@@ -390,7 +446,7 @@ export function setUserActive(
   id: string,
   isActive: boolean,
 ): Promise<UserDetail> {
-  return request(`/users/${id}/active`, {
+  return writeRequest(`/users/${id}/active`, {
     method: 'PUT',
     body: JSON.stringify({ is_active: isActive }),
   })
@@ -400,7 +456,7 @@ export function setUserActive(
 export function setUsersActiveStatus(
   input: BatchUserStatusInput,
 ): Promise<{ items: User[] }> {
-  return request('/users:batch-active-status', {
+  return writeRequest('/users:batch-active-status', {
     method: 'POST',
     body: JSON.stringify(input),
   })
@@ -410,30 +466,41 @@ export function setUsersActiveStatus(
 export function resetUserTemporaryPassword(
   id: string,
 ): Promise<TemporaryPasswordReset> {
-  return request(`/users/${id}/temporary-password`, { method: 'POST' })
+  return guardedWrite(`reset:${id}`, () =>
+    writeRequest<TemporaryPasswordReset>(`/users/${id}/temporary-password`, {
+      method: 'POST',
+    }),
+  )
 }
 
 /** AUT-R62：寄送或重寄邀請；舊連結立即失效，回應不含連結。 */
 export function sendInvitation(id: string): Promise<UserDetail> {
-  return request(`/users/${encodeURIComponent(id)}/invitations`, {
-    method: 'POST',
-  })
+  return guardedWrite(`invite:${id}`, () =>
+    writeRequest<UserDetail>(`/users/${encodeURIComponent(id)}/invitations`, {
+      method: 'POST',
+    }),
+  )
 }
 
 /** AUT-R62：撤銷邀請；帳號維持待接受。 */
 export function revokeInvitation(id: string): Promise<void> {
-  return request(`/users/${encodeURIComponent(id)}/invitations`, {
-    method: 'DELETE',
-  })
+  return guardedWrite(`invite:${id}`, () =>
+    writeRequest(`/users/${encodeURIComponent(id)}/invitations`, {
+      method: 'DELETE',
+    }),
+  )
 }
 
 /** AUT-R46：邀請寄不到時改用臨時密碼，只回傳一次。 */
 export function switchInvitationToTemporaryPassword(
   id: string,
 ): Promise<TemporaryPasswordReset> {
-  return request(`/users/${encodeURIComponent(id)}/invitation-fallback`, {
-    method: 'POST',
-  })
+  return guardedWrite(`reset:${id}`, () =>
+    writeRequest<TemporaryPasswordReset>(
+      `/users/${encodeURIComponent(id)}/invitation-fallback`,
+      { method: 'POST' },
+    ),
+  )
 }
 
 export function getDeactivationCheck(id: string): Promise<DeactivationCheck> {
@@ -455,7 +522,7 @@ export function reactivateUser(
     restore_all?: boolean
   },
 ): Promise<User> {
-  return request(`/users/${id}:reactivate`, {
+  return writeRequest(`/users/${id}:reactivate`, {
     method: 'POST',
     body: JSON.stringify({ restore }),
   })
@@ -468,11 +535,18 @@ export function listUnmanagedProjects(): Promise<UnmanagedProject[]> {
 export function listCompaniesPage(
   options: ListPageOptions = {},
 ): Promise<Page<CompanyListItem>> {
-  return request(listPath('/companies', options))
+  return request<Page<CompanyListItem>>(listPath('/companies', options)).then(
+    (page) => {
+      confirmedByRead('create-company:')
+      return page
+    },
+  )
 }
 
 export async function listCompanies(): Promise<Company[]> {
-  return listAllPages('/companies')
+  const companies = await listAllPages<Company>('/companies')
+  confirmedByRead('create-company:')
+  return companies
 }
 
 /** DOM-R32：以公司自己的網址讀取詳情，不受清單搜尋或分頁範圍影響。 */
@@ -486,14 +560,16 @@ export function getCompanyUsers(id: string): Promise<CompanyUsersResponse> {
 }
 
 export function createCompany(name: string): Promise<Company> {
-  return request('/companies', {
-    method: 'POST',
-    body: JSON.stringify({ name }),
-  })
+  return guardedWrite(`create-company:${name}`, () =>
+    writeRequest('/companies', {
+      method: 'POST',
+      body: JSON.stringify({ name }),
+    }),
+  )
 }
 
 export function renameCompany(id: string, name: string): Promise<Company> {
-  return request(`/companies/${id}`, {
+  return writeRequest(`/companies/${id}`, {
     method: 'PATCH',
     body: JSON.stringify({ name }),
   })
@@ -504,7 +580,7 @@ export function setCompanyActive(
   isActive: boolean,
   disableUserIds: string[] = [],
 ): Promise<Company> {
-  return request(`/companies/${id}/active`, {
+  return writeRequest(`/companies/${id}/active`, {
     method: 'PUT',
     body: JSON.stringify({
       is_active: isActive,
@@ -517,7 +593,7 @@ export function setCompanyActive(
 export function setCompaniesStatus(
   items: BatchCompanyStatusItem[],
 ): Promise<{ items: Company[] }> {
-  return request('/companies:batch-status', {
+  return writeRequest('/companies:batch-status', {
     method: 'POST',
     body: JSON.stringify({ items }),
   })

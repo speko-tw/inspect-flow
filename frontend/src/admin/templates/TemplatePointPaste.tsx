@@ -1,3 +1,4 @@
+import { newIdempotencyKey } from '../../field/uploadQueue/idempotencyKey'
 import { useState } from 'react'
 
 import type { InspectionPoint } from './api'
@@ -46,7 +47,7 @@ export function TemplatePointPaste({
                 rowToPoint(
                   {
                     ...row,
-                    id: crypto.randomUUID(),
+                    id: newIdempotencyKey(),
                   },
                   count + index + 1,
                 ),

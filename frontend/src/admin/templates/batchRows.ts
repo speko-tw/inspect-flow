@@ -6,6 +6,9 @@ import {
 } from './pasteColumns'
 import type { InspectionPoint } from './api'
 import { blankPoint } from './templateEditorUtils'
+import { looksLikeTablePaste, parseDelimited } from '../../shared/tablePaste'
+
+export { looksLikeTablePaste }
 import {
   formatInspectionStandard,
   type NumericCondition,
@@ -26,6 +29,8 @@ export type PointRow = {
   unit: string
   photos: string
   instruction: string
+  measurement?: string
+  optional?: string
 }
 
 /** 可編輯欄位名稱，用於錯誤定位與欄位焦點。 */
@@ -243,74 +248,12 @@ export function rowToPoint(row: PointRow, sequence: number): InspectionPoint {
   return point
 }
 
-function parseDelimited(input: string, delimiter: '\t' | ','): string[][] {
-  const records: string[][] = []
-  let record: string[] = []
-  let cell = ''
-  let quoted = false
-  let closedQuote = false
-  for (let index = 0; index < input.length; index += 1) {
-    const char = input[index]
-    if (quoted) {
-      if (char === '"' && input[index + 1] === '"') {
-        cell += '"'
-        index += 1
-      } else if (char === '"') {
-        quoted = false
-        closedQuote = true
-      } else {
-        cell += char
-      }
-    } else if (
-      closedQuote &&
-      char !== delimiter &&
-      char !== '\r' &&
-      char !== '\n'
-    ) {
-      throw new Error('引號後只能接欄位分隔符或換行')
-    } else if (char === '"' && cell === '' && !closedQuote) {
-      quoted = true
-    } else if (char === '"') {
-      // 只有儲存格開頭才開啟引用；1/2" 管等吋記號保留原文。
-      cell += char
-    } else if (char === delimiter) {
-      record.push(cell)
-      cell = ''
-      closedQuote = false
-    } else if (char === '\n' || char === '\r') {
-      if (char === '\r' && input[index + 1] === '\n') index += 1
-      record.push(cell)
-      records.push(record)
-      record = []
-      cell = ''
-      closedQuote = false
-    } else {
-      cell += char
-    }
-  }
-  if (quoted) throw new Error('引號未成對')
-  record.push(cell)
-  if (record.some((entry) => entry !== '') || records.length === 0) {
-    records.push(record)
-  }
-  return records.filter((row) => row.some((value) => value.trim() !== ''))
-}
-
 function judgment(value: string): PointJudgment {
   const normalized = value.trim().toLowerCase()
   if (['無', 'none'].includes(normalized)) return 'none'
   if (['文字', 'text', 'textual'].includes(normalized)) return 'text'
   if (['數值', 'numeric', 'number'].includes(normalized)) return 'numeric'
   return ''
-}
-
-/**
- * 判斷貼上的文字是否像表格資料（IP-R35）：含 Tab，或去掉尾端換行後
- * 至少兩行。單格文字、只含逗號的一行字不攔截，交還給輸入欄原生貼上。
- */
-export function looksLikeTablePaste(text: string): boolean {
-  if (text.includes('\t')) return true
-  return text.replace(/[\r\n]+$/, '').split(/\r\n|\n|\r/).length >= 2
 }
 
 /** 解析貼上的 TSV 或 RFC 4180 CSV；空格分隔不會被當成資料表。 */
@@ -335,7 +278,7 @@ export function parseBatchRows(
       parseError: error instanceof Error ? error.message : '貼上資料格式無效',
     }
   }
-  const detected = detectPasteColumns(records)
+  const detected = detectPasteColumns(records, options.sheetFormat)
   const columns = options.columns ?? detected.columns
   const headerSkips =
     options.firstRowIsHeader === undefined
@@ -354,6 +297,8 @@ export function parseBatchRows(
     'unit',
     'photos',
     'instruction',
+    'measurement',
+    'optional',
   ]
   const mapping = keys.map((key) => columns.indexOf(key))
   const imported = columns.filter(
@@ -398,6 +343,32 @@ export function parseBatchRows(
     row.unit = value(mapping[3])
     row.photos = value(mapping[4]) || '1'
     row.instruction = rawValue(mapping[5])
+    if (options.sheetFormat) {
+      row.measurement = value(mapping[6]).normalize('NFKC')
+      row.optional = value(mapping[7]).normalize('NFKC')
+      const check = (field: PointCell, message: string) =>
+        issues.push({ row: rowIndex, field, message, severity: 'error' })
+      if (!['', '文字', '日期時間', '數值'].includes(row.measurement))
+        check('measurement', '實測欄請選文字、日期時間或數值')
+      if (
+        row.judgment === 'numeric' &&
+        !['', '數值'].includes(row.measurement)
+      )
+        check('measurement', '數值判定的實測欄只能是數值')
+      if (
+        row.optional === '是' &&
+        !row.measurement &&
+        row.judgment !== 'numeric'
+      )
+        check('optional', '請先選實測欄，才能設定選填')
+      if (row.measurement === '數值' && !row.unit)
+        check('unit', '數值實測欄請填單位')
+      if (!['', '是', '否'].includes(row.optional))
+        check('optional', '選填請填是或否')
+      if (row.title.length > 256) check('title', '檢查項目名稱最多 256 字')
+      if (row.instruction.length > 2000)
+        check('instruction', '說明最多 2000 字')
+    }
     if (mapping[1] < 0) {
       const fallback = options.defaultJudgment ?? 'auto'
       row.judgment =
@@ -465,7 +436,11 @@ export function parseBatchRows(
         message: `這列有 ${cells.length} 欄，多數列有 ${baselineColumns} 欄`,
         severity: 'warning',
       })
-    if (!detected.headerSkips && !options.columns && cells.length > 6)
+    if (
+      !detected.headerSkips &&
+      !options.columns &&
+      cells.length > (options.sheetFormat ? 8 : 6)
+    )
       issues.push({
         row: rowIndex,
         field: 'instruction',
@@ -562,7 +537,11 @@ export function filledPointRows(rows: PointRow[]): PointRow[] {
     (row) =>
       [row.title, row.judgment, row.standard, row.unit, row.instruction].some(
         (value) => value.trim(),
-      ) || row.photos !== '1',
+      ) ||
+      row.photos !== '1' ||
+      !!row.measurement ||
+      !!row.optional ||
+      ('fields' in row && Array.isArray(row.fields) && row.fields.length > 0),
   )
 }
 

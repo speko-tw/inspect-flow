@@ -13,7 +13,7 @@ function statusText(entry: QueuedUpload): string {
     return '系統維護中，照片已暫存在這個畫面，恢復後會自動繼續上傳。'
   }
   if (entry.status === 'retrying') {
-    return `網路不穩，自動重試中 ${entry.retry}／${MAX_AUTO_RETRIES}…`
+    return `網路不穩，正在重新上傳 ${entry.retry}／${MAX_AUTO_RETRIES}…`
   }
   return entry.message
 }
@@ -41,7 +41,7 @@ export function UploadList({
     <section className="evidence-uploads" aria-labelledby="evidence-uploads">
       <h3 id="evidence-uploads">上傳狀態</h3>
       <p className="evidence-hint">
-        照片只暫留在這個頁面，請先完成上傳再離開。
+        離開填寫頁後照片會繼續上傳；請勿重新整理或關閉分頁。
       </p>
       {uploads.some((entry) => entry.status === 'failed') && (
         <Button

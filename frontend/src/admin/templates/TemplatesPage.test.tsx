@@ -2522,6 +2522,91 @@ describe('TemplatesPage', () => {
     )
   })
 
+  it('手機從清單核對逾時草稿時，確認框可見且取消保留鎖定', async () => {
+    Object.defineProperty(window, 'innerWidth', {
+      configurable: true,
+      value: 360,
+    })
+    const fetchMock = templateFetch({
+      categories: [category, otherCategory],
+      items: [],
+    })
+    const fallback = fetchMock.getMockImplementation()
+    if (!fallback) throw new Error('template fixture missing implementation')
+    render(<TemplatesPage canManage />)
+    await startNewItem()
+    fireEvent.change(screen.getByLabelText(/欄位名稱/), {
+      target: { value: '坡度' },
+    })
+    fireEvent.change(screen.getByLabelText(/單位/), { target: { value: '%' } })
+    fireEvent.click(screen.getByRole('radio', { name: '範圍' }))
+    fireEvent.change(screen.getByLabelText(/^下限/), {
+      target: { value: '1' },
+    })
+    fireEvent.change(screen.getByLabelText(/^上限/), {
+      target: { value: '3' },
+    })
+    const postCalls = () =>
+      fetchMock.mock.calls.filter(
+        ([url, init]) =>
+          init?.method === 'POST' && /\/templates$/.test(String(url)),
+      )
+    vi.useFakeTimers()
+    fetchMock.mockImplementation(async (input, init) => {
+      const path = new URL(String(input), 'http://localhost').pathname
+      if (path === '/api/v1/templates' && init?.method === 'POST') {
+        return new Promise<Response>(() => undefined)
+      }
+      return fallback(input, init)
+    })
+
+    fireEvent.click(screen.getByRole('button', { name: '儲存檢查表' }))
+    expect(screen.getByRole('button', { name: '儲存檢查表' })).toBeDisabled()
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(30_000)
+    })
+    expect(screen.getByText(/新增檢查表的結果還不確定/)).toBeVisible()
+    expect(postCalls()).toHaveLength(1)
+    vi.useRealTimers()
+
+    fireEvent.click(screen.getByRole('button', { name: '返回清單' }))
+    expect(document.querySelector('.tpl-layout')).toHaveAttribute(
+      'data-pane',
+      'list',
+    )
+    fireEvent.click(screen.getByRole('button', { name: '重新讀取並核對' }))
+    await waitFor(() =>
+      expect(
+        screen.getByRole('alertdialog', {
+          name: '尚未儲存的變更',
+          hidden: true,
+        }),
+      ).toBeInTheDocument(),
+    )
+    const discardPrompt = screen.getByRole('alertdialog', {
+      name: '尚未儲存的變更',
+      hidden: true,
+    })
+    expect(document.querySelector('.tpl-layout')).toHaveAttribute(
+      'data-pane',
+      'detail',
+    )
+    expect(discardPrompt).toBeVisible()
+    const continueEditing = within(discardPrompt).getByRole('button', {
+      name: '繼續編輯',
+    })
+    expect(continueEditing).toBeVisible()
+    expect(continueEditing).toBeEnabled()
+    fireEvent.click(continueEditing)
+    expect(screen.getByLabelText(/檢查表名稱/)).toHaveValue('管線查核')
+    expect(screen.getByRole('button', { name: '儲存檢查表' })).toBeDisabled()
+    expect(screen.getByText(/新增檢查表的結果還不確定/)).toBeVisible()
+    expect(
+      screen.getByRole('button', { name: '重新讀取並核對' }),
+    ).toBeEnabled()
+    expect(postCalls()).toHaveLength(1)
+  })
+
   it('shows the unsaved-changes box in the detail pane on mobile', async () => {
     Object.defineProperty(window, 'innerWidth', {
       configurable: true,

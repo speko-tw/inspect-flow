@@ -6,7 +6,7 @@ import { chromium } from 'playwright'
 import { demoBaseUrl } from './base-url.mjs'
 
 // #1005：只用真後端建立 fixture；完成、照片更正與衝突都從畫面送出。
-// #1006：故障注入只中止上傳，不偽造成功回應或修改後端資料契約。
+// #1307：故障注入中止草稿／照片請求，不偽造成功回應。
 const base = demoBaseUrl()
 const work = process.env.DEMO_WORK_DIR
 assert.ok(work, 'DEMO_WORK_DIR must point to this isolated demo run')
@@ -57,7 +57,7 @@ async function api(method, endpoint, body) {
 
 /** 依穩定欄位 id 備齊測試資料，業務寫入仍通過正式結果與照片 API。 */
 async function prepareTask() {
-  const table = await api('GET', fieldPath + '/results')
+  const table = await api('GET', taskPath + '/results')
   assert.ok(table.items.length > 0, 'fixture has real inspection items')
   for (const item of table.items) {
     assert.ok(item.points.length > 0, 'fixture has real inspection points')
@@ -67,7 +67,12 @@ async function prepareTask() {
         ...(point.result ? { expected_revision: point.result.revision } : {}),
         measurements: point.measurement_fields.map((field) => ({
           field_id: field.field_id,
-          value: field.field_type === 'number' ? '1.5' : 'E2E-P-101',
+          value:
+            field.field_type === 'number'
+              ? '1.5'
+              : field.field_type === 'datetime'
+                ? '2026-12-25T09:00'
+                : 'E2E-P-101',
         })),
       })
     }
@@ -108,8 +113,15 @@ async function assertAboveActions(control, name) {
   const bounds = await control.evaluate((element) => {
     const rect = element.getBoundingClientRect()
     const action = Array.from(
-      document.querySelectorAll('.field-result-actions:not([hidden])'),
-    ).find((entry) => getComputedStyle(entry).position === 'fixed')
+      document.querySelectorAll(
+        '.field-result-actions:not([hidden]), .sheet-flow [data-bottom-bar]',
+      ),
+    ).find(
+      (entry) =>
+        ['fixed', 'sticky'].includes(getComputedStyle(entry).position) &&
+        entry.getBoundingClientRect().top < innerHeight &&
+        entry.getBoundingClientRect().bottom > 0,
+    )
     return {
       top: rect.top,
       bottom: rect.bottom,
@@ -128,14 +140,17 @@ async function assertAboveActions(control, name) {
 
 /** 重複同文錯誤與照片區外的重送列，覆蓋 #1006 第4、5項。 */
 async function checkFieldFeedback() {
-  await page.getByRole('button', { name: /修改作答，項次 1：/ }).click()
-  const input = page.locator('.field-result-fieldset input').first()
+  const input = page.locator('.sheet-answer-form input[type="text"]').first()
+  // 已答過的項目改值走正式結果端點，未答過的走草稿端點；兩條都中斷，
+  // 才能測兩次同文錯誤與輸入保留，不依賴這個項目原本有沒有答案。
+  await page.route(
+    '**/api/v1/inspection-tasks/*/{result-drafts,results}/*',
+    (route) => route.abort('failed'),
+  )
   await input.fill('E2E 改動')
   for (let n = 0; n < 2; n += 1) {
     await page.evaluate(() => scrollTo(0, document.body.scrollHeight))
-    await page
-      .getByRole('button', { name: '返回項次清單', exact: true })
-      .click()
+    await page.getByRole('button', { name: '項目清單', exact: true }).click()
     const alert = page.locator('.field-result-error')
     await alert.waitFor()
     await page.waitForFunction(() =>
@@ -166,10 +181,11 @@ async function checkFieldFeedback() {
     )
     checks.push({ name: 'same error is revealed again', n, rect })
   }
+  assert.equal(await input.inputValue(), 'E2E 改動')
+  await page.unroute('**/api/v1/inspection-tasks/*/{result-drafts,results}/*')
   // 重新讀取放棄這份草稿；不覆寫作答 fixture。
   page.once('dialog', (dialog) => dialog.accept())
   await page.reload()
-  await page.getByRole('button', { name: /修改作答，項次 1：/ }).click()
   await page.route('**/api/v1/inspection-tasks/*/photos', (route) =>
     route.request().method() === 'POST'
       ? route.abort('failed')
@@ -177,7 +193,7 @@ async function checkFieldFeedback() {
   )
   const picker = page.waitForEvent('filechooser')
   await page
-    .locator('.field-result-photo-actions')
+    .locator('.sheet-photo-first')
     .getByRole('button', { name: '從相簿選擇', exact: true })
     .click()
   await (await picker).setFiles(fixture)
@@ -186,9 +202,11 @@ async function checkFieldFeedback() {
   await page
     .getByRole('button', { name: '手動重送', exact: true })
     .waitFor({ timeout: 30000 })
-  await page.getByRole('button', { name: '返回項次清單', exact: true }).click()
-  await page.getByRole('button', { name: '前往重試', exact: true }).click()
+  await page.getByRole('button', { name: '項目清單', exact: true }).click()
+  // 項目清單頁自己就有失敗列與「手動重送」，不再需要另一顆「前往重試」；
+  // 用鍵盤聚焦它（與使用者 Tab 過去相同）來驗證不會被固定列遮住。
   const retry = page.getByRole('button', { name: '手動重送', exact: true })
+  await retry.focus()
   assert.equal(await retry.evaluate((e) => e === document.activeElement), true)
   assert.equal(
     await retry.evaluate((e) => Boolean(e.closest('.field-result-area'))),
@@ -211,7 +229,7 @@ async function checkFieldFeedback() {
 }
 
 async function openFirstResult(target) {
-  await target.getByRole('button', { name: /查看結果，項次 1：/ }).click()
+  await target.getByRole('button', { name: /查看結果，檢查項目 1：/ }).click()
   await target.getByRole('button', { name: '更正這一項' }).waitFor()
 }
 
@@ -264,27 +282,32 @@ try {
   await page.waitForURL((url) => url.pathname === '/sheets')
   await prepareTask()
   await page.getByText('完成驗證走查任務', { exact: true }).click()
-  const taskUrl = page.url()
+  const firstPoint = (await api('GET', taskPath + '/results')).items[0]
+    .points[0].point_id
+  const taskUrl = `${base}/sheets/${taskId}/fill/${firstPoint}`
+  await page.goto(taskUrl)
   await checkFieldFeedback()
-  await page.getByRole('button', { name: /檢查並完成/ }).click()
-  await page.getByRole('heading', { name: '完成前檢查' }).waitFor()
-  await page.getByRole('button', { name: '檢查並完成', exact: true }).click()
+  await page.getByRole('button', { name: '完成查驗（還剩 0 項）' }).click()
+  await page.getByRole('heading', { name: '完成前，先看一眼' }).waitFor()
+  // 檢視頁底部同一顆「完成查驗」才會跳出最後確認框。
+  await page.getByRole('button', { name: '完成查驗（還剩 0 項）' }).click()
   const completed = page.waitForResponse(
     (r) =>
       r.request().method() === 'POST' &&
       r.url().endsWith(taskPath + ':complete'),
   )
   await page
-    .getByRole('group', { name: '確認完成這個任務？' })
-    .getByRole('button', { name: '確認完成任務', exact: true })
+    .getByRole('group', { name: '確認完成這張查驗單？' })
+    .getByRole('button', { name: '確認完成查驗', exact: true })
     .click()
   assert.equal((await completed).status(), 200)
-  await page.getByText('任務已完成。', { exact: true }).waitFor()
+  await page.getByText('已完成查驗：完成驗證走查任務', { exact: true }).waitFor()
+  await page.goto(taskUrl)
   // 完成後以新的讀取建立照片基線，避免剛重送的重讀仍在路上。
   await page.reload()
   await openFirstResult(page)
   const photos = await api('GET', fieldPath + '/photos')
-  const result = await api('GET', fieldPath + '/results')
+  const result = await api('GET', taskPath + '/results')
   const pointId = result.items[0].points[0].point_id
   const original = photos.items.find((photo) =>
     photo.point_ids.includes(pointId),

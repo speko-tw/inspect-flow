@@ -1,0 +1,38 @@
+{
+  "admin/checklists/editor/shared/PastePreviewDialog.tsx": {
+    "count": 4,
+    "reason": "非 sheetFormat 的舊版分支只剩範本頁（admin/templates）與其測試使用；隨範本頁換詞（WORDS-templates-dashboard.md）一起改成檢查項目"
+  },
+  "admin/checklists/editor/shared/PointGrid.tsx": {
+    "count": 4,
+    "reason": "非 sheetFormat 的舊版分支只剩範本頁（admin/templates）與其測試使用；隨範本頁換詞（WORDS-templates-dashboard.md）一起改成檢查項目"
+  },
+  "admin/dashboard/DashboardTaskPage.tsx": {
+    "count": 18,
+    "reason": "1305-remaining-pages 正在換樣式；照 reports/WORDS-templates-dashboard.md 套用後移除這筆"
+  },
+  "admin/dashboard/ProjectsConsole.tsx": {
+    "count": 8,
+    "reason": "1305-remaining-pages 正在換樣式；照 reports/WORDS-templates-dashboard.md 套用後移除這筆"
+  },
+  "admin/projects/ProjectDetailPageHelpers.ts": {
+    "count": 5,
+    "reason": "1305-remaining-pages 正在換樣式；照 reports/WORDS-templates-dashboard.md 套用後移除這筆"
+  },
+  "admin/projects/memberRoleText.ts": {
+    "count": 1,
+    "reason": "1305-remaining-pages 正在換樣式；照 reports/WORDS-templates-dashboard.md 套用後移除這筆"
+  },
+  "admin/templates/PointRowView.tsx": {
+    "count": 2,
+    "reason": "1305-remaining-pages 正在換樣式；照 reports/WORDS-templates-dashboard.md 套用後移除這筆"
+  },
+  "admin/reports/ReportTemplateCatalog.tsx": {
+    "count": 1,
+    "reason": "使用者樣板相容：項次是既有 {{#項次}} 區塊名稱"
+  },
+  "admin/reports/ReportTemplateIssues.tsx": {
+    "count": 1,
+    "reason": "使用者樣板相容：錯誤提示指的是既有項次語法區塊"
+  }
+}

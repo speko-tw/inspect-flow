@@ -33,14 +33,17 @@ from app.services.inspection_planning_task_queries import (
 )
 from app.services.inspection_planning_tasks import (
     assign_inspection_task,
-    cancel_inspection_task,
     complete_inspection_task,
-    delete_draft_inspection_task,
     dispatch_inspection_task,
     rename_inspection_task,
-    restore_inspection_task,
     start_inspection_task,
     update_task_location,
+)
+from app.services.inspection_sheets_actions import (
+    SheetActionError,
+    cancel_sheet,
+    delete_sheet,
+    restore_sheet,
 )
 from app.services.permissions import EffectiveAccess
 from app.services.planning_common import (
@@ -104,7 +107,6 @@ _OPERATOR_MODULES = (
     "planning_common",
     "inspection_planning_tasks",
     "inspection_planning_task_queries",
-    "project_inspection_items_edit",
 )
 _ACCESS_MODULES = (
     "planning_common",
@@ -429,6 +431,7 @@ def test_zone_name_uses_trim_casefold_and_length_boundary(session, operator):
     with pytest.raises(PlanningError) as too_long:
         create_project_zone(session, project_id=project.id, name="x" * 129)
     assert too_long.value.code == "project_zone.invalid_name"
+    assert too_long.value.fields is None
     assert zone.name == "North"
 
 
@@ -724,9 +727,9 @@ def test_task_snapshot_location_state_and_restore_audit(session, operator):
     assert task.status == "PENDING"
     start_inspection_task(session, task)
     assert task.status == "IN_PROGRESS"
-    cancel_inspection_task(session, task, reason="天候因素")
+    cancel_sheet(session, task.id, reason="天候因素")
     assert task.status == "CANCELLED"
-    restore_inspection_task(session, task)
+    restore_sheet(session, task.id)
     assert task.status == "IN_PROGRESS"
     assert task.cancellation_reason is None
     events = session.scalars(
@@ -790,11 +793,11 @@ def test_location_and_cancellation_guards_cover_terminal_and_archived_states(
         location_text="  ",
     )
     assert completed.location_text is None
-    with pytest.raises(PlanningError) as draft_cancel:
-        cancel_inspection_task(session, completed, reason="草稿不可取消")
+    with pytest.raises(SheetActionError) as draft_cancel:
+        cancel_sheet(session, completed.id, reason="草稿不可取消")
     assert draft_cancel.value.code == "inspection_task.invalid_transition"
-    with pytest.raises(PlanningError) as empty_reason:
-        cancel_inspection_task(session, completed, reason="   ")
+    with pytest.raises(SheetActionError) as empty_reason:
+        cancel_sheet(session, completed.id, reason="   ")
     assert empty_reason.value.code == "inspection_task.invalid_transition"
 
     dispatch_inspection_task(session, completed)
@@ -809,9 +812,13 @@ def test_location_and_cancellation_guards_cover_terminal_and_archived_states(
             location_text="完成後不可改",
         )
     assert completed_location.value.code == "inspection_task.location_locked"
-    with pytest.raises(PlanningError) as completed_cancel:
-        cancel_inspection_task(session, completed, reason="已完成")
-    assert completed_cancel.value.code == "inspection_task.invalid_transition"
+    # SHT-R43：經理現在可作廢完成單；恢復仍是原本的完成狀態。
+    _grant(session, operator, project, "inspection_task.void_completed")
+    cancel_sheet(session, completed.id, reason="DEMO 完成後作廢")
+    assert completed.status == "CANCELLED"
+    assert completed.cancelled_from_status == "COMPLETED"
+    restore_sheet(session, completed.id)
+    assert completed.status == "COMPLETED"
 
     cancelled = _create_sheet_for_test(
         session,
@@ -820,7 +827,7 @@ def test_location_and_cancellation_guards_cover_terminal_and_archived_states(
         project_inspection_item_ids=[source.id],
     )
     dispatch_inspection_task(session, cancelled)
-    cancel_inspection_task(session, cancelled, reason="取消驗證")
+    cancel_sheet(session, cancelled.id, reason="取消驗證")
     with pytest.raises(PlanningError) as cancelled_location:
         update_task_location(
             session,
@@ -829,7 +836,7 @@ def test_location_and_cancellation_guards_cover_terminal_and_archived_states(
             location_text="取消後不可改",
         )
     assert cancelled_location.value.code == "inspection_task.location_locked"
-    restore_inspection_task(session, cancelled)
+    restore_sheet(session, cancelled.id)
 
     archived = _create_sheet_for_test(
         session,
@@ -908,7 +915,7 @@ def test_completed_task_is_unchanged_by_checklist_changes(session, operator):
     assert task_item.needs_reinspection is False
 
 
-def test_cancelled_task_adopts_current_snapshot_only_on_restore(
+def test_cancelled_task_keeps_dispatched_snapshot_on_restore(
     session, operator
 ):
     project = _project(session, operator, "CANCELKD55")
@@ -931,7 +938,7 @@ def test_cancelled_task_adopts_current_snapshot_only_on_restore(
     )
     assert original is not None
     dispatch_inspection_task(session, task)
-    cancel_inspection_task(session, task, reason="等待修訂標準")
+    cancel_sheet(session, task.id, reason="等待修訂標準")
     source.instruction = "取消期間的新標準"
     source.standard_revision = 2
     update_project_item_usage(
@@ -944,18 +951,18 @@ def test_cancelled_task_adopts_current_snapshot_only_on_restore(
     assert task_item.needs_reinspection is False
     assert original.is_current is True
 
-    restore_inspection_task(session, task)
+    restore_sheet(session, task.id)
     snapshots = session.scalars(
         select(TaskRequirementSnapshot)
         .where(TaskRequirementSnapshot.task_inspection_item_id == task_item.id)
         .order_by(TaskRequirementSnapshot.revision)
     ).all()
     assert task.status == "PENDING"
-    assert len(snapshots) == 2
-    assert snapshots[0].is_current is False
+    # SHT-R43：恢復只回原狀態，不把作廢期間的新來源套進已派快照。
+    assert len(snapshots) == 1
+    assert snapshots[0].is_current is True
     assert snapshots[0].instruction == "檢查內容 A"
-    assert snapshots[1].is_current is True
-    assert snapshots[1].instruction == "取消期間的新標準"
+    assert source.instruction == "取消期間的新標準"
     assert task_item.needs_reinspection is False
 
 
@@ -977,7 +984,16 @@ def test_cancelled_answered_item_keeps_history_on_restore(session, operator):
     start_inspection_task(session, task)
     _answer_task_not_applicable(session, task, operator)
     assert task_item.item_status == "COMPLETED"
-    cancel_inspection_task(session, task, reason="補充測試")
+    active_before = set(
+        session.scalars(
+            select(InspectionResult.id).where(
+                InspectionResult.task_id == task.id,
+                InspectionResult.voided_at.is_(None),
+            )
+        )
+    )
+    assert active_before
+    cancel_sheet(session, task.id, reason="補充測試")
     source.instruction = "更新後的查核標準"
     source.standard_revision = 2
     update_project_item_usage(
@@ -988,17 +1004,20 @@ def test_cancelled_answered_item_keeps_history_on_restore(session, operator):
     )
     assert task.status == "CANCELLED"
     assert task_item.needs_reinspection is False
-    restore_inspection_task(session, task)
+    restore_sheet(session, task.id)
     assert task.status == "IN_PROGRESS"
     assert task_item.needs_reinspection is False
+    # SHT-R43：恢復保留結果身分與有效狀態，不能趁恢復重設查核結果。
     assert (
-        session.scalar(
-            select(InspectionResult.id).where(
-                InspectionResult.task_id == task.id,
-                InspectionResult.voided_at.is_(None),
+        set(
+            session.scalars(
+                select(InspectionResult.id).where(
+                    InspectionResult.task_id == task.id,
+                    InspectionResult.voided_at.is_(None),
+                )
             )
         )
-        is None
+        == active_before
     )
 
 
@@ -1112,7 +1131,7 @@ def test_draft_task_hard_delete_is_audited(session, operator):
         project_inspection_item_ids=[source.id],
     )
     task_id = task.id
-    delete_draft_inspection_task(session, task)
+    delete_sheet(session, task.id)
     assert session.get(InspectionTask, task_id) is None
     event = session.scalar(
         select(AuditLog).where(
@@ -1136,7 +1155,7 @@ def test_new_draft_does_not_mutate_existing_cancelled_task(session, operator):
         project_inspection_item_ids=[source.id],
     )
     dispatch_inspection_task(session, task)
-    cancel_inspection_task(session, task, reason="結束當前批次")
+    cancel_sheet(session, task.id, reason="結束當前批次")
     assert task.status == "CANCELLED"
 
     _create_sheet_for_test(

@@ -1,0 +1,213 @@
+.intake-page {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.intake-rules {
+  margin-block: var(--space-2);
+}
+.intake-rules > summary {
+  min-height: 44px;
+  cursor: pointer;
+}
+/* 欄名與數字不在字中間斷行（「其中還沒／查完」）。 */
+.intake-nowrap {
+  white-space: nowrap;
+}
+.intake-missing {
+  padding: var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-bg-surface);
+}
+.intake-filters {
+  display: grid;
+  grid-template-columns: minmax(10rem, 2fr) repeat(2, minmax(9rem, 1fr)) auto;
+  gap: var(--space-3);
+  align-items: start;
+  margin-block: var(--space-4);
+}
+.intake-filter-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  padding-top: calc(1em * var(--line-height-body) + var(--space-1));
+}
+.intake-missing {
+  margin-block: var(--space-4);
+}
+.intake-missing summary {
+  min-height: 44px;
+  cursor: pointer;
+}
+.intake-missing ul {
+  list-style: none;
+  padding: 0;
+}
+.intake-missing li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  border-block-start: 1px solid var(--color-border);
+  padding-block: var(--space-3);
+}
+@media (max-width: 60rem) {
+  .intake-filters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .intake-filters > :first-child,
+  .intake-filter-actions {
+    grid-column: 1 / -1;
+  }
+  .intake-filter-actions {
+    padding-top: 0;
+  }
+  .intake-filters input {
+    box-sizing: border-box;
+    min-width: 0;
+    width: 100%;
+  }
+}
+.intake-detail-list {
+  list-style: none;
+  padding: 0;
+}
+.intake-detail-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding-block: var(--space-3);
+  border-block-end: 1px solid var(--color-border);
+}
+.intake-detail-list p {
+  margin-block: var(--space-1);
+}
+
+.intake-detail-list h4 {
+  margin: 0;
+  font-size: inherit;
+}
+
+.intake-page .intake-details-toggle {
+  min-width: 5.25rem;
+}
+
+@media (max-width: 62.5rem) {
+  /* 數量欄排在材料名稱之後，保留欄名；不讓未指定區域搶到標題之前。 */
+  .intake-page .data-table[data-card-layout] td:not([data-card-area]) {
+    order: 3;
+    flex: 1 0 100%;
+    grid-template-columns: minmax(8rem, 1fr) minmax(0, 1fr);
+    gap: var(--space-2);
+    padding: 0;
+  }
+  .intake-page .data-table td:not([data-card-area])::before {
+    content: attr(data-label);
+    text-align: start;
+    color: var(--color-text-secondary);
+  }
+  /* 展開內容跨滿列卡，不沿用一般儲存格的標籤／值雙欄。 */
+  .intake-page .data-table .data-table-detail > td {
+    display: block;
+    width: auto;
+    padding: 0 var(--space-4) var(--space-3);
+  }
+  .intake-page .data-table .data-table-detail > td::before {
+    content: none;
+  }
+}
+@media (max-width: 62.5rem) {
+  .intake-detail-list li > div {
+    flex: 1;
+    min-width: 0;
+  }
+  .intake-detail-list li > a {
+    flex: 0 0 auto;
+    min-width: 4rem;
+    white-space: nowrap;
+  }
+}
+
+.intake-filter-panel {
+  margin-block: var(--space-4);
+}
+.intake-filter-panel > summary {
+  min-height: 44px;
+  cursor: pointer;
+  font-weight: 700;
+}
+.intake-detail-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  font-size: var(--font-size-small);
+}
+.intake-detail-meta > span {
+  display: block;
+}
+.intake-total-amount {
+  font-size: var(--font-size-h3);
+  font-variant-numeric: tabular-nums;
+}
+.intake-page .data-table td[data-card-area='title'] .data-table-value {
+  font-size: var(--font-size-body);
+}
+.intake-missing li > a {
+  flex: 0 0 auto;
+  min-width: 4rem;
+  white-space: nowrap;
+}
+
+.intake-material {
+  display: grid;
+  gap: var(--space-1);
+}
+.intake-material small {
+  /* 張數是要看的資料，用主文字色（原則 2）。 */
+  font-size: var(--font-size-small);
+}
+.intake-filter-actions {
+  column-gap: var(--space-3);
+}
+
+.intake-material-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+@media (max-width: 62.5rem) {
+  /* 數量與明細同列，保留長材料名稱的完整寬度，減少手機逐列掃讀距離。 */
+  .intake-page
+    .data-table[data-card-layout]
+    tbody
+    > tr:not(.data-table-detail) {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) auto;
+    gap: var(--space-3);
+    padding: var(--space-3);
+    align-items: center;
+  }
+  .intake-page .data-table[data-card-layout] td[data-card-area='title'] {
+    grid-column: 1 / -1;
+    grid-row: 1;
+  }
+  .intake-page .data-table[data-card-layout] td:not([data-card-area]) {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--space-1);
+    grid-row: 2;
+    min-width: 0;
+    text-align: start;
+  }
+  .intake-page .data-table[data-card-layout] td:not([data-card-area])::before {
+    font-size: var(--font-size-small);
+  }
+  .intake-page .data-table[data-card-layout] td[data-card-area='action'] {
+    grid-column: 3;
+    grid-row: 2;
+  }
+}

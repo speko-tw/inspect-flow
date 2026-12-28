@@ -27,23 +27,12 @@ EXPECTED_ROUTES = [
     ("POST", "/projects/{project_id}/zones:batch-create"),
     ("PATCH", "/projects/{project_id}/zones/{zone_id}"),
     ("DELETE", "/projects/{project_id}/zones/{zone_id}"),
-    ("GET", "/projects/{project_id}/inspection-tasks"),
-    (
-        "GET",
-        "/projects/{project_id}/inspection-items/{project_inspection_item_id}/tasks",
-    ),
     ("GET", "/projects/{project_id}/inspection-task-assignees"),
-    ("POST", "/inspection-tasks/{task_id}:dispatch"),
     ("GET", "/field/inspection-tasks"),
     ("GET", "/field/inspection-tasks/{task_id}"),
-    ("POST", "/inspection-tasks/{task_id}:assign"),
     ("POST", "/inspection-tasks/{task_id}:start"),
     ("POST", "/inspection-tasks/{task_id}:complete"),
     ("GET", "/inspection-tasks/{task_id}/inspector-candidates"),
-    ("DELETE", "/inspection-tasks/{task_id}"),
-    ("POST", "/inspection-tasks/{task_id}:cancel"),
-    ("POST", "/inspection-tasks/{task_id}:restore"),
-    ("PATCH", "/inspection-tasks/{task_id}"),
     ("GET", "/inspection-tasks/{task_id}"),
     ("POST", "/projects/{project_id}/inspection-items"),
     (
@@ -61,6 +50,11 @@ EXPECTED_ROUTES = [
     (
         "POST",
         "/projects/{project_id}/inspection-items/{project_inspection_item_id}:activate",
+    ),
+    (
+        "POST",
+        "/projects/{project_id}/inspection-items/"
+        "{project_inspection_item_id}:preview-change",
     ),
 ]
 
@@ -185,9 +179,6 @@ def test_order_sensitive_paths_keep_their_relative_order():
     # before ``{id}:action`` and the static field list before its detail.
     assert actual.index(("GET", "/field/inspection-tasks")) < actual.index(
         ("GET", "/field/inspection-tasks/{task_id}")
-    )
-    assert actual.index(("DELETE", "/inspection-tasks/{task_id}")) < (
-        actual.index(("POST", "/inspection-tasks/{task_id}:cancel"))
     )
 
 

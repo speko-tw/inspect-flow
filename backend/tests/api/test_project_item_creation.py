@@ -23,6 +23,9 @@ from app.models import (
     ProjectTextStandard,
     User,
 )
+from tests.api.test_inspection_planning_api import (
+    _patch_item_from_open_version,
+)
 from tests.db.conftest import create_root_user_with_company
 from tests.fixed_roles import set_member_role
 
@@ -161,13 +164,15 @@ def create_sheet(world, *, name, checklist_id):
 
 
 def source_is_null(data):
+    """自建項目沒有範本來源；重複的舊欄位已從契約移除。"""
+    assert data["source"] is None
     for key in (
         "source_template_name",
         "source_category_name",
         "source_system_name",
         "applied_at",
     ):
-        assert key in data and data[key] is None
+        assert key not in data
 
 
 def counts(engine):
@@ -198,7 +203,7 @@ def counts(engine):
 
 def test_office_can_create_complete_item_and_task(world, db_session, engine):
     """沒有範本權限仍能建立、列出、配號及用自建來源產生完整快照。"""
-    first = world.office.post(path(world), json={"title": "既有停用項目"})
+    first = world.office.post(path(world), json=item_body("既有停用項目"))
     assert first.status_code == 201, first.text
     row = db_session.get(ProjectInspectionItem, UUID(first.json()["id"]))
     row.sequence = 8
@@ -208,7 +213,11 @@ def test_office_can_create_complete_item_and_task(world, db_session, engine):
     assert result.status_code == 201, result.text
     data = result.json()
     assert data["title"] == "現場自建項目"
-    assert data["sequence"] == 9 and data["is_active"] is True
+    assert data["is_active"] is True
+    db_session.refresh(db_session.get(ProjectInspectionItem, UUID(data["id"])))
+    assert (
+        db_session.get(ProjectInspectionItem, UUID(data["id"])).sequence == 9
+    )
     source_is_null(data)
     point = data["inspection_points"][0]
     assert [f["name"] for f in point["measurement_fields"]] == [
@@ -225,17 +234,15 @@ def test_office_can_create_complete_item_and_task(world, db_session, engine):
     assert listed.status_code == 200, listed.text
     assert (
         next(i for i in listed.json()["items"] if i["id"] == data["id"])[
-            "source_template_name"
+            "source"
         ]
         is None
     )
     task = create_sheet(
         world, name="可查核的自建項目", checklist_id=data["id"]
     )
-    snapshot = task["items"][0]["current_snapshot"]
-    assert snapshot["source_template_name"] is None
-    assert snapshot["title"] == data["title"]
-    assert len(snapshot["inspection_points"]) == 2
+    assert task["checklist"]["title"] == data["title"]
+    assert len(task["points"]) == 2
     with Session(engine) as db:
         saved = db.get(ProjectInspectionItem, UUID(data["id"]))
         assert saved is not None
@@ -272,11 +279,8 @@ def test_strict_conditions_flow_from_item_to_task_snapshot(world, condition):
         == condition
     )
     task = create_sheet(world, name="嚴格比較任務", checklist_id=data["id"])
-    snapshot = task["items"][0]["current_snapshot"]
-    assert (
-        snapshot["inspection_points"][0]["numeric_standard"]["condition"]
-        == condition
-    )
+    detail = world.office.get(f"/api/v1/inspection-tasks/{task['id']}").json()
+    assert detail["points"][0]["numeric_standard"]["condition"] == condition
 
 
 def test_unknown_numeric_condition_is_still_rejected(world, engine):
@@ -291,7 +295,7 @@ def test_unknown_numeric_condition_is_still_rejected(world, engine):
 def test_duplicate_names_include_inactive_and_unicode_casefold(
     world, db_session, engine, active
 ):
-    created = world.office.post(path(world), json={"title": "Straße"})
+    created = world.office.post(path(world), json=item_body("Straße"))
     assert created.status_code == 201, created.text
     row = db_session.get(ProjectInspectionItem, UUID(created.json()["id"]))
     row.is_active = active
@@ -336,11 +340,11 @@ def test_creation_permission_boundary(world, db_session, engine, missing):
 
 
 def test_admin_bypass_and_missing_project(world):
-    result = world.admin.post(path(world), json={"title": "管理者建立"})
+    result = world.admin.post(path(world), json=item_body("管理者建立"))
     assert result.status_code == 201, result.text
     missing = world.admin.post(
         f"/api/v1/projects/{uuid4()}/inspection-items",
-        json={"title": "不存在專案"},
+        json=item_body("不存在專案"),
     )
     assert missing.status_code == 404, missing.text
 
@@ -538,9 +542,13 @@ def test_null_source_can_be_saved_proposed_and_approved(world):
     assert approved.status_code == 200, approved.text
     assert approved.json()["status"] == "APPROVED"
     template_ids = [saved.json()["id"], approved.json()["template_id"]]
-    changed = world.office.patch(
+    changed = _patch_item_from_open_version(
+        world.office,
         f"{path(world)}/{source['id']}",
-        json={"instruction": "來源之後更正"},
+        json={
+            "instruction": "來源之後更正",
+            "content_version": source["content_version"],
+        },
     )
     assert changed.status_code == 200, changed.text
     source_is_null(changed.json())
@@ -597,7 +605,7 @@ def test_creation_rejects_client_supplied_ids_with_fields(
 )
 def test_creation_rejects_server_owned_fields(world, engine, field):
     result = world.office.post(
-        path(world), json={"title": "不可指定來源", field: None}
+        path(world), json={**item_body("不可指定來源"), field: None}
     )
     assert result.status_code == 422, result.text
     # API-R10：未宣告的鍵停在已知父欄位，不把任意鍵反射成欄位路徑。

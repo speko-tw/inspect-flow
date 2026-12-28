@@ -95,6 +95,10 @@
     align-items: stretch;
     flex-direction: column;
   }
+  .project-list-page .project-member-count {
+    display: block;
+    text-align: start;
+  }
 }
 
 .project-templates-page .tpl-card {

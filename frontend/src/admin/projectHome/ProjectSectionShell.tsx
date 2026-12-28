@@ -6,6 +6,7 @@ import {
 } from '../../projects/lifecycle'
 import {
   createContext,
+  useCallback,
   useContext,
   useEffect,
   useRef,
@@ -15,7 +16,7 @@ import {
 import { Link, useLocation } from 'react-router'
 
 import { ROUTES } from '../../routes'
-import { PAGE_TITLES, PROJECT_TAB_LABELS, TERMS } from '../../terms'
+import { PAGE_TITLES, PROJECT_TAB_LABELS } from '../../terms'
 
 import './ProjectSectionShell.css'
 
@@ -58,15 +59,14 @@ const SECTION_PERMISSIONS: Record<TabId, string[]> = {
 
 /**
  * 不是頁籤的區段歸到哪個頁籤底下，並可多一層麵包屑：
- * 位置管理放在概況內「管理」；`planning` 是【暫存程式】，現有「計畫與任務」頁
- * 在新頁取代前的過渡位置，屬查驗單頁籤，由 T6 與 T24 移除。
+ * 位置與批次管理放在概況內「管理」。
  */
 const SECTION_PARENT: Record<
   Exclude<ProjectSection, TabId>,
   { tab: TabId; crumb: string }
 > = {
   zones: { tab: 'home', crumb: PAGE_TITLES.projectZones + '管理' },
-  planning: { tab: 'sheets', crumb: TERMS.open },
+  batches: { tab: 'home', crumb: '批次管理' },
 }
 
 /** 區段所屬的頁籤 id。 */
@@ -77,7 +77,7 @@ export function tabOfSection(section: ProjectSection): TabId {
 }
 
 /** 依 ADM-R17 限定專案首頁與正式區段的路由識別字。 */
-export type ProjectSection = TabId | 'zones' | 'planning'
+export type ProjectSection = TabId | 'zones' | 'batches'
 
 const LifecycleChangeContext = createContext<
   (state: ProjectLifecycleState) => void
@@ -89,6 +89,14 @@ export function useProjectLifecycleChange() {
 }
 
 const ProjectCodeContext = createContext<string | null>(null)
+const ReportPrintCountContext = createContext<
+  (count: number | undefined) => void
+>(() => {})
+
+/** 寫入後只發布重讀的摘要份數，不從當頁報告推算專案總數。 */
+export function useReportPrintCountChange() {
+  return useContext(ReportPrintCountContext)
+}
 /** 區段殼載入的專案狀態；測試可直接提供，不必掛完整外殼。 */
 export const ProjectLifecycleContext =
   createContext<ProjectLifecycleState>('ACTIVE')
@@ -98,9 +106,26 @@ export function useProjectLifecycleState(): ProjectLifecycleState {
   return useContext(ProjectLifecycleContext)
 }
 
+/**
+ * 子頁（例如檢查表編輯頁）在麵包屑最後多一層自己的名稱：頁籤名稱變成連結，
+ * 最後一層是這個名稱（「專案 / 檢查表 / 吊架施工檢查表」）。離開頁面就清掉。
+ */
 /** 讓專案區段沿用外殼已載入的代號，不追加權限或 API 讀取。 */
 export function useProjectCode(): string | null {
   return useContext(ProjectCodeContext)
+}
+
+const ProjectBreadcrumbContext = createContext<
+  ((label: string | null) => void) | null
+>(null)
+
+/** 由區段頁提供已讀取的名稱；換頁與卸載時只清理自己的麵包屑。 */
+export function useProjectBreadcrumbLabel(label: string | null): void {
+  const publish = useContext(ProjectBreadcrumbContext)
+  useEffect(() => {
+    publish?.(label)
+    return () => publish?.(null)
+  }, [label, publish])
 }
 
 /**
@@ -116,6 +141,8 @@ export default function ProjectSectionShell({
   backLabel,
   backState,
   readonlyAction,
+  pageCrumb,
+  printReadyCount,
   children,
 }: {
   project: {
@@ -131,8 +158,29 @@ export default function ProjectSectionShell({
   backState?: unknown
   /** 結案／封存說明條內的恢復捷徑，只有首頁且有管理權者提供。 */
   readonlyAction?: ReactNode
+  /** 概況內子頁的當前頁名，保留所屬頁籤的返回入口。 */
+  pageCrumb?: string
+  /** RPT-R46：份數只取後端摘要。 */
+  printReadyCount?: number
   children: ReactNode
 }) {
+  const location = useLocation()
+  const [observedPrintCount, setObservedPrintCount] = useState<{
+    projectId: string
+    count: number | undefined
+    key: string
+  } | null>(null)
+  const publishPrintCount = useCallback(
+    (count: number | undefined) => {
+      setObservedPrintCount({ projectId, count, key: location.key })
+    },
+    [projectId, location.key],
+  )
+  const effectivePrintCount =
+    observedPrintCount?.projectId === projectId &&
+    observedPrintCount.key === location.key
+      ? observedPrintCount.count
+      : printReadyCount
   const [observedLifecycle, setObservedLifecycle] = useState<{
     projectId: string
     state: ProjectLifecycleState
@@ -141,7 +189,22 @@ export default function ProjectSectionShell({
     observedLifecycle?.projectId === projectId
       ? observedLifecycle.state
       : (project?.lifecycle_state ?? 'ACTIVE')
-  const location = useLocation()
+  const [breadcrumb, setBreadcrumb] = useState<{
+    key: string
+    label: string
+  } | null>(null)
+  const publishBreadcrumb = useCallback(
+    (label: string | null) => {
+      setBreadcrumb((current) => {
+        if (!label) return current?.key === location.key ? null : current
+        if (current?.key === location.key && current.label === label) {
+          return current
+        }
+        return { key: location.key, label }
+      })
+    },
+    [location.key],
+  )
   const navigationRef = useRef<HTMLElement>(null)
   const routeState = location.state as {
     highlightedItemIds?: unknown
@@ -174,9 +237,11 @@ export default function ProjectSectionShell({
   const currentSection =
     SECTIONS.find((section) => section.id === activeTab) ?? SECTIONS[0]
   const subCrumb =
-    activeSection in SECTION_PARENT
+    pageCrumb ??
+    (breadcrumb?.key === location.key ? breadcrumb.label : null) ??
+    (activeSection in SECTION_PARENT
       ? SECTION_PARENT[activeSection as keyof typeof SECTION_PARENT].crumb
-      : null
+      : null)
 
   // 窄螢幕頁籤可橫向滑動：換頁後把目前頁籤捲進可見範圍，只動頁籤列
   // 自己的 scrollLeft，不讓整個頁面跟著捲。
@@ -224,6 +289,9 @@ export default function ProjectSectionShell({
           to={section.route.path.replace(':projectId', projectId)}
         >
           {section.label}
+          {section.id === 'reports' && (effectivePrintCount ?? 0) > 0 && (
+            <span>（{effectivePrintCount} 份可列印）</span>
+          )}
         </Link>
       ))}
     </nav>
@@ -305,7 +373,11 @@ export default function ProjectSectionShell({
               <LifecycleChangeContext.Provider
                 value={(state) => setObservedLifecycle({ projectId, state })}
               >
-                {children}
+                <ProjectBreadcrumbContext.Provider value={publishBreadcrumb}>
+                  <ReportPrintCountContext.Provider value={publishPrintCount}>
+                    {children}
+                  </ReportPrintCountContext.Provider>
+                </ProjectBreadcrumbContext.Provider>
               </LifecycleChangeContext.Provider>
             </div>
           </div>

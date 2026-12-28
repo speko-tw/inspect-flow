@@ -294,156 +294,6 @@
     "excerpt": "<p id={`${confirmationInputId}-error`} role=\"alert\"> {confirmationError} </p>"
   },
   {
-    "file": "admin/planning/PlanningPage.tsx",
-    "signature": "a7687dc",
-    "reason": "網址、能力或封存狀態的靜態說明；當次操作另用 Notice",
-    "excerpt": "<p className=\"notice notice-error\" role=\"alert\"> 網址中的專案不存在或已刪除。 </p>"
-  },
-  {
-    "file": "admin/planning/PlanningPage.tsx",
-    "signature": "42516fbd",
-    "reason": "網址、能力或封存狀態的靜態說明；當次操作另用 Notice",
-    "excerpt": "<p className=\"notice notice-info\" role=\"status\"> 你沒有使用這個頁面的權限 </p>"
-  },
-  {
-    "file": "admin/planning/PlanningPage.tsx",
-    "signature": "fa745d56",
-    "reason": "網址、能力或封存狀態的靜態說明；當次操作另用 Notice",
-    "excerpt": "<p className=\"notice notice-info\" role=\"status\"> {READ_ONLY_NOTICE} </p>"
-  },
-  {
-    "file": "admin/planning/PlanningPage.tsx",
-    "signature": "2167bbc4",
-    "reason": "既有局部 reveal/focus：保留原操作與欄位焦點路徑",
-    "excerpt": "<p ref={errorMessage} role=\"alert\" tabIndex={-1}> {currentPlanFailure?.kind === 'error' ? currentPlanFailure.message : error} </p>"
-  },
-  {
-    "file": "admin/planning/PlanningPage.tsx",
-    "signature": "a766aeed",
-    "reason": "網址、能力或封存狀態的靜態說明；當次操作另用 Notice",
-    "excerpt": "<p className=\"notice notice-info\" role=\"status\"> {view === 'plan' && !canToggleArchive ? '這個計畫已封存。你沒有恢復計畫的權限，如需恢復計畫，請洽有權限的專案管理者。' : '計畫已封存。恢復計畫後才能新增、修改或派出任務。'} "
-  },
-  {
-    "file": "admin/planning/PlanningPage.tsx",
-    "signature": "df5a54e",
-    "reason": "網址、能力或封存狀態的靜態說明；當次操作另用 Notice",
-    "excerpt": "<p className=\"notice notice-info\" role=\"status\"> 你目前沒有可以對這個計畫執行的操作。 </p>"
-  },
-  {
-    "file": "admin/planning/ProjectZonesPage.tsx",
-    "signature": "b5352634",
-    "reason": "載入、查詢或畫面衍生狀態：不因背景更新捲動",
-    "excerpt": "<p role=\"status\">載入中…</p>"
-  },
-  {
-    "file": "admin/planning/ProjectZonesPage.tsx",
-    "signature": "db9c8d99",
-    "reason": "頁級資料讀取失敗；初始化與背景重讀，不是儲存操作錯誤",
-    "excerpt": "<p role=\"alert\">{error}</p>"
-  },
-  {
-    "file": "admin/planning/ProjectZonesPage.tsx",
-    "signature": "d7418a6c",
-    "reason": "既有局部 reveal/focus：保留原操作與欄位焦點路徑",
-    "excerpt": "<p ref={errorMessage} role=\"alert\" tabIndex={-1}> {error} </p>"
-  },
-  {
-    "file": "admin/planning/ProjectZonesPage.tsx",
-    "signature": "d7418a6c",
-    "reason": "既有局部 reveal/focus：保留原操作與欄位焦點路徑",
-    "excerpt": "<p ref={errorMessage} role=\"alert\" tabIndex={-1}> {error} </p>"
-  },
-  {
-    "file": "admin/planning/ProjectZonesPage.tsx",
-    "signature": "b3274ab6",
-    "reason": "既有局部 reveal/focus：保留原操作與欄位焦點路徑",
-    "excerpt": "<p className=\"notice-success\" ref={(element) => { if (element) zoneNotices.current.set(zone.id, element) else zoneNotices.current.delete(zone.id) }} role=\"statu"
-  },
-  {
-    "file": "admin/planning/ProjectZonesPage.tsx",
-    "signature": "62ee146a",
-    "reason": "既有局部 reveal/focus：保留原操作與欄位焦點路徑",
-    "excerpt": "<p ref={deleteErrorMessage} role=\"alert\" tabIndex={-1}> {deleteError} </p>"
-  },
-  {
-    "file": "admin/planning/page/ConfirmationDialog.tsx",
-    "signature": "d7418a6c",
-    "reason": "既有局部 reveal/focus：保留原操作與欄位焦點路徑",
-    "excerpt": "<p ref={errorMessage} role=\"alert\" tabIndex={-1}> {error} </p>"
-  },
-  {
-    "file": "admin/planning/page/PlanCreateForm.tsx",
-    "signature": "5bd39a5d",
-    "reason": "既有局部 reveal/focus：保留原操作與欄位焦點路徑",
-    "excerpt": "<p className=\"field-error\" id=\"plan-name-error\" ref={errorMessage} role=\"alert\" tabIndex={-1} > {error} </p>"
-  },
-  {
-    "file": "admin/planning/page/PlanRenameForm.tsx",
-    "signature": "8086f9b",
-    "reason": "既有局部 reveal/focus：保留原操作與欄位焦點路徑",
-    "excerpt": "<p className=\"field-error\" id=\"updated-plan-name-error\" ref={errorMessage} role=\"alert\" tabIndex={-1} > {error} </p>"
-  },
-  {
-    "file": "admin/planning/page/TaskAssigneeForm.tsx",
-    "signature": "d7418a6c",
-    "reason": "既有局部 reveal/focus：保留原操作與欄位焦點路徑",
-    "excerpt": "<p ref={errorMessage} role=\"alert\" tabIndex={-1}> {error} </p>"
-  },
-  {
-    "file": "admin/planning/page/TaskCancelDialog.tsx",
-    "signature": "d7418a6c",
-    "reason": "既有局部 reveal/focus：保留原操作與欄位焦點路徑",
-    "excerpt": "<p ref={errorMessage} role=\"alert\" tabIndex={-1}> {error} </p>"
-  },
-  {
-    "file": "admin/planning/page/TaskCreateForm.tsx",
-    "signature": "90a265eb",
-    "reason": "載入、查詢或畫面衍生狀態：不因背景更新捲動",
-    "excerpt": "<p role=\"status\"> 已移除剛停用的項目：{removedTaskItems.join('、')} </p>"
-  },
-  {
-    "file": "admin/planning/page/TaskCreateForm.tsx",
-    "signature": "d7418a6c",
-    "reason": "既有局部 reveal/focus：保留原操作與欄位焦點路徑",
-    "excerpt": "<p ref={errorMessage} role=\"alert\" tabIndex={-1}> {error} </p>"
-  },
-  {
-    "file": "admin/planning/page/TaskDetailInfo.tsx",
-    "signature": "a20af82e",
-    "reason": "載入、查詢或畫面衍生狀態：不因背景更新捲動",
-    "excerpt": "<p className=\"notice notice-info\">任務已派出，不能更換查核項目</p>"
-  },
-  {
-    "file": "admin/planning/page/TaskItemsForm.tsx",
-    "signature": "d7418a6c",
-    "reason": "既有局部 reveal/focus：保留原操作與欄位焦點路徑",
-    "excerpt": "<p ref={errorMessage} role=\"alert\" tabIndex={-1}> {error} </p>"
-  },
-  {
-    "file": "admin/planning/page/TaskLocationForm.tsx",
-    "signature": "d7418a6c",
-    "reason": "既有局部 reveal/focus：保留原操作與欄位焦點路徑",
-    "excerpt": "<p ref={errorMessage} role=\"alert\" tabIndex={-1}> {error} </p>"
-  },
-  {
-    "file": "admin/planning/page/TaskNameForm.tsx",
-    "signature": "d7418a6c",
-    "reason": "既有局部 reveal/focus：保留原操作與欄位焦點路徑",
-    "excerpt": "<p ref={errorMessage} role=\"alert\" tabIndex={-1}> {error} </p>"
-  },
-  {
-    "file": "admin/progress/ProgressPage.tsx",
-    "signature": "a0e782fc",
-    "reason": "載入、查詢或畫面衍生狀態：不因背景更新捲動",
-    "excerpt": "<p role=\"status\">載入任務中…</p>"
-  },
-  {
-    "file": "admin/progress/ProgressPage.tsx",
-    "signature": "a0e782fc",
-    "reason": "載入、查詢或畫面衍生狀態：不因背景更新捲動",
-    "excerpt": "<p role=\"status\">載入任務中…</p>"
-  },
-  {
     "file": "admin/projectHome/ProjectHomePage.tsx",
     "signature": "b0c20a69",
     "reason": "既有局部 reveal/focus：保留原操作與欄位焦點路徑",
@@ -460,66 +310,6 @@
     "signature": "ca85e0ab",
     "reason": "載入、查詢或畫面衍生狀態：不因背景更新捲動",
     "excerpt": "<p role=\"status\">正在確認專案權限…</p>"
-  },
-  {
-    "file": "admin/projectItems/ProjectItemChangePage.tsx",
-    "signature": "789042cf",
-    "reason": "路由缺少必要識別碼，頁級靜態錯誤",
-    "excerpt": "<p role=\"alert\">缺少專案或查核項目識別碼。</p>"
-  },
-  {
-    "file": "admin/projectItems/ProjectItemChangePage.tsx",
-    "signature": "a14dcb05",
-    "reason": "載入、查詢或畫面衍生狀態：不因背景更新捲動",
-    "excerpt": "<p className=\"notice-info\" role=\"status\"> 唯讀查看 </p>"
-  },
-  {
-    "file": "admin/projectItems/ProjectItemChangePage.tsx",
-    "signature": "867c8308",
-    "reason": "既有局部 reveal/focus：保留原操作與欄位焦點路徑",
-    "excerpt": "<p ref={actionErrorRef} role=\"alert\" tabIndex={-1}> {error} </p>"
-  },
-  {
-    "file": "admin/projectItems/ProjectItemCreatePage.tsx",
-    "signature": "ed35b0f3",
-    "reason": "草稿暫存狀態列：持續顯示的本機暫存狀態與停用原因（UDS-R27），不是操作結果；以 aria-live=polite 播報暫存時間，不搶焦點（IP-R35）",
-    "excerpt": "<p aria-live=\"polite\" className=\"project-item-create__draft-status\" id=\"project-item-draft-status\" > {statusText} </p>"
-  },
-  {
-    "file": "admin/projectItems/ProjectItemLinks.tsx",
-    "signature": "fc664eaf",
-    "reason": "既有局部 reveal/focus：保留原操作與欄位焦點路徑",
-    "excerpt": "<p ref={activationAlert} role=\"alert\" tabIndex={-1}> {activationError} </p>"
-  },
-  {
-    "file": "admin/projectItems/ProjectItemLinks.tsx",
-    "signature": "db9c8d99",
-    "reason": "頁級資料讀取失敗；初始化與背景重讀，不是儲存操作錯誤",
-    "excerpt": "<p role=\"alert\">{error}</p>"
-  },
-  {
-    "file": "admin/projectItems/ProjectItemLinks.tsx",
-    "signature": "296e9d93",
-    "reason": "新增或套用後清單衍生標記；整體成功由同頁 Notice 負責揭露，避免逐列搶捲動",
-    "excerpt": "<p className=\"project-item-applied-notice notice-success\" role=\"status\" > {HIGHLIGHT_LABEL[highlightSource]} </p>"
-  },
-  {
-    "file": "admin/projectItems/ProjectItemLinks.tsx",
-    "signature": "5022bedf",
-    "reason": "既有局部 reveal/focus：保留原操作與欄位焦點路徑",
-    "excerpt": "<p className=\"notice-success\" ref={savedNotice} role=\"status\" > 已將「{saveResult.savedTemplateTitle}」存為範本。{' '} <Link to=\"/templates\" state={{ savedTemplateId: sa"
-  },
-  {
-    "file": "admin/projectItems/ProjectItemLinks.tsx",
-    "signature": "35aa18da",
-    "reason": "既有局部 reveal/focus：保留原操作與欄位焦點路徑",
-    "excerpt": "<p ref={deleteAlert} role=\"alert\" tabIndex={-1}> {deleteError || blockedDeleteMessage(item.task_count ?? 0)} </p>"
-  },
-  {
-    "file": "admin/projectItems/ProjectItemLinks.tsx",
-    "signature": "ee4bec17",
-    "reason": "既有局部 reveal/focus：保留原操作與欄位焦點路徑",
-    "excerpt": "<p ref={deleteAlert} role=\"alert\" tabIndex={-1}> {deleteError} </p>"
   },
   {
     "file": "admin/projects/ProjectCreationForm.tsx",
@@ -582,124 +372,10 @@
     "excerpt": "<p ref={errorRef} role=\"alert\" tabIndex={-1}> {error} </p>"
   },
   {
-    "file": "admin/projects/ProjectTemplatesPage.tsx",
-    "signature": "577c4e86",
-    "reason": "載入、查詢或畫面衍生狀態：不因背景更新捲動",
-    "excerpt": "<p className=\"notice-info\" role=\"status\"> {readDenied ? '範本讀取權限不足，無法載入其他內容。' : '目前只能查看範本。'} </p>"
-  },
-  {
-    "file": "admin/projects/ProjectTemplatesPage.tsx",
-    "signature": "3fbe4e06",
-    "reason": "載入、查詢或畫面衍生狀態：不因背景更新捲動",
-    "excerpt": "<p className=\"notice-info\" role=\"status\"> 目前只能查看專案查核項目。 </p>"
-  },
-  {
-    "file": "admin/projects/ProjectTemplatesPage.tsx",
-    "signature": "5d210221",
-    "reason": "範本管理權靜態能力說明，不是操作回饋",
-    "excerpt": "<p className=\"notice-info\"> 要把項目存回範本庫，需要「範本管理權」，請找系統管理員開通。 </p>"
-  },
-  {
-    "file": "admin/projects/ProjectTemplatesPage.tsx",
-    "signature": "db9c8d99",
-    "reason": "頁級資料讀取失敗；初始化與背景重讀，不是儲存操作錯誤",
-    "excerpt": "<p role=\"alert\">{error}</p>"
-  },
-  {
-    "file": "admin/projects/ProjectTemplatesPage.tsx",
-    "signature": "1ba7c1de",
-    "reason": "載入、查詢或畫面衍生狀態：不因背景更新捲動",
-    "excerpt": "<p className=\"notice-info\" role=\"status\"> 目前只能查看查核項目。 </p>"
-  },
-  {
-    "file": "admin/projects/ProjectTemplatesPage.tsx",
-    "signature": "29b06640",
-    "reason": "載入、查詢或畫面衍生狀態：不因背景更新捲動",
-    "excerpt": "<p className=\"tpl-conflict-hint muted-text\" id=\"selected-applied-help\" role=\"status\" > 專案已有這些項目，沒有可套用項目。 </p>"
-  },
-  {
-    "file": "admin/projects/ProjectTemplatesPage.tsx",
-    "signature": "1102377",
-    "reason": "載入、查詢或畫面衍生狀態：不因背景更新捲動",
-    "excerpt": "<p className=\"notice-info\" role=\"status\"> 這個系統沒有查核項目。 </p>"
-  },
-  {
-    "file": "admin/projects/ProjectTemplatesPage.tsx",
-    "signature": "104c520a",
-    "reason": "載入、查詢或畫面衍生狀態：不因背景更新捲動",
-    "excerpt": "<p className=\"tpl-conflict-hint muted-text\" id=\"system-applied-help\" role=\"status\" > {allSystemItemsApplied ? ( '專案已有這個系統的全部項目。' ) : ( <> {appliedTemplateCount}"
-  },
-  {
     "file": "admin/projects/ProjectsPage.tsx",
     "signature": "55256604",
     "reason": "既有局部 reveal/focus：保留原操作與欄位焦點路徑",
     "excerpt": "<p className=\"notice-success\" ref={noticeRef} role=\"status\"> {notice} </p>"
-  },
-  {
-    "file": "admin/reports/ReportGenerationStatus.tsx",
-    "signature": "59811348",
-    "reason": "報告產生進度；終態另由 ReportGenerationStatus 的 errorRef/resultRef 揭露",
-    "excerpt": "<p className=\"notice notice-info\" role=\"status\"> 產生中…已等 <Elapsed startedAt={run.startedAt} /> 秒。DOCX 與 PDF 都完成才會出現下載連結，轉成 PDF 可能要一分鐘左右，請先不要離開這一頁。 </p>"
-  },
-  {
-    "file": "admin/reports/ReportGenerationStatus.tsx",
-    "signature": "fe1ced22",
-    "reason": "既有局部 reveal/focus：保留原操作與欄位焦點路徑",
-    "excerpt": "<div className=\"notice notice-error\" ref={errorRef} role=\"alert\" tabIndex={-1} > <p>{run.message}</p> {run.photos.length > 0 && ( <ul> {run.photos.map((label, i"
-  },
-  {
-    "file": "admin/reports/ReportGenerationStatus.tsx",
-    "signature": "9a873275",
-    "reason": "既有局部 reveal/focus：保留原操作與欄位焦點路徑",
-    "excerpt": "<section aria-labelledby=\"report-generated-heading\" className=\"report-generation-result\" ref={resultRef} role=\"status\" > <h3 id=\"report-generated-heading\">預覽已產生"
-  },
-  {
-    "file": "admin/reports/ReportPreviewPage.tsx",
-    "signature": "28909c15",
-    "reason": "既有局部 reveal/focus：保留原操作與欄位焦點路徑",
-    "excerpt": "<p className=\"notice notice-error\" ref={dateErrorRef} role=\"alert\" tabIndex={-1} > {dateError} </p>"
-  },
-  {
-    "file": "admin/reports/ReportPreviewPage.tsx",
-    "signature": "9360672a",
-    "reason": "載入、查詢或畫面衍生狀態：不因背景更新捲動",
-    "excerpt": "<p className=\"notice notice-info\" role=\"status\"> 載入查核項目… </p>"
-  },
-  {
-    "file": "admin/reports/ReportPreviewPage.tsx",
-    "signature": "caa06b46",
-    "reason": "既有局部 reveal/focus：保留原操作與欄位焦點路徑",
-    "excerpt": "<p className=\"notice notice-error\" ref={sourceErrorRef} role=\"alert\" tabIndex={-1} > {sourceError.message}{' '} <button onClick={retrySourceLoad} type=\"button\">"
-  },
-  {
-    "file": "admin/reports/ReportPreviewPage.tsx",
-    "signature": "91d0bfc9",
-    "reason": "載入、查詢或畫面衍生狀態：不因背景更新捲動",
-    "excerpt": "<p className=\"notice notice-warning\" role=\"status\"> 照片目前無法讀取，請確認內業照片權限。 </p>"
-  },
-  {
-    "file": "admin/reports/OmittedNonconforming.tsx",
-    "signature": "c32d47db",
-    "reason": "依目前勾選與來源持續顯示的靜態提醒，不是操作結果；不捲動、不搶焦點",
-    "excerpt": "<div className=\"notice notice-warning report-warning\" role=\"note\"> <p> 另有 {omitted.reduce((sum, issue) => sum + issue.count, 0)}{' '} 個不符合沒有收錄在這份報告： </p> <ul> {omitted.map((issue) => ( <li key={issue.item_id}>{issue.message}</li> ))} </ul> </div>"
-  },
-  {
-    "file": "admin/reports/ReportPreviewPage.tsx",
-    "signature": "af2ae131",
-    "reason": "動態選取總數由鍵盤與勾選操作即時公告，保留原生 live region",
-    "excerpt": "<small aria-live=\"polite\"> 已選 {counts.selected} / {counts.total}{' '} 項次內容、判定量測、照片與註記 </small>"
-  },
-  {
-    "file": "admin/reports/ReportPreviewPage.tsx",
-    "signature": "17006d7",
-    "reason": "來源有項次但全部取消時，在該項目旁說明空範圍且以原生 status 公告",
-    "excerpt": "<p className=\"report-preview-point-note\" role=\"status\"> 這個項目沒有勾選任何項次，因此不會放進報告。 </p>"
-  },
-  {
-    "file": "admin/reports/ReportVersionPanel.tsx",
-    "signature": "9bf47b8e",
-    "reason": "核發確認框內的靜態提醒，由已載入的核對數量衍生，隨確認框一起揭露；不是操作結果。共用 Notice 沒有 warning 樣式",
-    "excerpt": "<p className=\"notice notice-warning\" role=\"note\"> {`這份報告有 ${detail.review_counts!.nonconforming} 個不符合，業主會看到。報告印查核當時的判定，已改善的也會列出；還沒改善的，可以先按「取消」去處理。`} </p>"
   },
   {
     "file": "admin/templates/MeasurementFieldEditor.tsx",
@@ -1108,5 +784,119 @@
     "signature": "754700b6",
     "reason": "SUP-R49 複製結果：成功保留觸發按鈕焦點；無法複製時顯示手動文字框並由 copyBox effect 選取，不重複聚焦狀態文字。",
     "excerpt": "<p role=\"status\" className=\"support-feedback\"> {copied} </p>"
+  },
+  {
+    "file": "field/results/sheet/SheetResultsPage.tsx",
+    "signature": "d1a46350",
+    "reason": "資料層初始化的載入狀態，只播報進度，不因背景載入移動焦點或捲動。",
+    "excerpt": "<p role=\"status\">正在載入查驗資料…</p>"
+  },
+  {
+    "file": "field/results/sheet/SheetResultsRoute.tsx",
+    "signature": "e7c30a00",
+    "reason": "查驗單初次載入狀態，只播報進度，不因背景載入移動焦點或捲動。",
+    "excerpt": "<p role=\"status\">正在載入查驗單…</p>"
+  },
+  {
+    "file": "field/results/sheet/SheetResultsRoute.tsx",
+    "signature": "fa486fb7",
+    "reason": "錯誤由 SheetWork 的 error/errors effect 定位第一個錯誤欄位；沒有欄位時聚焦 errorBox 並捲入視野，避免重複揭露搶走欄位焦點。",
+    "excerpt": "<div role=\"alert\" tabIndex={-1} ref={errorBox} className=\"field-result-error\" > {error} </div>"
+  },
+  {
+    "file": "field/results/sheet/SheetReview.tsx",
+    "signature": "45d49c0f",
+    "reason": "完成前統計是查驗資料衍生的摘要；背景重新檢查只播報數量，不打斷使用者正在編輯的完成資訊。",
+    "excerpt": "<p className=\"sheet-review-counts\" aria-live=\"polite\"> <span>符合 {check.summary.pass_count}</span> <span>不符合 {check.summary.fail_count}</span> <span>不適用 {check.s"
+  },
+  {
+    "file": "deficiencies/FollowUpDialog.tsx",
+    "signature": "a0bc1c76",
+    "reason": "確認登記失敗時已由 confirm 同步聚焦結果選項或照片按鈕；欄旁保留錯誤文字，不另外移動焦點。",
+    "excerpt": "<p className=\"deficiency-field-error\" id={resultErrorId} role=\"alert\" > 請選擇結果 </p>"
+  },
+  {
+    "file": "deficiencies/PhotoPicker.tsx",
+    "signature": "f20e48f8",
+    "reason": "確認登記失敗時已由 confirm 同步聚焦結果選項或照片按鈕；欄旁保留錯誤文字，不另外移動焦點。",
+    "excerpt": "<p className={missingRequired ? 'deficiency-photo-hint' : undefined} role={missingRequired ? 'alert' : undefined} > <span> {missingRequired ? '請至少附一張改善後照片' : '已"
+  },
+  {
+    "file": "deficiencies/PhotoPicker.tsx",
+    "signature": "b16ea8f2",
+    "reason": "背景照片上傳失敗只在所屬縮圖提示；保留使用者目前的說明輸入焦點，重送及放棄入口緊鄰該照片。",
+    "excerpt": "<p role=\"alert\">{photo.message || '照片尚未傳成功。'}</p>"
+  },
+  {
+    "file": "admin/intake/IntakeQuantitiesPage.tsx",
+    "signature": "ca85e0ab",
+    "reason": "載入、查詢或畫面衍生狀態：不因背景更新捲動",
+    "excerpt": "<p role=\"status\">正在確認專案權限…</p>"
+  },
+  {
+    "file": "admin/checklists/editor/ChecklistEditorPage.tsx",
+    "signature": "b6a55b6f",
+    "reason": "載入中的靜態狀態文字，沒有使用者操作結果要揭露",
+    "excerpt": "<p role=\"status\">正在讀取檢查表…</p>"
+  },
+  {
+    "file": "admin/checklists/editor/ChecklistEditorPage.tsx",
+    "signature": "a1c47f5c",
+    "reason": "欄位驗證：項目表的錯誤顯示在表格上方，儲存時由頁面聚焦該欄位（UDS-R07）",
+    "excerpt": "<p id=\"checklist-points-error\" role=\"alert\"> {errors.points} </p>"
+  },
+  {
+    "file": "admin/checklists/editor/shared/PointGrid.tsx",
+    "signature": "b019550e",
+    "reason": "IP-R35 項次計數膠囊：隨輸入持續更新的衍生狀態，以 polite 播報；每個按鍵不得捲動或搶走欄位焦點，貼上結果另由 Notice 負責",
+    "excerpt": "<span className=\"point-grid__count\" aria-live=\"polite\"> 已填 {count}／{MAX_INSPECTION_POINTS} </span>"
+  },
+  {
+    "file": "admin/reports/ReportGenerationStatus.tsx",
+    "signature": "59811348",
+    "reason": "報告產生進度；終態另由 ReportGenerationStatus 的 errorRef/resultRef 揭露",
+    "excerpt": "<p className=\"notice notice-info\" role=\"status\"> 產生中…已等 <Elapsed startedAt={run.startedAt} /> 秒。DOCX 與 PDF 都完成才會出現下載連結，轉成 PDF 可能要一分鐘左右，請先不要離開這一頁。 </p>"
+  },
+  {
+    "file": "admin/reports/ReportGenerationStatus.tsx",
+    "signature": "fe1ced22",
+    "reason": "既有局部 reveal/focus：保留原操作與欄位焦點路徑",
+    "excerpt": "<div className=\"notice notice-error\" ref={errorRef} role=\"alert\" tabIndex={-1} > <p>{run.message}</p> {run.photos.length > 0 && ( <ul> {run.photos.map((label, i"
+  },
+  {
+    "file": "admin/reports/ReportGenerationStatus.tsx",
+    "signature": "9a873275",
+    "reason": "既有局部 reveal/focus：保留原操作與欄位焦點路徑",
+    "excerpt": "<section aria-labelledby=\"report-generated-heading\" className=\"report-generation-result\" ref={resultRef} role=\"status\" > <h3 id=\"report-generated-heading\">預覽已產生"
+  },
+  {
+    "file": "admin/reports/OmittedNonconforming.tsx",
+    "signature": "c32d47db",
+    "reason": "依目前勾選與來源持續顯示的靜態提醒，不是操作結果；不捲動、不搶焦點",
+    "excerpt": "<div className=\"notice notice-warning report-warning\" role=\"note\"> <p> 另有 {omitted.reduce((sum, issue) => sum + issue.count, 0)}{' '} 個不符合沒有收錄在這份報告： </p> <ul> {omitted.map((issue) => ( <li key={issue.item_id}>{issue.message}</li> ))} </ul> </div>"
+  },
+  {
+    "file": "admin/reports/ReportVersionPanel.tsx",
+    "signature": "9bf47b8e",
+    "reason": "核發確認框內的靜態提醒，由已載入的核對數量衍生，隨確認框一起揭露；不是操作結果。共用 Notice 沒有 warning 樣式",
+    "excerpt": "<p className=\"notice notice-warning\" role=\"note\"> {`這份報告有 ${detail.review_counts!.nonconforming} 個不符合，業主會看到。報告印查核當時的判定，已改善的也會列出；還沒改善的，可以先按「取消」去處理。`} </p>"
+  },
+  {
+    "file": "admin/reports/ReportCoverage.tsx",
+    "signature": "8de285ad",
+    "reason": "動態選取總數由鍵盤與勾選操作即時公告，保留原生 live region",
+    "excerpt": "<small aria-live=\"polite\"> 已選 {counts.selected} / {counts.total}{' '} 檢查項目內容、判定量測、照片與註記 </small>"
+  },
+  {
+    "file": "admin/reports/ReportCoverage.tsx",
+    "signature": "b56c964d",
+    "reason": "來源有項次但全部取消時，在該項目旁說明空範圍且以原生 status 公告",
+    "excerpt": "<p className=\"report-coverage-point-note\" role=\"status\"> 這個項目沒有勾選任何檢查項目，因此不會放進報告。 </p>"
+  },
+  {
+    "file": "admin/reports/ReportCoverage.tsx",
+    "signature": "91d0bfc9",
+    "reason": "載入、查詢或畫面衍生狀態：不因背景更新捲動",
+    "excerpt": "<p className=\"notice notice-warning\" role=\"status\"> 照片目前無法讀取，請確認內業照片權限。 </p>"
   }
 ]

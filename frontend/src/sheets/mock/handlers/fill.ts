@@ -2,10 +2,10 @@
 
 import type {
   BulkNaBody,
-  DraftDelete,
   DeficiencyCreate,
   DeficiencyOut,
   DraftOut,
+  DraftDelete,
   DraftPut,
   FollowUpCreate,
   FollowUpPhotoForm,
@@ -204,7 +204,6 @@ function saveResult(
     comment: body.comment?.trim() || null,
     na_kind: body.outcome === 'NA' ? (body.na_kind ?? null) : null,
     na_reason: body.outcome === 'NA' ? body.na_reason?.trim() || null : null,
-    recorded_by: { name_zh: me.name_zh, is_me: true },
     measurements: (body.measurements ?? []).map((value) => ({
       field_id: value.field_id,
       value: value.value,
@@ -570,6 +569,14 @@ export const fill = {
     )
     if (!deficiency) return notFound()
     if (!args.file) return invalid('/file', 'field.required')
+    // 與後端相同：缺雜湊或不是 64 字小寫十六進位都是 422，不讓前端漏送。
+    const hash = (args.body as unknown as FollowUpPhotoForm | undefined)
+      ?.sha256
+    if (typeof hash !== 'string' || !/^[0-9a-f]{64}$/.test(hash))
+      return invalid(
+        '/sha256',
+        hash === undefined ? 'field.required' : 'field.invalid',
+      )
     return idempotent(
       ctx,
       `PHOTO:${deficiencyId}`,

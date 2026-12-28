@@ -23,14 +23,14 @@ function segment(value: string, fallback: string, budget: number): string {
 function pointLabel(photo: OfficePhoto): string {
   if (photo.is_overview) return '總覽'
   if (!photo.point_sequences.length)
-    return photo.point_ids.length ? '項次未記錄' : '未對應項次'
+    return photo.point_ids.length ? '檢查項目未記錄' : '未對應檢查項目'
   const values = [...photo.point_sequences].sort((a, b) => a - b)
-  const full = `項次${values.join('+')}`
+  const full = `檢查項目${values.join('+')}`
   if (new TextEncoder().encode(full).length <= 64) return full
   const suffix = `等${values.length}項`
-  let result = '項次'
+  let result = '檢查項目'
   for (const value of values) {
-    const next = `${result}${result === '項次' ? '' : '+'}${value}`
+    const next = `${result}${result === '檢查項目' ? '' : '+'}${value}`
     if (new TextEncoder().encode(next + suffix).length > 64) break
     result = next
   }
@@ -55,8 +55,8 @@ export function photoDownloadName(
     .replace(':', '')
   return [
     segment(photo.labels.project_name ?? '', '未記錄工程', 48),
-    segment(photo.labels.item_title ?? '', '未記錄項目', 48),
-    segment(points, '未對應項次', 64),
+    segment(photo.labels.item_title ?? '', '未記錄檢查表', 48),
+    segment(points, '未對應檢查項目', 64),
     segment(timestamp, '未記錄', 24),
     segment(photo.id.slice(0, 8), '未記錄', 8),
     variant === 'office' ? '內業版.jpg' : '現場版.jpg',

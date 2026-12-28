@@ -1,8 +1,7 @@
 """IP-AC18、IP-AC19：專案進度清單與唯讀詳情契約。"""
 
-import json
+import collections
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
 from uuid import UUID, uuid4
 
 from sqlalchemy import event, select
@@ -101,62 +100,34 @@ def test_progress_filters_cursor_summary_and_detail(db_session, make_client):
     summary = admin.get(f"/api/v1/projects/{project_id}/workflow-summary")
     assert summary.status_code == 200, summary.text
     expected_counts = summary.json()["task_counts"]
+    # 狀態晶片與概況計數同源；作廢單用 VOIDED 檢視。
+    views = {
+        "DRAFT": "DRAFT",
+        "PENDING": "PENDING",
+        "IN_PROGRESS": "IN_PROGRESS",
+        "COMPLETED": "COMPLETED",
+        "CANCELLED": "VOIDED",
+    }
     for status, count in expected_counts.items():
-        response = admin.get(prefix, params={"status": status})
+        response = admin.get(prefix, params={"view": views[status]})
         assert response.status_code == 200, response.text
         assert len(response.json()["items"]) == count
     assert sum(expected_counts.values()) == len(identifiers)
 
-    recheck = admin.get(prefix, params={"needs_reinspection": "true"})
-    assert recheck.status_code == 200, recheck.text
-    assert recheck.json()["items"] == []
-    assert (
-        len(recheck.json()["items"])
-        == summary.json()["pending_reinspection_task_count"]
-    )
-    empty = admin.get(
-        prefix,
-        params={
-            "status": "COMPLETED",
-            "needs_reinspection": "true",
-        },
-    )
-    assert empty.status_code == 200
-    assert empty.json()["items"] == []
-    for params in (
-        {"status": "BOGUS"},
-        {"needs_reinspection": "false"},
-    ):
-        invalid = admin.get(prefix, params=params)
-        assert invalid.status_code == 422
-        assert invalid.json()["error"]["code"] == ("request.validation_failed")
-
+    # R81：待填、進行中與草稿、已完成；同組依建立時間；作廢單不在主清單。
     expected = [
         identifiers[1],
-        identifiers[0],
-        identifiers[3],
-        identifiers[2],
         identifiers[6],
-        identifiers[4],
         identifiers[5],
-    ]
-    # IP-R18：草稿以 created_at 排序，剛好位於頁尾時 cursor 仍須續頁。
-    draft_tail = admin.get(prefix, params={"limit": 2})
-    assert draft_tail.status_code == 200, draft_tail.text
-    assert [UUID(row["id"]) for row in draft_tail.json()["items"]] == [
-        identifiers[1],
         identifiers[0],
-    ]
-    assert draft_tail.json()["items"][-1]["dispatched_at"] is None
-    after_draft = admin.get(
-        prefix, params={"limit": 2, "cursor": draft_tail.json()["next_cursor"]}
-    )
-    assert after_draft.status_code == 200, after_draft.text
-    assert [UUID(row["id"]) for row in after_draft.json()["items"]] == [
-        identifiers[3],
         identifiers[2],
+        identifiers[3],
     ]
-
+    first_page = admin.get(prefix, params={"limit": 2})
+    assert first_page.status_code == 200, first_page.text
+    assert [UUID(row["id"]) for row in first_page.json()["items"]] == (
+        expected[:2]
+    )
     seen = []
     cursor = None
     while True:
@@ -169,55 +140,21 @@ def test_progress_filters_cursor_summary_and_detail(db_session, make_client):
         cursor = response.json()["next_cursor"]
         if not cursor:
             break
-        for filters in (
-            {"status": "PENDING"},
-            {"needs_reinspection": "true"},
-            {"status": "PENDING", "needs_reinspection": "true"},
-        ):
-            mixed = admin.get(prefix, params={**filters, "cursor": cursor})
-            assert mixed.status_code == 422
+        # cursor 綁定篩選條件，換條件拿舊 cursor 一律 422。
+        mixed = admin.get(prefix, params={"view": "PENDING", "cursor": cursor})
+        assert mixed.status_code == 422
     assert seen == expected
-    for filters, matching in (
-        (
-            {"status": "PENDING"},
-            [identifiers[1], identifiers[6], identifiers[5]],
-        ),
-        (
-            {"needs_reinspection": "true"},
-            [],
-        ),
-        (
-            {"status": "PENDING", "needs_reinspection": "true"},
-            [],
-        ),
-    ):
-        filtered_ids = []
-        filtered_cursor = None
-        while True:
-            params = {**filters, "limit": 1}
-            if filtered_cursor:
-                params["cursor"] = filtered_cursor
-            page = admin.get(prefix, params=params)
-            assert page.status_code == 200, page.text
-            filtered_ids.extend(
-                UUID(row["id"]) for row in page.json()["items"]
-            )
-            filtered_cursor = page.json()["next_cursor"]
-            if filtered_cursor is None:
-                break
-        assert filtered_ids == matching
+    for bad in ({"view": "BOGUS"}, {"status": "BOGUS"}):
+        invalid = admin.get(prefix, params=bad)
+        assert invalid.status_code == 422
+        assert invalid.json()["error"]["code"] == ("request.validation_failed")
 
-    cursor_page = admin.get(prefix, params={"limit": 1}).json()
-    for filters in (
-        {"status": "PENDING"},
-        {"needs_reinspection": "true"},
-        {"status": "PENDING", "needs_reinspection": "true"},
-    ):
-        mismatched = admin.get(
-            prefix,
-            params={**filters, "cursor": cursor_page["next_cursor"]},
-        )
-        assert mismatched.status_code == 422
+    pending = admin.get(prefix, params={"view": "PENDING"}).json()["items"]
+    assert [UUID(row["id"]) for row in pending] == [
+        identifiers[1],
+        identifiers[6],
+        identifiers[5],
+    ]
 
     _create_permission_test_project(
         world,
@@ -226,53 +163,27 @@ def test_progress_filters_cursor_summary_and_detail(db_session, make_client):
         role_id="inspector",
     )
     all_ids = {row["id"] for row in admin.get(prefix).json()["items"]}
-    assert all_ids == {str(identifier) for identifier in identifiers}
+    assert all_ids == {
+        str(identifier)
+        for index, identifier in enumerate(identifiers)
+        if index != 4
+    }
 
     archived_row = next(
-        row
-        for row in admin.get(prefix, params={"status": "PENDING"}).json()[
-            "items"
-        ]
-        if row["id"] == str(identifiers[5])
-    )
-    contract = json.loads(
-        (
-            Path(__file__).parents[3]
-            / "frontend/src/admin/progress/fixtures"
-            / "project-progress-contract.json"
-        ).read_text(encoding="utf-8")
+        row for row in pending if row["id"] == str(identifiers[5])
     )
     assert "plan" not in archived_row
-    assert archived_row["item_summary"] == {
-        "first_title": contract["item_summary"]["first_title"],
-        "count": 1,
-    }
+    assert archived_row["checklist"]["title"]
     assert archived_row["name"] == "進度任務 5"
-    assert archived_row["inspection_level"] == "self_inspection"
+    # 查核人員看不到草稿，草稿檢視是空的。
     assert (
-        world["field"]
-        .get(
-            prefix,
-            params={
-                "status": "DRAFT",
-            },
-        )
-        .json()["items"]
+        world["field"].get(prefix, params={"view": "DRAFT"}).json()["items"]
         == []
     )
     field_list = world["field"].get(prefix)
     assert field_list.status_code == 200
     assert all(row["status"] != "DRAFT" for row in field_list.json()["items"])
-    assert len(field_list.json()["items"]) == len(identifiers) - 1
-
-    task_page = admin.get(prefix)
-    assert task_page.status_code == 200, task_page.text
-    plan_rows = {row["id"]: row for row in task_page.json()["items"]}
-    assert plan_rows[str(identifiers[3])]["completed_by_user"] == {
-        "id": str(world["field_user_two"].id),
-        "name_zh": "完成當下的歷史姓名",
-    }
-    assert plan_rows[str(identifiers[0])]["completed_by_user"] is None
+    assert len(field_list.json()["items"]) == len(identifiers) - 2
 
     _grant_permission(
         db_session, world, world["plain_user"], "inspection_task.read"
@@ -280,22 +191,15 @@ def test_progress_filters_cursor_summary_and_detail(db_session, make_client):
     detail = world["plain"].get(f"/api/v1/inspection-tasks/{identifiers[3]}")
     assert detail.status_code == 200, detail.text
     assert "plan" not in detail.json()
+    # 契約的 PersonRef 只有 id 與姓名；姓名是事件當時的快照。
     assert detail.json()["started_by_user"] == {
         "id": str(world["field_user"].id),
         "name_zh": world["field_user"].name_zh,
-        "name_source": "event_time",
     }
     assert detail.json()["completed_by_user"] == {
         "id": str(world["field_user_two"].id),
         "name_zh": "完成當下的歷史姓名",
-        "name_source": "event_time",
     }
-    assert detail.json()["started_by_user"]["name_source"] == "event_time"
-    assert detail.json()["completed_by_user"]["name_source"] == "event_time"
-    assert set(detail.json()["started_by_user"]) == set(contract["actor_keys"])
-    assert set(detail.json()["completed_by_user"]) == set(
-        contract["actor_keys"]
-    )
     pending_detail = world["field"].get(
         f"/api/v1/inspection-tasks/{identifiers[1]}"
     )
@@ -309,7 +213,7 @@ def test_progress_filters_cursor_summary_and_detail(db_session, make_client):
         == 200
     )
 
-    def select_count(limit):
+    def statements_for(limit):
         statements = []
 
         def record(conn, cursor, statement, parameters, context, many):
@@ -321,13 +225,17 @@ def test_progress_filters_cursor_summary_and_detail(db_session, make_client):
         try:
             response = admin.get(prefix, params={"limit": limit})
             assert response.status_code == 200, response.text
-            assert len(response.json()["items"]) == limit
+            assert len(response.json()["items"]) == min(limit, 6)
         finally:
             event.remove(engine, "before_cursor_execute", record)
         assert statements
-        return len(statements)
+        return statements
 
-    assert select_count(4) == select_count(6)
+    # 批次載入：同一種查詢在一頁內不會逐列重複（沒有 N+1）。某些查詢只在
+    # 頁面含進行中或已完成的單時才會出現，所以不比總數，而比重複次數。
+    for limit in (2, 6):
+        counts = collections.Counter(statements_for(limit))
+        assert max(counts.values()) <= 2, counts.most_common(2)
 
 
 def test_completed_actor_fallback_is_batched(db_session, make_client):
@@ -351,20 +259,21 @@ def test_completed_actor_fallback_is_batched(db_session, make_client):
         }
         db_session.commit()
     prefix = f"/api/v1/projects/{project_id}/inspection-tasks"
-    page = admin.get(prefix)
-    assert page.status_code == 200, page.text
-    assert {
-        row["id"]: row["completed_by_user"] for row in page.json()["items"]
-    } == expected
+
+    # 清單的 Sheet 不帶完成者；單張詳情在沒有快照時回退讀目前姓名。
+    def detail_actors(client):
+        rows = {}
+        for task_id in expected:
+            response = client.get(f"/api/v1/inspection-tasks/{task_id}")
+            assert response.status_code == 200, response.text
+            rows[task_id] = response.json()["completed_by_user"]
+        return rows
+
+    assert detail_actors(admin) == expected
     reader = world["field_reader_user"]
     reader.is_external_collaborator = True
     db_session.commit()
-    external_page = world["field_reader"].get(prefix)
-    assert external_page.status_code == 200, external_page.text
-    assert {
-        row["id"]: row["completed_by_user"]
-        for row in external_page.json()["items"]
-    } == expected
+    assert detail_actors(world["field_reader"]) == expected
     # 兩頁都有需查人員的舊任務，避免比較空批次與非空批次的固定差異。
     small_count, small_size = select_count(admin, prefix, limit=4)
     large_count, large_size = select_count(admin, prefix, limit=6)

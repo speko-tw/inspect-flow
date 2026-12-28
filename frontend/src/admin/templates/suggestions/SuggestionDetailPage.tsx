@@ -147,9 +147,11 @@ export default function SuggestionDetailPage({
   )
 
   async function reload() {
+    const requestedId = suggestionId
     const result = await withSuggestionReadDeadline(fetchAll())
-    apply(result)
-    return { detail: result[0], list: result[1] }
+    const current = currentSuggestionId.current === requestedId
+    if (current) apply(result)
+    return { detail: result[0], list: result[1], current }
   }
 
   function lockWrite(kind: SuggestionWriteLockKind, message: string): void {
@@ -298,7 +300,8 @@ export default function SuggestionDetailPage({
       writeLockRef.current = { suggestionId, kind: 'known' }
       setVerificationState({ suggestionId, writeLock: 'known', error: '' })
       setPending(null)
-      const { detail } = await reload()
+      const { detail, current } = await reload()
+      if (!current || currentSuggestionId.current !== suggestion.id) return
       unlockWrite()
       focusNotice.current = true
       setNotice(
@@ -308,6 +311,7 @@ export default function SuggestionDetailPage({
       )
       refreshPendingCount()
     } catch (caught) {
+      if (currentSuggestionId.current !== suggestion.id) return
       if (writeSucceeded) {
         lockWrite(
           'known',
@@ -330,7 +334,8 @@ export default function SuggestionDetailPage({
         caught.code === 'template_suggestion.changed'
       ) {
         try {
-          await reload()
+          const { current } = await reload()
+          if (!current) return
         } catch {
           lockWrite(
             'refresh',
@@ -596,7 +601,8 @@ export default function SuggestionDetailPage({
           target={target ?? { category_id: '', system_id: '' }}
           onTargetChange={setTarget}
           onChanged={async (message) => {
-            await reload()
+            const { current } = await reload()
+            if (!current) return
             focusNotice.current = true
             setNotice(message)
             refreshPendingCount()

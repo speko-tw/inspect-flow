@@ -6,18 +6,20 @@ from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
 from app.api.errors import APIError, ErrorCode
+from app.services.report_task_references import ReportReferenceChangedError
 
 
 def retry_sheet_write[T](db: Session, action: Callable[[], T]) -> T:
-    """SHT 鎖序：死結、序列化失敗或 SQLite busy 最多重試兩次。"""
+    """SHT 鎖序：收錄集合變動、死結與 SQLite busy 整筆最多重試兩次。"""
     for attempt in range(3):
         try:
             return action()
-        except OperationalError as error:
-            original = error.orig
+        except (OperationalError, ReportReferenceChangedError) as error:
+            original = getattr(error, "orig", None)
             sqlite_code = getattr(original, "sqlite_errorcode", 0)
             retryable = (
-                getattr(original, "sqlstate", None) in {"40001", "40P01"}
+                isinstance(error, ReportReferenceChangedError)
+                or getattr(original, "sqlstate", None) in {"40001", "40P01"}
                 or sqlite_code & 255 in {5, 6}
                 or "database is locked" in str(original)
                 or "database table is locked" in str(original)

@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react'
 import {
   Link,
   Route,
@@ -36,6 +36,12 @@ import { ROUTES } from './routes'
 
 const AdminPage = lazy(() => import('./admin/AdminPage'))
 const FieldPage = lazy(() => import('./field/FieldPage'))
+const SheetResultsPage = lazy(
+  () => import('./field/results/sheet/SheetResultsPage'),
+)
+const FieldSheetOfficePage = lazy(
+  () => import('./field/evidence/FieldSheetOfficePage'),
+)
 const SetupPage = lazy(() => import('./setup/SetupPage'))
 const SupportPage = lazy(() => import('./support/SupportPage'))
 
@@ -50,6 +56,19 @@ function SupportRoute() {
         <SupportPage />
       </RouteLoadErrorBoundary>
     </OptionalSession>
+  )
+}
+
+/** SHT-R98：填寫頁與完成前檢視共用同一個已登入現場外殼。 */
+function FieldRoute({ children }: { children?: ReactNode }) {
+  return (
+    <RequireAuth key="field" route={ROUTES.fieldShell}>
+      <UploadQueueUser>
+        <RouteLoadErrorBoundary>
+          <FieldPage>{children}</FieldPage>
+        </RouteLoadErrorBoundary>
+      </UploadQueueUser>
+    </RequireAuth>
   )
 }
 
@@ -122,12 +141,14 @@ function AppShell() {
         {sessionExpiredKey === location.key &&
         location.pathname !== '/login' ? (
           <Notice variant="error">
-            登入狀態已失效。
+            登入狀態已失效。請用新分頁登入原帳號，保留這一頁的輸入。
             <Link
               state={{
                 from: `${location.pathname}${location.search}${location.hash}`,
               }}
               to="/login"
+              target="_blank"
+              rel="noopener"
             >
               重新登入
             </Link>
@@ -239,17 +260,33 @@ function AppShell() {
               }
             />
             <Route
-              path={ROUTES.fieldShell.path}
+              path={ROUTES.fieldSheetPhotos.path}
               element={
-                <RequireAuth key="field" route={ROUTES.fieldShell}>
-                  <UploadQueueUser>
-                    <RouteLoadErrorBoundary>
-                      <FieldPage />
-                    </RouteLoadErrorBoundary>
-                  </UploadQueueUser>
-                </RequireAuth>
+                <FieldRoute>
+                  {new URLSearchParams(location.search).get('office') ===
+                  '1' ? (
+                    <FieldSheetOfficePage />
+                  ) : undefined}
+                </FieldRoute>
               }
             />
+            <Route
+              path={ROUTES.fieldSheetFill.path}
+              element={
+                <FieldRoute>
+                  <SheetResultsPage />
+                </FieldRoute>
+              }
+            />
+            <Route
+              path={ROUTES.fieldSheetReview.path}
+              element={
+                <FieldRoute>
+                  <SheetResultsPage />
+                </FieldRoute>
+              }
+            />
+            <Route path={ROUTES.fieldShell.path} element={<FieldRoute />} />
             <Route path="*" element={<NotFoundPage />} />
           </Routes>
         </Suspense>

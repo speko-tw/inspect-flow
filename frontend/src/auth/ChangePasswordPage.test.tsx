@@ -648,7 +648,15 @@ describe('變更密碼成功後帶提示到落點頁（#289）', () => {
               )
         }
         if (url.includes('/field/inspection-tasks?')) {
-          return jsonResponse({ items: [], next_cursor: null })
+          return jsonResponse({
+            items: [],
+            next_cursor: null,
+            header: {
+              counts: { WAITING: 0, INCOMPLETE: 0, DONE: 0 },
+              floors: [],
+              needs_after_photos: 0,
+            },
+          })
         }
         if (url.includes('/overview/projects?')) {
           return jsonResponse({ items: [], next_cursor: null })
@@ -708,7 +716,7 @@ describe('變更密碼成功後帶提示到落點頁（#289）', () => {
 
     await submitChange()
 
-    await screen.findByRole('heading', { name: '全部任務' })
+    await screen.findByRole('heading', { name: '全部查驗單' })
     expect((await screen.findByRole('status')).textContent).toBe(
       '密碼已變更。',
     )

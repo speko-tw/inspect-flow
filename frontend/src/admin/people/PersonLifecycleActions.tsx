@@ -181,13 +181,12 @@ export function PersonLifecycleActions({
             </p>
           </div>
           <Button
-            className={user.is_active ? 'btn-danger-outline' : undefined}
             disabled={busy || busyDelete}
             onClick={() =>
               onRequestAction(user.is_active ? 'deactivate' : 'activate')
             }
             type="button"
-            variant={user.is_active ? 'danger' : 'secondary'}
+            variant={user.is_active ? 'danger' : 'primary'}
           >
             {user.is_active ? '停用帳號' : '啟用帳號'}
           </Button>
@@ -207,7 +206,7 @@ export function PersonLifecycleActions({
               disabled={busy || busyDelete}
               onClick={() => onRequestAction('reset')}
               type="button"
-              variant="secondary"
+              variant="danger"
             >
               {busy ? '正在重設臨時密碼…' : '重設臨時密碼'}
             </Button>
@@ -285,6 +284,14 @@ export function PersonLifecycleActions({
             )}
             {deleteError && <Notice variant="error">{deleteError}</Notice>}
             <Button
+              disabled={busyDelete}
+              onClick={cancelDelete}
+              type="button"
+              variant="secondary"
+            >
+              取消刪除
+            </Button>
+            <Button
               disabled={
                 busyDelete || confirmation !== user.username || !impact
               }
@@ -292,14 +299,6 @@ export function PersonLifecycleActions({
               variant="dangerConfirm"
             >
               {busyDelete ? '正在刪除…' : '永久刪除人員'}
-            </Button>
-            <Button
-              disabled={busyDelete}
-              onClick={cancelDelete}
-              type="button"
-              variant="secondary"
-            >
-              取消刪除
             </Button>
           </form>
         ))}

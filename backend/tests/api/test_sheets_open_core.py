@@ -327,10 +327,7 @@ def test_opening_type_overrides_checklist_default(db_session, make_client):
     assert association == checklist.id
     detail = world["admin"].get(f"/api/v1/inspection-tasks/{sheet['id']}")
     assert detail.status_code == 200, detail.text
-    assert (
-        detail.json()["items"][0]["current_snapshot"]["title"]
-        == checklist.title
-    )
+    assert detail.json()["checklist"]["title"] == checklist.title
     db_session.refresh(checklist)
     assert checklist.inspection_type == "BUILD"
 
@@ -356,7 +353,13 @@ def test_checklist_and_type_cannot_be_replaced_by_patch(
     path = f"/api/v1/inspection-tasks/{task_id}"
     before = world["admin"].get(path)
     assert before.status_code == 200, before.text
-    changed = world["admin"].patch(path, json={field: "DEMO replacement"})
+    changed = world["admin"].patch(
+        path,
+        json={
+            field: "DEMO replacement",
+            "expected_row_version": before.json()["row_version"],
+        },
+    )
     assert changed.status_code == 422, changed.text
     # API-R11：未宣告的鍵停在根路徑，不回顯請求提供的欄位名。
     assert changed.json()["error"]["fields"] == [

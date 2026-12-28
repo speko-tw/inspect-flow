@@ -4,6 +4,7 @@ import type { PointCell, PointJudgment } from './batchRows'
 export type PasteColumn = PointCell | 'skip' | 'unconfirmed'
 /** 貼上時可覆寫欄位及缺少判定欄時的預設；不推斷數值標準。 */
 export type PasteOptions = {
+  sheetFormat?: boolean
   firstRowIsHeader?: boolean
   columns?: PasteColumn[]
   defaultJudgment?: Exclude<PointJudgment, ''> | 'auto'
@@ -17,6 +18,8 @@ export const PASTE_COLUMN_LABELS: Record<PasteColumn, string> = {
   unit: '單位',
   photos: '照片至少',
   instruction: '說明',
+  measurement: '實測欄',
+  optional: '選填',
   skip: '不匯入',
   unconfirmed: '請確認',
 }
@@ -51,6 +54,8 @@ const aliases: Record<PasteColumn, string[]> = {
   unit: ['單位', 'unit'],
   photos: ['照片至少', '至少照片數', '照片', 'photos', 'photo'],
   instruction: ['說明', 'instruction', 'note', '備註', '注意事項', '檢查方法'],
+  measurement: ['實測欄', '記錄方式'],
+  optional: ['選填'],
   unconfirmed: [],
   skip: [
     '項次', // old-terms-ok: 保留舊貼上表頭相容，非介面用語。
@@ -73,7 +78,10 @@ const weakAliases = new Set(['項目', '檢查內容', '檢查方法'])
 type HeaderMatch = { key: PasteColumn; weak: boolean }
 
 /** 正規化全半形及補充括號，不把標題中的說明當成不同欄位。 */
-function headerMatches(row: string[]): Array<HeaderMatch | undefined> {
+function headerMatches(
+  row: string[],
+  sheetFormat = false,
+): Array<HeaderMatch | undefined> {
   if (
     row.some((value) =>
       ['無', '文字', '數值', 'none', 'text', 'numeric'].includes(
@@ -89,8 +97,10 @@ function headerMatches(row: string[]): Array<HeaderMatch | undefined> {
       .toLowerCase()
       .replace(/\([^)]*\)/g, '')
       .replace(/\s/g, '')
-    const key = (Object.keys(aliases) as PasteColumn[]).find((candidate) =>
-      aliases[candidate].includes(normalized),
+    const key = (Object.keys(aliases) as PasteColumn[]).find(
+      (candidate) =>
+        (sheetFormat || !['measurement', 'optional'].includes(candidate)) &&
+        aliases[candidate].includes(normalized),
     )
     return key && { key, weak: weakAliases.has(normalized) }
   })
@@ -112,7 +122,10 @@ function resolveMatches(
 }
 
 /** 先略過表名，再判斷表頭；單欄相符保留確認提示，未知欄不默默捨棄。 */
-export function detectPasteColumns(records: string[][]): {
+export function detectPasteColumns(
+  records: string[][],
+  sheetFormat = false,
+): {
   headers: string[]
   columns: PasteColumn[]
   headerSkips: number
@@ -125,13 +138,13 @@ export function detectPasteColumns(records: string[][]): {
   while (
     leadingSkips + 1 < records.length &&
     records[leadingSkips].filter((value) => value.trim()).length === 1 &&
-    !headerMatches(records[leadingSkips]).some(Boolean) &&
-    headerMatches(records[leadingSkips + 1]).some(Boolean)
+    !headerMatches(records[leadingSkips], sheetFormat).some(Boolean) &&
+    headerMatches(records[leadingSkips + 1], sheetFormat).some(Boolean)
   ) {
     leadingSkips++
   }
   const first = records[leadingSkips] ?? []
-  const rawMatches = headerMatches(first)
+  const rawMatches = headerMatches(first, sheetFormat)
   const matched = rawMatches.filter(Boolean).length
   const matches = resolveMatches(rawMatches, records.slice(leadingSkips + 1))
   if (matched > 0) {
@@ -166,7 +179,15 @@ export function detectPasteColumns(records: string[][]): {
   const defaults: PasteColumn[] =
     count === 2 && !hasJudgment
       ? ['title', 'standard']
-      : ['title', 'judgment', 'standard', 'unit', 'photos', 'instruction']
+      : [
+          'title',
+          'judgment',
+          'standard',
+          'unit',
+          'photos',
+          'instruction',
+          ...(sheetFormat ? (['measurement', 'optional'] as const) : []),
+        ]
   return {
     headers: Array.from({ length: count }, (_, index) => `第 ${index + 1} 欄`),
     columns: Array.from(

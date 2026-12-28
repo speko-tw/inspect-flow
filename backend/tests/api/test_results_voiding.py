@@ -4,6 +4,7 @@ from uuid import UUID, uuid4
 
 import pytest
 from sqlalchemy import select
+from sqlalchemy.orm import object_session
 
 from app.models import (
     Evidence,
@@ -20,9 +21,15 @@ from tests.api.test_completion_validation import (
     _member_id,
     _ready,
 )
-from tests.api.test_evidence_mutations import _source_points
+from tests.api.test_evidence_mutations import (
+    _changed_standards,
+    _source_points,
+)
 from tests.api.test_evidence_upload import _jpeg, _upload
-from tests.api.test_inspection_planning_api import _dispatched_field_task
+from tests.api.test_inspection_planning_api import (
+    _dispatched_field_task,
+    _patch_item_from_open_version,
+)
 from tests.api.test_results_write import (
     _put,
     _result_world,
@@ -33,9 +40,16 @@ from tests.api.test_results_write import (
 
 
 def _change(w, *, reinspect=True, **body):
-    return w["admin"].patch(
+    body.setdefault("inspection_points", _changed_standards(w))
+    return _patch_item_from_open_version(
+        w["admin"],
         f"/api/v1/projects/{w['project'].id}/inspection-items/{w['item'].id}",
-        json={"title": "更新標準", "reinspect": reinspect, **body},
+        json={
+            "title": "更新標準",
+            "apply_to_open_sheets": True,
+            "reinspect": reinspect,
+            **body,
+        },
     )
 
 
@@ -61,12 +75,37 @@ def _draft(w, name):
 
 
 def _impact(w):
+    """使用這份檢查表的單；`has_result` 以資料庫的有效結果或有效照片判斷。
+
+    檢查表端點的 `has_record` 把作廢的歷史也算進去，不能回答「現在還有沒有
+    有效資料」（AC22），所以有效與否直接看資料列。
+    """
     response = w["admin"].get(
         f"/api/v1/projects/{w['project'].id}/inspection-items/"
         f"{w['item'].id}/tasks"
     )
     assert response.status_code == 200, response.text
-    return response.json()["items"]
+    db = object_session(w["task_item"])
+    assert db is not None
+    db.expire_all()
+    rows = response.json()["items"]
+    for row in rows:
+        task_id = UUID(str(row["id"]))
+        valid_result = db.scalar(
+            select(InspectionResult.id).where(
+                InspectionResult.task_id == task_id,
+                InspectionResult.voided_at.is_(None),
+            )
+        )
+        valid_photo = db.scalar(
+            select(Evidence.id).where(
+                Evidence.task_id == task_id,
+                Evidence.voided_at.is_(None),
+                Evidence.deleted_at.is_(None),
+            )
+        )
+        row["has_result"] = valid_result is not None or valid_photo is not None
+    return rows
 
 
 def _photo(w, monkeypatch, tmp_path):
@@ -125,7 +164,12 @@ def test_completed_source_change_preserves_results_photos_and_identity(
         },
     )
     assert completed.status_code == 200, completed.text
-    assert completed.json()["has_defects"]
+    # 完成回應只回單本身；有無缺失改從結果讀取端確認。
+    read = w["field"].get(
+        f"/api/v1/field/inspection-tasks/{w['task_id']}/results"
+    )
+    assert read.status_code == 200, read.text
+    assert read.json()["has_defects"]
     db_session.expire_all()
     stored = db_session.get(InspectionTask, UUID(w["task_id"]))
     assert stored.actual_inspector_identity_type == "PROJECT_MEMBER"
@@ -285,17 +329,15 @@ def test_has_result_and_pending_reinspection_use_real_records(
         )
         assert history.status_code == 200, history.text
         assert history.json()["items"]
-        assert all(
-            not row["recorded_by"]["is_me"] for row in history.json()["items"]
-        )
+        assert all(not row["filled_by_me"] for row in history.json()["items"])
 
 
 @pytest.mark.parametrize("reinspect", [True, False])
 @pytest.mark.parametrize("with_result", [True, False])
-def test_cancelled_records_change_only_when_restored(
+def test_cancelled_sheet_ignores_checklist_changes_and_restore_keeps_records(
     db_session, make_client, monkeypatch, tmp_path, reinspect, with_result
 ):
-    """AC22：取消期間保留資料，恢復交易才套用變更與作廢。"""
+    """SHT-R48：作廢的單不隨檢查表變更；恢復時結果、照片不變、不重算快照。"""
     w = _result_world(db_session, make_client)
     if with_result:
         assert _put(w, {"outcome": "PASS"}).status_code == 201
@@ -320,19 +362,18 @@ def test_cancelled_records_change_only_when_restored(
     assert restored.status_code == 200, restored.text
     if result is not None:
         db_session.refresh(result)
+        assert result.voided_at is None
     db_session.refresh(photo)
     db_session.refresh(w["task_item"])
-    if result is not None:
-        assert (result.voided_at is not None) == reinspect
-    assert (photo.voided_at is not None) == reinspect
+    assert photo.voided_at is None
     assert not w["task_item"].needs_reinspection
-    assert _impact(w)[0]["has_result"] != reinspect
+    assert _impact(w)[0]["has_result"]
 
 
 def test_text_correction_retains_measurements_and_rejects_structure_edits(
     db_session, make_client
 ):
-    """AC22：保留點位／欄位及結果，不允許不要時變更集合。"""
+    """AC22：只改文字保留點位、欄位及結果；結構變動改走強制重新查核（SHT-R48）。"""
     from app.models import ResultMeasurement
 
     w = _result_world(db_session, make_client)
@@ -368,17 +409,32 @@ def test_text_correction_retains_measurements_and_rejects_structure_edits(
         read.json()["items"][0]["points"][0]["result"]["point_id"]
         == (saved.json()["point_id"])
     )
-    for changed_points in (
-        points[:2],
-        [*points, {"sequence": 4, "title": "新增", "instruction": "檢查"}],
-    ):
-        rejected = _change(
-            w, reinspect=False, inspection_points=changed_points
-        )
-        assert rejected.status_code == 422, rejected.text
+    # SHT-R48：新版不再因結構變動回 422；增減點位照常套用，沒動到的點位保留
+    # 結果，改到實測欄的點位則強制重新查核（舊結果標為標準已變更）。
+    added = _change(
+        w,
+        reinspect=False,
+        inspection_points=[
+            *points,
+            {
+                "sequence": 4,
+                "title": "新增",
+                "instruction": "檢查",
+                "evidence_requirements": [{"min_count": 1}],
+            },
+        ],
+    )
+    assert added.status_code == 200, added.text
+    db_session.expire_all()
+    assert db_session.scalar(select(InspectionResult)).voided_at is None
+    points = _source_points(w)
     points[0]["measurement_fields"] = []
-    rejected = _change(w, reinspect=False, inspection_points=points)
-    assert rejected.status_code == 422, rejected.text
+    forced = _change(w, reinspect=False, inspection_points=points)
+    assert forced.status_code == 200, forced.text
+    db_session.expire_all()
+    result = db_session.scalar(select(InspectionResult))
+    assert result.voided_at is not None
+    assert result.void_reason == "STANDARD_CHANGED"
 
 
 @pytest.mark.parametrize("state", ["in_progress", "completed", "restoring"])
@@ -389,11 +445,14 @@ def test_failure_rolls_back_source_results_photos_and_snapshots(
     from app.services import (
         inspection_planning_item_usage,
         inspection_planning_tasks,
+        inspection_sheets_actions,
+        project_inspection_items_edit,
     )
 
     w = _result_world(db_session, make_client)
     assert _put(w, {"outcome": "PASS"}).status_code == 201
-    photo_id = _photo(w, monkeypatch, tmp_path)
+    photo_root = tmp_path / "evidence"
+    photo_id = _photo(w, monkeypatch, photo_root)
     restoring = state == "restoring"
     if state == "completed":
         for point in w["points"][1:]:
@@ -437,38 +496,58 @@ def test_failure_rolls_back_source_results_photos_and_snapshots(
     result_id = db_session.scalar(select(InspectionResult.id))
     snapshots = db_session.scalars(select(TaskRequirementSnapshot)).all()
     before_snapshots = [(s.id, s.is_current) for s in snapshots]
+    # 影像根目錄與 DB 分開，避免不同 fixture 的 WAL 檔名滲入影像比對。
     files = {
-        p.name: p.read_bytes() for p in tmp_path.rglob("*") if p.is_file()
+        p.relative_to(photo_root).as_posix(): p.read_bytes()
+        for p in photo_root.rglob("*")
+        if p.is_file()
     }
+    assert files, "影像根目錄必須確實包含已上傳的檔案"
     original = inspection_planning_tasks.record_audit_event
     seen = []
 
-    def fail(session, event_type, **kwargs):
-        if event_type in {
-            "project_inspection_item.updated",
-            "inspection_task.restored",
-        }:
-            assert bool(
-                session.get(InspectionResult, result_id).voided_at
-            ) == (state != "completed")
-            assert bool(session.get(Evidence, photo_id).voided_at) == (
-                state != "completed"
+    def check_and_fail(session, event_type):
+        # 恢復不再套用作廢期間的變更（SHT-R48），所以只有進行中的檢查表
+        # 變更會在失敗當下已經作廢結果與照片。
+        assert bool(session.get(InspectionResult, result_id).voided_at) == (
+            state == "in_progress"
+        )
+        assert bool(session.get(Evidence, photo_id).voided_at) == (
+            state == "in_progress"
+        )
+        if state == "completed":
+            changed_task = session.get(InspectionTask, task.id)
+            assert (
+                tuple(getattr(changed_task, key) for key in completion_fields)
+                == before_completion
             )
-            if state == "completed":
-                changed_task = session.get(InspectionTask, task.id)
-                assert (
-                    tuple(
-                        getattr(changed_task, key) for key in completion_fields
-                    )
-                    == before_completion
-                )
-            seen.append(event_type)
-            raise RuntimeError("injected transaction failure")
+        seen.append(event_type)
+        raise RuntimeError("injected transaction failure")
+
+    def fail(session, event_type, **kwargs):
+        if event_type == "inspection_task.restored":
+            check_and_fail(session, event_type)
         return original(session, event_type, **kwargs)
 
-    # 拆檔後兩個事件分屬不同模組，兩處都要注入同一個失敗替身。
-    for module in (inspection_planning_item_usage, inspection_planning_tasks):
+    # 恢復的稽核事件在作廢之後寫入；檢查表變更改在「套用到未完成單」完成後
+    # 才注入失敗（新版稽核先於套用，不能再拿稽核事件當注入點）。
+    for module in (
+        inspection_planning_item_usage,
+        inspection_planning_tasks,
+        inspection_sheets_actions,
+    ):
         monkeypatch.setattr(module, "record_audit_event", fail)
+    original_apply = project_inspection_items_edit.apply_sheet_changes
+
+    def fail_after_apply(db, *args, **kwargs):
+        outcome = original_apply(db, *args, **kwargs)
+        db.flush()
+        check_and_fail(db, "project_inspection_item.updated")
+        return outcome
+
+    monkeypatch.setattr(
+        project_inspection_items_edit, "apply_sheet_changes", fail_after_apply
+    )
     with pytest.raises(RuntimeError, match="injected transaction failure"):
         if restoring:
             w["admin"].post(f"/api/v1/inspection-tasks/{w['task_id']}:restore")
@@ -486,7 +565,9 @@ def test_failure_rolls_back_source_results_photos_and_snapshots(
         before_completion
     )
     assert files == {
-        p.name: p.read_bytes() for p in tmp_path.rglob("*") if p.is_file()
+        p.relative_to(photo_root).as_posix(): p.read_bytes()
+        for p in photo_root.rglob("*")
+        if p.is_file()
     }
 
 
@@ -503,12 +584,6 @@ def test_legacy_completed_without_results_is_not_reopened(
     ]
     changed = _change(w)
     assert changed.status_code == 200, changed.text
-    affected = changed.json()["affected_tasks"]
-    assert len(affected) == 1
-    assert affected[0]["prior_status"] == "COMPLETED"
-    assert affected[0]["status"] == "COMPLETED"
-    assert affected[0]["action"] == "updated"
-    assert affected[0]["needs_reinspection"] is False
     db_session.expire_all()
     db_session.refresh(task)
     assert task.status == "COMPLETED"
@@ -516,12 +591,10 @@ def test_legacy_completed_without_results_is_not_reopened(
         (snapshot.id, snapshot.is_current) for _, snapshot in w["task_items"]
     ] == before
     assert db_session.scalar(select(InspectionResult)) is None
-    listed = w["admin"].get(
-        f"/api/v1/projects/{w['project'].id}/inspection-tasks",
-        params={"needs_reinspection": "true"},
-    )
-    assert listed.status_code == 200, listed.text
-    assert listed.json()["items"] == []
+    # 變更結果不再回「受影響的單」清單；完成單沒有被標成待重查，改直接看列。
+    for task_item, _ in w["task_items"]:
+        db_session.refresh(task_item)
+        assert task_item.needs_reinspection is False
 
 
 @pytest.mark.parametrize("first", ["result", "standard"])
@@ -571,7 +644,11 @@ def test_impact_and_standard_update_batch_results_across_tasks(
         statements.clear()
         event.listen(engine, "before_cursor_execute", record)
         try:
-            response = _change(w, title=f"標準 {edit_number}")
+            response = _change(
+                w,
+                title=f"標準 {edit_number}",
+                inspection_points=_changed_standards(w, str(edit_number)),
+            )
             assert response.status_code == 200, response.text
             return len(statements)
         finally:
@@ -589,8 +666,10 @@ def test_impact_and_standard_update_batch_results_across_tasks(
         assert saved.status_code == 201, saved.text
     many, rows = select_count(w["admin"], url)
     assert rows == 4 and many == one
-    assert all(row["has_result"] for row in _impact(w))
-    assert edit_count() == edit_one
+    impact_rows = _impact(w)
+    assert all(row["has_result"] for row in impact_rows), impact_rows
+    # REL1：批次套用共用來源與子列讀取，SELECT 不應隨單數線性增加。
+    assert edit_count() <= edit_one
     db_session.expire_all()
     results = db_session.scalars(select(InspectionResult)).all()
     assert len(results) == 5
@@ -603,140 +682,61 @@ def test_impact_and_standard_update_batch_results_across_tasks(
     assert len(items) == 4 and all(not i.needs_reinspection for i in items)
 
 
-def test_restore_batches_result_voiding_across_changed_items(
-    db_session, make_client, capsys
+def test_restore_after_checklist_changes_does_not_touch_results(
+    db_session, make_client
 ):
-    """恢復一／兩個變更項目皆只發出一次結果作廢 UPDATE。"""
+    """SHT-R48：恢復作廢的單不套用期間的檢查表變更，也不寫任何結果作廢。"""
     from sqlalchemy import event
 
     from app.db.engine import get_engine
 
     w = _result_world(db_session, make_client, multiple_items=True)
     engine = get_engine()
-    counts = []
     statements = []
 
     def record(conn, cursor, statement, params, context, many):
         statements.append(statement.lstrip().upper())
 
-    for changed_count in (1, 2):
-        for _, snapshot in w["task_items"]:
-            point = db_session.scalar(
-                select(TaskSnapshotPoint).where(
-                    TaskSnapshotPoint.snapshot_id == snapshot.id
-                )
+    for _, snapshot in w["task_items"]:
+        point = db_session.scalar(
+            select(TaskSnapshotPoint).where(
+                TaskSnapshotPoint.snapshot_id == snapshot.id
             )
-            creating = changed_count == 1 or snapshot == w["snapshot"]
-            body: dict[str, str | int] = {"outcome": "PASS"}
-            if not creating:
-                body["expected_revision"] = 1
-            saved = _put(w, body, point_id=point.source_point_id)
-            assert saved.status_code == (201 if creating else 200), saved.text
-        cancelled = w["admin"].post(
-            f"/api/v1/inspection-tasks/{w['task_id']}:cancel",
-            json={"reason": "暫停"},
         )
-        assert cancelled.status_code == 200, cancelled.text
-        changed = _change(w, title=f"恢復標準 {changed_count}")
+        saved = _put(w, {"outcome": "PASS"}, point_id=point.source_point_id)
+        assert saved.status_code == 201, saved.text
+    cancelled = w["admin"].post(
+        f"/api/v1/inspection-tasks/{w['task_id']}:cancel",
+        json={"reason": "暫停"},
+    )
+    assert cancelled.status_code == 200, cancelled.text
+    for item_key in ("item", "item_two"):
+        changed = _patch_item_from_open_version(
+            w["admin"],
+            f"/api/v1/projects/{w['project'].id}/inspection-items/"
+            f"{w[item_key].id}",
+            json={
+                "title": f"{item_key} 新標準",
+                "apply_to_open_sheets": True,
+                "reinspect": True,
+            },
+        )
         assert changed.status_code == 200, changed.text
-        if changed_count == 2:
-            changed = w["admin"].patch(
-                f"/api/v1/projects/{w['project'].id}/inspection-items/"
-                f"{w['item_two'].id}",
-                json={"title": "另一項目新標準", "reinspect": True},
-            )
-            assert changed.status_code == 200, changed.text
-        statements.clear()
-        event.listen(engine, "before_cursor_execute", record)
-        try:
-            restored = w["admin"].post(
-                f"/api/v1/inspection-tasks/{w['task_id']}:restore"
-            )
-            assert restored.status_code == 200, restored.text
-        finally:
-            event.remove(engine, "before_cursor_execute", record)
-        updates = [
-            sql
-            for sql in statements
-            if sql.startswith("UPDATE INSPECTION_RESULTS ")
-        ]
-        selects = [sql for sql in statements if sql.startswith("SELECT")]
-        assert selects and len(updates) == 1
-        counts.append(len(selects))
-        db_session.expire_all()
-        results = db_session.scalars(select(InspectionResult)).all()
-        assert sum(r.voided_at is not None for r in results) == (
-            1 if changed_count == 1 else 3
+    statements.clear()
+    event.listen(engine, "before_cursor_execute", record)
+    try:
+        restored = w["admin"].post(
+            f"/api/v1/inspection-tasks/{w['task_id']}:restore"
         )
-    # 快照及來源標準仍按不同項目載入；明列現況，不宣稱整條路徑 O(1)。
-    assert counts[0] > 0 and 0 < counts[1] <= counts[0] + 10
-    with capsys.disabled():
-        print(
-            f"T4 restore {engine.dialect.name} SELECT counts: {counts}; "
-            "result UPDATE: [1, 1]",
-            flush=True,
-        )
-
-
-def test_standard_change_action_uses_locked_task_status(
-    db_session, make_client, monkeypatch
-):
-    """回應採用鎖後狀態，避免取鎖前的舊狀態誤述退回動作。"""
-    from sqlalchemy import update
-
-    from app.services import project_inspection_items_edit
-
-    w = _result_world(db_session, make_client)
-    original = project_inspection_items_edit.update_project_item_usage
-
-    def complete_before_lock(session, **kwargs):
-        session.execute(
-            update(InspectionTask)
-            .where(InspectionTask.id == UUID(w["task_id"]))
-            .values(status="COMPLETED")
-            .execution_options(synchronize_session=False)
-        )
-        return original(session, **kwargs)
-
-    monkeypatch.setattr(
-        project_inspection_items_edit,
-        "update_project_item_usage",
-        complete_before_lock,
-    )
-    changed = _change(w)
-    assert changed.status_code == 200, changed.text
-    affected = changed.json()["affected_tasks"]
-    assert len(affected) == 1
-    assert affected[0]["prior_status"] == "COMPLETED"
-    assert affected[0]["status"] == "COMPLETED"
-    assert affected[0]["action"] == "updated"
-
-
-def test_standard_change_omits_draft_deleted_before_lock(
-    db_session, make_client, monkeypatch
-):
-    """取鎖前已刪除的草稿不列入影響清單，也不讀取過時狀態。"""
-    from app.services import project_inspection_items_edit
-
-    w = _result_world(db_session, make_client)
-    deleted_id = _draft(w, "刪除交錯")
-    original = project_inspection_items_edit.update_project_item_usage
-
-    def delete_before_lock(session, **kwargs):
-        task = session.get(InspectionTask, deleted_id)
-        assert task.status == "DRAFT"
-        session.delete(task)
-        session.flush()
-        return original(session, **kwargs)
-
-    monkeypatch.setattr(
-        project_inspection_items_edit,
-        "update_project_item_usage",
-        delete_before_lock,
-    )
-    changed = _change(w)
-    assert changed.status_code == 200, changed.text
-    assert [row["task_id"] for row in changed.json()["affected_tasks"]] == [
-        w["task_id"]
+        assert restored.status_code == 200, restored.text
+    finally:
+        event.remove(engine, "before_cursor_execute", record)
+    assert not [
+        sql
+        for sql in statements
+        if sql.startswith("UPDATE INSPECTION_RESULTS ")
     ]
-    assert db_session.get(InspectionTask, deleted_id) is None
+    db_session.expire_all()
+    results = db_session.scalars(select(InspectionResult)).all()
+    assert len(results) == 2
+    assert all(result.voided_at is None for result in results)

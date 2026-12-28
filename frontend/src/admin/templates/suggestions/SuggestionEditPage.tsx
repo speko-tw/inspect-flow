@@ -5,6 +5,7 @@ import AccessDeniedPage from '../../../components/layout/AccessDeniedPage'
 import { useCurrentUser } from '../../../auth/useCurrentUser'
 import { HttpError, isForbidden, isNotFound } from '../../../http'
 import { BackLink } from '../../../layout/BackLink'
+import { Notice } from '../../../ui/Notice'
 import RouteNotFound from '../../../RouteNotFound'
 import {
   getSuggestion,
@@ -235,22 +236,6 @@ export default function SuggestionEditPage({
     : suggestion.proposer_id === user.id && suggestion.status === 'RETURNED'
   const revisedAfterReturn = current.revision_no > returnedNo
 
-  if (!editable) {
-    return (
-      <section className="suggestions">
-        <BackLink state={detailState} to={detailTo}>
-          返回建議詳情
-        </BackLink>
-        <h1>目前不能修改這件建議</h1>
-        <p role="status">
-          {strict
-            ? '只有待審中的建議可以由審核者修改。'
-            : '只有退回件可以由提議人修改；待審期間只能撤回。'}
-        </p>
-      </section>
-    )
-  }
-
   async function save(
     next: SuggestionContent,
     submitAfter: boolean,
@@ -328,8 +313,24 @@ export default function SuggestionEditPage({
         返回建議詳情
       </BackLink>
       <h1 id="suggestion-edit-heading">
-        {strict ? '修改待審內容' : '修改退回件'}
+        {!editable
+          ? '目前不能修改這件建議'
+          : strict
+            ? '修改待審內容'
+            : '修改退回件'}
       </h1>
+      {!editable && (
+        <Notice variant="info">
+          {suggestion.status === 'APPROVED' ||
+          suggestion.status === 'WITHDRAWN'
+            ? '這件建議已由其他人處理；未儲存草稿保留在下方供查看與複製，目前不能再儲存。'
+            : suggestion.status === 'PENDING'
+              ? '待審期間只能撤回；未儲存草稿保留在下方供查看與複製，目前不能再儲存。'
+              : strict
+                ? '這件建議已不在待審狀態；未儲存草稿保留在下方供查看與複製，目前不能再儲存。'
+                : '目前不能修改這件建議；未儲存草稿保留在下方供查看與複製，目前不能再儲存。'}
+        </Notice>
+      )}
       <SuggestionContentEditor
         canResubmit={!strict}
         cancelHref={detailTo}
@@ -339,6 +340,7 @@ export default function SuggestionEditPage({
         focusKey={searchParams.get('focus')}
         nameOnly={rename}
         onSave={save}
+        readOnly={!editable}
         writeLocked={Boolean(writeLock)}
         verificationBusy={verificationBusy}
         verificationMessage={verificationMessage}

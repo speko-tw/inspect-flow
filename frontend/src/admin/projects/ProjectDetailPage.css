@@ -1,0 +1,254 @@
+/* SHT-R96：名冊沿用示範頁順序，轉移經理放在名冊後，不擠走首筆。 */
+.project-members-page {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.project-members-page .project-page-heading {
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.project-members-page .member-list-summary {
+  margin-block: var(--space-2);
+}
+
+.project-members-page .member-create-action {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.project-members-page .member-card-main {
+  position: relative;
+}
+
+/* 勾選框本身只有 18px，點按區撐到 44×44（戴手套也點得準）。 */
+.project-members-page .member-batch-select {
+  float: left;
+  margin-inline-end: var(--space-1);
+}
+
+/* 手機版名冊不顯示批次勾選（ProjectMembers.css 隱藏），所以只在桌面撐大。 */
+@media (min-width: 40.0625rem) {
+  .project-members-page .member-batch-select {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 44px;
+    height: 44px;
+  }
+}
+
+.project-members-page .member-card-actions {
+  align-items: center;
+}
+
+.project-members-page .member-manager-transfer {
+  margin-top: var(--space-5);
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--border);
+}
+
+.project-members-page #manager-transfer-form {
+  display: grid;
+  max-width: 40rem;
+  gap: var(--space-3);
+}
+
+.project-members-page .member-add-form,
+.project-members-page .member-edit-view {
+  display: grid;
+  width: 100%;
+  gap: var(--space-4);
+}
+
+.project-members-page .member-role-choice {
+  margin-top: var(--space-1);
+  padding: var(--space-1) var(--space-3) var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.project-members-page .member-role-choice:has(input:checked) {
+  border-color: var(--primary);
+  box-shadow: inset 3px 0 0 var(--primary);
+}
+
+.project-members-page .member-role-choice:focus-within {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+.project-members-page .member-role-option {
+  padding-top: 0;
+  align-items: flex-start;
+}
+
+@media (max-width: 40rem) {
+  .project-members-page .project-page-heading {
+    align-items: flex-start;
+    margin-bottom: var(--space-2);
+  }
+
+  .project-members-page:has([data-bottom-bar]) {
+    padding-bottom: calc(5rem + env(safe-area-inset-bottom, 0px));
+  }
+
+  /* 單一主要入口與表單送出都在底部；不複製第二顆主按鈕。 */
+  .project-members-page .member-create-action,
+  .project-members-page .member-add-form > .bottom-bar,
+  .project-members-page .member-edit-view > .bottom-bar {
+    position: fixed;
+    inset: auto 0 0;
+    z-index: 20;
+    margin: 0;
+    padding: var(--space-3) var(--space-4);
+    padding-bottom: calc(var(--space-3) + env(safe-area-inset-bottom, 0px));
+    border-top: 1px solid var(--border);
+    background: var(--surface);
+  }
+
+  .project-members-page .bottom-bar[data-keyboard-open='true'] {
+    position: static;
+  }
+
+  .project-members-page .member-card-actions {
+    width: 100%;
+  }
+
+  .project-members-page .member-manager-transfer > button {
+    width: 100%;
+  }
+}
+
+/* 長姓名與公司各自換行，不能把同列的修改與移出鈕擠成直排。 */
+@media (min-width: 40.0625rem) {
+  .project-members-page .member-name-column,
+  .project-members-page .member-role-column {
+    min-width: 14rem;
+  }
+
+  .project-members-page .member-operations-column {
+    min-width: 12rem;
+  }
+
+  .project-members-page .member-card-actions {
+    flex-wrap: wrap;
+  }
+
+  .project-members-page .member-card-main:has(.member-batch-select) {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    column-gap: var(--space-2);
+  }
+
+  .project-members-page .member-batch-select {
+    grid-column: 1;
+    grid-row: 1 / span 2;
+    float: none;
+    margin: 0;
+  }
+
+  .project-members-page .member-card-main:has(.member-batch-select) > p {
+    grid-column: 2;
+  }
+}
+
+.project-members-page .bottom-bar .btn {
+  min-height: 48px;
+}
+
+/* 群組標題貼近第一個選項；說明放在選項後，避免標籤與控制項分離。 */
+.project-members-page .member-roles {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.project-members-page .member-roles > legend {
+  padding: 0;
+}
+
+/* 返回、標題與欄位共用閱讀欄，保持真實外殼內的表單焦點。 */
+.project-members-page:has(.member-add-form),
+.project-members-page:has(.member-edit-view) {
+  max-width: 40rem;
+  margin-inline: auto;
+}
+
+.project-members-page #project-heading {
+  font-size: var(--font-size-h2);
+}
+
+.project-members-page .member-page-title {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.project-members-page .member-page-title .field-hint {
+  margin: 0;
+}
+
+.project-members-page .member-card-actions {
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+
+.project-members-page .member-card-actions > a,
+.project-members-page .member-card-actions > button {
+  flex: 0 0 auto;
+  height: 44px;
+  min-height: 44px;
+  white-space: nowrap;
+}
+
+.project-members-page .member-card-actions .member-remove-action {
+  width: auto;
+  min-width: 88px;
+}
+
+/* 角色名稱下面一行白話說明：用正常文字色，不當成次要小字。 */
+.project-members-page .member-card-roles {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+}
+.project-members-page .member-role-name {
+  font-weight: 600;
+}
+
+@media (max-width: 40rem) {
+  .project-members-page .member-card-main {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 0 var(--space-2);
+  }
+
+  .project-members-page .member-card-main > p {
+    max-width: 100%;
+  }
+
+  .project-members-page .member-card-main > .field-hint[id] {
+    flex-basis: 100%;
+  }
+}
+
+.project-members-page .member-card-actions > .field-hint {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+/* 列卡明細跨完整寬度，避免繼承一般儲存格的標籤雙欄。 */
+@media (max-width: 62.5rem) {
+  .project-members-page .project-member-table .data-table-detail > td {
+    display: block;
+    width: 100%;
+  }
+}
