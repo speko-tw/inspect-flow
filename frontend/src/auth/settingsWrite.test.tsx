@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { HttpTimeoutError } from '../http'
 import { currentUserFixture } from '../testing/contractFixtures'
 import AccountEmailSection from './AccountEmailSection'
+import { PersonalContactsSettings } from './PersonalContactsSettings'
 import MailPasswordChange from './MailPasswordChange'
 import { requestPasswordReset, requestEmailChange } from './mailFlowApi'
 import {
@@ -43,7 +44,7 @@ describe('設定寫入期限與寄信結果不明', () => {
       name: 'HttpTimeoutError',
       uncertain: true,
     })
-    await vi.advanceTimersByTimeAsync(SETTINGS_WRITE_TIMEOUT_MS - 1)
+    await vi.advanceTimersByTimeAsync(29_999)
     expect(signal?.aborted).toBe(false)
     await vi.advanceTimersByTimeAsync(1)
     await checked
@@ -67,13 +68,60 @@ describe('設定寫入期限與寄信結果不明', () => {
 
   it('公開忘記密碼保留既有無期限傳輸，未新增重送或錯誤語意', async () => {
     vi.useFakeTimers()
-    const fetchMock = vi.fn(async () => Response.json({ delivery: 'queued' }))
+    let options: RequestInit | undefined
+    const fetchMock = vi.fn(async (_input, init?: RequestInit) => {
+      options = init
+      return Response.json({ delivery: 'queued' })
+    })
     vi.stubGlobal('fetch', fetchMock)
     await expect(requestPasswordReset('demo')).resolves.toEqual({
       delivery: 'queued',
     })
     expect(fetchMock.mock.calls).toHaveLength(1)
+    expect(options?.method).toBe('POST')
+    expect(options).not.toHaveProperty('signal')
     expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('聯絡方式逾時保留內容，核對前不再編輯或重送', async () => {
+    vi.useFakeTimers()
+    let committed = false
+    const writes = vi.fn(() => new Promise<never>(() => {}))
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((input: RequestInfo | URL) => {
+        if (String(input).endsWith('/auth/me')) {
+          return Promise.resolve(
+            Response.json({
+              ...user,
+              mobile: committed ? 'DEMO-contact' : null,
+            }),
+          )
+        }
+        committed = true
+        return writes()
+      }),
+    )
+    show(<PersonalContactsSettings onDirtyChange={vi.fn()} />)
+    await act(async () => {})
+    const field = screen.getByLabelText('手機')
+    fireEvent.change(field, { target: { value: 'DEMO-contact' } })
+    fireEvent.click(screen.getByRole('button', { name: '儲存聯絡方式' }))
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(SETTINGS_WRITE_TIMEOUT_MS)
+    })
+    expect(field).toHaveValue('DEMO-contact')
+    expect(field).toBeDisabled()
+    expect(screen.getByRole('button', { name: '儲存聯絡方式' })).toBeDisabled()
+    expect(screen.getByText(/還不確定聯絡方式是否已儲存/)).toBeVisible()
+    expect(writes).toHaveBeenCalledTimes(1)
+    fireEvent.click(screen.getByRole('button', { name: '重新載入' }))
+    await act(async () => {})
+    expect(field).toBeEnabled()
+    expect(field).toHaveValue('DEMO-contact')
+    fireEvent.change(field, { target: { value: 'DEMO-next' } })
+    expect(screen.getByRole('button', { name: '儲存聯絡方式' })).toBeEnabled()
+    expect(writes).toHaveBeenCalledTimes(1)
   })
 
   it.each(['verify', 'change', 'password'])(

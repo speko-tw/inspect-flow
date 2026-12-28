@@ -168,7 +168,7 @@ export function PersonalContactsSettings({
       <form onSubmit={submit}>
         <fieldset
           className="personal-contacts-fields"
-          disabled={!loaded || busy}
+          disabled={!loaded || busy || uncertain}
         >
           <FormGroup
             title="聯絡方式"
