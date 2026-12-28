@@ -6,7 +6,7 @@ import { emptyForm } from './openForm'
 import { SystemField } from './OpenSharedFields'
 
 it.each(['default', 'last', 'none'] as const)(
-  'F16 系統提示對應檢查表的 %s 資料，不宣稱不存在的預設',
+  '系統提示對應檢查表的 %s 資料，不宣稱不存在的預設',
   async (kind) => {
     const mock = createMockSheets()
     const restore = setSheetsTransport(mock.transport)

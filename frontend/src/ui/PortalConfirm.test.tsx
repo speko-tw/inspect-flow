@@ -49,3 +49,33 @@ it('modal 停用背景、Tab 不離框，關閉後回指定的原始觸發者', 
   expect(container).not.toHaveAttribute('inert')
   await waitForFocus(trigger)
 })
+
+it('成功選用後焦點回原選擇欄，不停在 body', async () => {
+  function Harness() {
+    const [open, setOpen] = useState(false)
+    return (
+      <>
+        <button id="demo-success" onClick={() => setOpen(true)}>
+          DEMO 開啟
+        </button>
+        {open && (
+          <PortalConfirm
+            title="DEMO 成功"
+            returnFocusId="demo-success"
+            confirmLabel="DEMO 用這份"
+            onConfirm={() => setOpen(false)}
+            onCancel={() => setOpen(false)}
+          >
+            DEMO 內容
+          </PortalConfirm>
+        )}
+      </>
+    )
+  }
+  const user = userEvent.setup()
+  render(<Harness />)
+  const trigger = screen.getByRole('button', { name: 'DEMO 開啟' })
+  await user.click(trigger)
+  await user.click(screen.getByRole('button', { name: 'DEMO 用這份' }))
+  await waitForFocus(trigger)
+})

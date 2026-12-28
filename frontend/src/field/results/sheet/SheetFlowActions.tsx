@@ -1,7 +1,7 @@
 import { BottomBar } from '../../../components/BottomBar'
 import { Button } from '../../../components/Button'
 
-/** F27：填齊後就近前進；暫存離開保留固定的次要位置。 */
+/** 填齊後就近前進；暫存離開保留固定的次要位置。 */
 export function SheetFlowActions({
   left,
   review,

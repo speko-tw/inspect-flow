@@ -634,7 +634,7 @@ describe('MANYFIX：複查必修六項', () => {
     expect(screen.getByLabelText('第 2 列 分項名稱')).toHaveValue('DEMO 乙')
   })
 
-  it('F1. 往返不改任何欄位：待新增批次還在；明確選了批次才覆寫', async () => {
+  it('往返不改任何欄位：待新增批次還在；明確選了批次才覆寫', async () => {
     const { user } = await open()
     await user.click(screen.getByRole('button', { name: '施工' }))
     await assign(user)
@@ -653,7 +653,7 @@ describe('MANYFIX：複查必修六項', () => {
     expect(screen.getByText(/將新增批次「新批次 DEMO」/)).toBeVisible()
   })
 
-  it('F2. 單張改了共用的系統：切回多張改到共用設定並說明每一列都套用', async () => {
+  it('單張改了共用的系統：切回多張改到共用設定並說明每一列都套用', async () => {
     const { user } = await open()
     await user.type(screen.getByLabelText('第 1 列 分項名稱'), 'DEMO 甲')
     await user.type(screen.getByLabelText('第 2 列 分項名稱'), 'DEMO 乙')
@@ -676,7 +676,7 @@ describe('MANYFIX：複查必修六項', () => {
     expect(screen.getByLabelText('第 2 列 分項名稱')).toHaveValue('DEMO 乙')
   })
 
-  it('F3. 預覽時底列次要在左、主要在右（取消在左、帶入在右）', async () => {
+  it('預覽時底列次要在左、主要在右（取消在左、帶入在右）', async () => {
     const { user } = await open()
     await paste(user, `DEMO\t${names()[0]}`)
     const apply = await screen.findByRole('button', { name: /帶入 1 列/ })
@@ -770,7 +770,7 @@ it('#1305：直接切類型沒有填值，不提示不適用欄位', async () =>
   expect(screen.queryByText(/不適用，已保留/)).toBeNull()
 })
 
-it('F15 目前選用的檢查表完整顯示，換一張才開選擇框', async () => {
+it('目前選用的檢查表完整顯示，換一張才開選擇框', async () => {
   const { user } = await open()
   expect(screen.queryByRole('combobox', { name: '檢查表' })).toBeNull()
   const chosen = screen.getByRole('group', { name: '檢查表（選一張，必填）' })
@@ -787,13 +787,13 @@ it('F15 目前選用的檢查表完整顯示，換一張才開選擇框', async 
   expect(screen.queryByRole('dialog')).toBeNull()
 })
 
-it('F18 張數說明以分項名稱取代種，既有算法不變', async () => {
+it('張數說明以分項名稱取代種，既有算法不變', async () => {
   const { user } = await open()
   await user.type(screen.getByLabelText('第 1 列 分項名稱'), 'DEMO')
   expect(barNote()).toContain('（1 個分項名稱）')
 })
 
-it('F22 空白列明示新增，不看成已開的第四張', async () => {
+it('空白列明示新增，不看成已開的第四張', async () => {
   const { user } = await open()
   expect(screen.getAllByText('新增查驗單')).toHaveLength(3)
   await user.type(screen.getByLabelText('第 3 列 分項名稱'), 'DEMO 第三列')

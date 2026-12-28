@@ -1,4 +1,7 @@
-import { OptionalDateInput } from '../../../ui/OptionalDateInput'
+import {
+  OptionalDateInput,
+  validateDateInputs,
+} from '../../../ui/OptionalDateInput'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate, useParams } from 'react-router'
 import {
@@ -349,6 +352,7 @@ function OpenManyForm({
   }, [switching])
 
   async function submit(mode: 'DRAFT' | 'DISPATCH') {
+    if (!validateDateInputs(root.current)) return
     const problems = validateMany(shared, rows, mode === 'DISPATCH')
     setLocal(problems)
     submission.setFailure(null)
@@ -578,6 +582,7 @@ function OpenManyForm({
                   aria-expanded={sharedZonesOpen}
                   aria-controls="many-shared-zones"
                   className={styles.zoneButton}
+                  id="open-locations"
                   onClick={() => setSharedZonesOpen((value) => !value)}
                 >
                   {sharedZoneIds(shared)

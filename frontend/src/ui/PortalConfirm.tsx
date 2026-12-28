@@ -7,8 +7,13 @@ import { useModalInert } from './useModalInert'
 export function PortalConfirm({
   portalClassName,
   returnFocusId,
+  successFocusId,
   ...props
-}: ConfirmBoxProps & { portalClassName?: string; returnFocusId?: string }) {
+}: ConfirmBoxProps & {
+  portalClassName?: string
+  returnFocusId?: string
+  successFocusId?: string
+}) {
   const [host, setHost] = useState<HTMLDivElement | null>(null)
   useModalInert(true, host)
   function trap(event: KeyboardEvent<HTMLDivElement>) {
@@ -35,6 +40,22 @@ export function PortalConfirm({
         {...props}
         role="dialog"
         modal
+        onConfirm={async () => {
+          const path = window.location.pathname
+          await props.onConfirm()
+          requestAnimationFrame(() => {
+            const id = successFocusId ?? returnFocusId
+            const target = id ? document.getElementById(id) : null
+            if (
+              !host?.isConnected &&
+              window.location.pathname === path &&
+              target &&
+              !target.closest('[inert], [hidden]') &&
+              !target.matches(':disabled')
+            )
+              target.focus({ preventScroll: true })
+          })
+        }}
         onCancel={() => {
           props.onCancel()
           if (returnFocusId)

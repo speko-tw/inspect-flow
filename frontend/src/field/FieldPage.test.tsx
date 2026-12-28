@@ -835,7 +835,7 @@ it('查閱人員在全部清單看不到開始或繼續填寫', async () => {
   ).not.toBeInTheDocument()
 })
 
-it('F33 完成後不受搜尋限制顯示下一張，張數採伺服器摘要而非載入列數', async () => {
+it('完成後不受搜尋限制顯示下一張，張數採伺服器摘要而非載入列數', async () => {
   const next = detail({
     id: 'demo-next',
     name: 'DEMO 下一張',
@@ -854,6 +854,9 @@ it('F33 完成後不受搜尋限制顯示下一張，張數採伺服器摘要而
     }),
   )
   expect(await screen.findByText('還有 7 張待查驗')).toBeVisible()
+  expect(screen.getByText('已完成查驗：DEMO 已完成')).toBeVisible()
+  await waitFor(() => expect(router.state.location.search).toBe(''))
+  expect(screen.queryByText(/有 0 張待填/)).toBeNull()
   const link = screen.getByRole('link', { name: '開啟下一張：DEMO 下一張' })
   expect(link).toHaveAttribute('href', '/sheets/demo-next')
   expect(fieldApi.list).toHaveBeenCalledWith(
@@ -865,7 +868,7 @@ it('F33 完成後不受搜尋限制顯示下一張，張數採伺服器摘要而
   )
 })
 
-it('F33 零張待填時不再叫人點第一張', async () => {
+it('零張待填時不再叫人點第一張', async () => {
   const empty = listing([])
   empty.header.counts = { WAITING: 0, INCOMPLETE: 0, DONE: 0 }
   vi.mocked(fieldApi.list).mockResolvedValue(empty)
@@ -874,7 +877,7 @@ it('F33 零張待填時不再叫人點第一張', async () => {
   expect(screen.queryByText(/點第一張/)).toBeNull()
 })
 
-it('F28 樓層未設定有具體名稱，兩個全部分清人員與樓層', async () => {
+it('樓層未設定有具體名稱，兩個全部分清人員與樓層', async () => {
   vi.mocked(fieldApi.list).mockResolvedValue(listing([detail({ zone: null })]))
   mountField(<FieldPage />)
   expect(
@@ -885,7 +888,7 @@ it('F28 樓層未設定有具體名稱，兩個全部分清人員與樓層', asy
   expect(screen.getByRole('heading', { name: /未設定樓層/ })).toBeVisible()
 })
 
-it('F36 進行中的篩選與單身狀態一致，仍送既有 INCOMPLETE 查詢', async () => {
+it('進行中的篩選與單身狀態一致，仍送既有 INCOMPLETE 查詢', async () => {
   mountField(<FieldPage />)
   fireEvent.click(await screen.findByRole('button', { name: '進行中，3 張' }))
   await waitFor(() =>

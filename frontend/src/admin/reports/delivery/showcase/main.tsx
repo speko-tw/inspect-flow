@@ -368,7 +368,7 @@ function printReady(record: ReportDetail, notice?: PrintNotice | null) {
   )
 }
 
-/** 合併 F1/F3/F4/F5 的唯一開發驗收入口；B2/B5 整合時移除。 */
+/** 合併 ///的唯一開發驗收入口；B2/B5 整合時移除。 */
 function Showcase() {
   const navigate = useNavigate()
   const pathname = useLocation().pathname

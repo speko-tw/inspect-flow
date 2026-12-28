@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { expect, it, vi } from 'vitest'
+import { afterEach, expect, it, vi } from 'vitest'
 import { Field } from '../components'
 import { OptionalDateInput } from './OptionalDateInput'
 
@@ -59,4 +59,42 @@ it('篩選的空日期寫不限，必填語意與欄位 id 仍交給原生輸入
   expect(input).toBeRequired()
   expect(input).toHaveAttribute('id', 'demo-filter-date')
   expect(screen.getByText('不限')).toBeVisible()
+})
+
+afterEach(() => vi.restoreAllMocks())
+
+it('日期打到一半離欄顯示未完成，不能默默當空值送出', async () => {
+  const save = vi.fn()
+  const change = vi.fn()
+  render(
+    <form
+      aria-label="DEMO 日期表單"
+      noValidate
+      onSubmit={(event) => {
+        event.preventDefault()
+        save()
+      }}
+    >
+      <label>
+        DEMO 日期
+        <OptionalDateInput value="2026-12-27" onChange={change} />
+      </label>
+      <button type="submit">DEMO 儲存</button>
+    </form>,
+  )
+  const input = screen.getByLabelText('DEMO 日期') as HTMLInputElement
+  const bad = vi
+    .spyOn(Object.getPrototypeOf(input.validity), 'badInput', 'get')
+    .mockReturnValue(true)
+  fireEvent.input(input, { target: { value: '' } })
+  fireEvent.blur(input)
+  expect(screen.getByText('日期還沒填完整，請補齊或清除。')).toBeVisible()
+  expect(input).toHaveAttribute('aria-invalid', 'true')
+  fireEvent.submit(screen.getByRole('form'))
+  expect(save).not.toHaveBeenCalled()
+  expect(change).not.toHaveBeenCalled()
+  bad.mockReturnValue(false)
+  fireEvent.change(input, { target: { value: '2026-12-28' } })
+  fireEvent.submit(screen.getByRole('form'))
+  expect(save).toHaveBeenCalledOnce()
 })

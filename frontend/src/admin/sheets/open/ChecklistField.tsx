@@ -8,7 +8,7 @@ import { OPEN_TYPES } from './OpenSharedFields'
 import { checklistTypeHint, selectChecklist, type OpenForm } from './openForm'
 import styles from './open.module.css'
 
-/** F15：完整呈現目前選用；單張與多張共用同一選擇框及次要入口。 */
+/** 完整呈現目前選用；單張與多張共用同一選擇框及次要入口。 */
 export function ChecklistField({
   form,
   items,

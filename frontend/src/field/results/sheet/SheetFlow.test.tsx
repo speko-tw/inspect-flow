@@ -135,6 +135,7 @@ function mount(
 
 beforeEach(() => {
   sessionStorage.clear()
+  localStorage.clear()
   clearCameraIntent('sheet-1')
   vi.spyOn(fieldLegacyApi, 'fetchFieldWorkflowPermissions').mockResolvedValue({
     viewer_permission_codes: [],
@@ -2040,7 +2041,7 @@ it('選用對方時刪草稿遇 409 current:null，不再開空白對照', async
   expect(screen.queryByText('內容又變了，請再看一次並重新選擇。')).toBeNull()
 })
 
-it('F26 最後一項填齊當下就顯示已填齊，不必離項；慢回應仍標示待儲存', async () => {
+it('最後一項填齊當下就顯示已填齊，不必離項；慢回應仍標示待儲存', async () => {
   snapshot.points = [{ ...point, photo_count: 1 }]
   snapshot.progress.point_count = 1
   const gate = deferred()
@@ -2059,14 +2060,14 @@ it('F26 最後一項填齊當下就顯示已填齊，不必離項；慢回應仍
   expect(screen.getByRole('button', { name: '完成查驗' })).toHaveClass(
     'btn-primary',
   )
-  expect(screen.getByText(/填齊後自動儲存/)).toBeVisible()
+  expect(screen.getByText(/輸入會先暫存/)).toBeVisible()
   expect(router.state.location.pathname).toBe('/sheets/sheet-1/fill/point-1')
   await act(async () => {
     gate.resolve()
   })
 })
 
-it('F34 確認框具名核對日期、檢查人、照片與不符合數，並可就地改日期', async () => {
+it('確認框具名核對日期、檢查人、照片與不符合數，並可就地改日期', async () => {
   snapshot.points.forEach((p) => {
     p.result = { ...resultFor('10'), point_id: p.point_id }
     p.photo_count = 1
@@ -2111,7 +2112,7 @@ it('F34 確認框具名核對日期、檢查人、照片與不符合數，並可
   )
 })
 
-it('F34 臺灣跨午夜時確認框日期不變，送出仍採用已確認的前一天', async () => {
+it('臺灣跨午夜時確認框日期不變，送出仍採用已確認的前一天', async () => {
   vi.useFakeTimers({ toFake: ['Date'] })
   vi.setSystemTime(new Date('2026-12-26T15:59:59Z'))
   try {
@@ -2160,4 +2161,43 @@ it('F34 臺灣跨午夜時確認框日期不變，送出仍採用已確認的前
   } finally {
     vi.useRealTimers()
   }
+})
+
+it('最後確認時不符合數變動會更新並請使用者再看，不直接完成', async () => {
+  snapshot.points.forEach((p) => {
+    p.result = { ...resultFor('10'), point_id: p.point_id }
+    p.photo_count = 1
+  })
+  snapshot.progress.complete_count = 2
+  const base = {
+    ready: true,
+    problems: [],
+    summary: {
+      point_count: 2,
+      answered_count: 2,
+      pass_count: 2,
+      fail_count: 0,
+      na_count: 0,
+    },
+  }
+  vi.mocked(resultsApi.completionCheck).mockResolvedValue(base)
+  const complete = vi
+    .spyOn(sheetsApi, 'complete')
+    .mockResolvedValue({} as never)
+  mount('/sheets/sheet-1/review')
+  await screen.findByLabelText(/實際檢查日/)
+  await waitFor(() => expect(resultsApi.completionCheck).toHaveBeenCalled())
+  fireEvent.click(
+    screen.getByRole('button', { name: '完成查驗（還剩 0 項）' }),
+  )
+  const dialog = screen.getByRole('dialog', { name: '確認完成這張查驗單？' })
+  vi.mocked(resultsApi.completionCheck).mockResolvedValue({
+    ...base,
+    summary: { ...base.summary, pass_count: 1, fail_count: 1 },
+  })
+  fireEvent.click(within(dialog).getByRole('button', { name: '確認完成查驗' }))
+  await within(dialog).findByText('不符合 1 項')
+  expect(complete).not.toHaveBeenCalled()
+  fireEvent.click(within(dialog).getByRole('button', { name: '確認完成查驗' }))
+  await waitFor(() => expect(complete).toHaveBeenCalledOnce())
 })
