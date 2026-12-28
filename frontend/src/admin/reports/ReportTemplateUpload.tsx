@@ -70,9 +70,7 @@ export function ReportTemplateUpload({
         setError('檢查逾時，尚未送出儲存。請重新檢查。')
       } else {
         setUncertain(true)
-        setError(
-          '還不確定這個版本是否已儲存，請勿再次送出。請重新確認版本清單。',
-        )
+        setError('還不確定這個版本是否已儲存，請勿重送。')
       }
       return
     }

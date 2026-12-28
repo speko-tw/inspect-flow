@@ -111,6 +111,16 @@ export function ReportTemplateMetadata({
       {editing ? (
         <Card data-d4-card>
           <Form onSubmit={save} error={error}>
+            {(conflict || uncertain) && (
+              <Button
+                type="button"
+                variant={uncertain ? 'primary' : 'secondary'}
+                disabled={checking}
+                onClick={() => void reload()}
+              >
+                {uncertain ? '重新確認' : '載入最新內容'}
+              </Button>
+            )}
             <FormField label="樣板名稱（必填）" id="edit-template-name">
               {(control) => (
                 <Input
@@ -142,16 +152,6 @@ export function ReportTemplateMetadata({
             <p className="text-note">
               改名與說明只影響之後的選擇，不會改動已核發報告的紀錄。
             </p>
-            {(conflict || uncertain) && (
-              <Button
-                type="button"
-                variant={uncertain ? 'primary' : 'secondary'}
-                disabled={checking}
-                onClick={() => void reload()}
-              >
-                {uncertain ? '重新確認' : '載入最新內容'}
-              </Button>
-            )}
             <BottomBar desktopSticky className="report-template-form-actions">
               <Button
                 type="button"
