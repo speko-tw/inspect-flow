@@ -11,7 +11,6 @@
   justify-content: flex-start;
   gap: var(--space-2) var(--space-3);
   margin: 0;
-  font-size: var(--font-size-small);
 }
 
 .auth-help__link {
@@ -19,19 +18,21 @@
   flex: 0 1 auto;
   min-height: var(--touch-target);
   align-items: center;
-  color: var(--color-link);
-  font-weight: 400;
 }
 
 .auth-help__link:first-child {
   margin-inline-end: auto;
 }
 
+/* 保留登入求助入口並排，避免卡片的全寬按鈕規則拆成兩列。 */
+.auth-help > .auth-help__link.btn {
+  width: auto;
+}
+
 /* 錯誤框內的求助句：獨立一行，連結有足夠的點擊高度。 */
 .auth-error-help {
   display: block;
   margin-top: var(--space-2);
-  font-weight: 400;
   line-height: 1.6;
 }
 
@@ -39,7 +40,6 @@
   display: inline-flex;
   align-items: center;
   min-height: var(--touch-target);
-  font-weight: 700;
 }
 
 /* 首次設定頁的求助列：說明加按鈕，沿用同一個外觀。 */

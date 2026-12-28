@@ -1,10 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useLocation } from 'react-router'
 
+import { Badge, Button, Card } from '../../components'
+import { PageHeader } from '../../components/PageHeader'
+import { BackLink } from '../../layout/BackLink'
 import { ConfirmBox } from '../../ui/ConfirmBox'
 import { Notice } from '../../ui/Notice'
 import { revealElement } from '../../ui/reveal'
-import { HttpError } from '../../http'
+import { HttpError, HttpTimeoutError } from '../../http'
 import * as api from './ReportTemplateApi'
 import { ReportTemplateFields } from './ReportTemplateFields'
 import { ReportTemplateMetadata } from './ReportTemplateMetadata'
@@ -31,7 +34,7 @@ export function ReportTemplateDetail({
   template: api.ReportTemplate
   templates: api.ReportTemplate[]
   canManage: boolean
-  onChanged: () => Promise<void>
+  onChanged: () => Promise<api.ReportTemplate[]>
 }) {
   const location = useLocation()
   const [versions, setVersions] = useState<api.TemplateVersion[] | null>(null)
@@ -47,11 +50,18 @@ export function ReportTemplateDetail({
   const [settledPreviewId, setSettledPreviewId] = useState<string | null>(null)
   const [loadingImpact, setLoadingImpact] = useState(false)
   const [reload, setReload] = useState(0)
+  const [working, setWorking] = useState(false)
+  const [metadataEditing, setMetadataEditing] = useState(false)
+  const [uncertainAction, setUncertainAction] = useState<PendingAction | null>(
+    null,
+  )
+  const [verifying, setVerifying] = useState(false)
+  const blocked = working || uncertainAction !== null
 
   useEffect(() => {
     const controller = new AbortController()
     api
-      .listVersions(template.id, controller.signal)
+      .listVersions(template.id, controller.signal, api.TEMPLATE_TIMEOUT_MS)
       .then(({ items }) => {
         if (!controller.signal.aborted) setVersions(items)
       })
@@ -62,7 +72,7 @@ export function ReportTemplateDetail({
   }, [template.id, reload])
 
   async function remove(version: api.TemplateVersion) {
-    if (loadingImpact) return
+    if (loadingImpact || blocked) return
     setLoadingImpact(true)
     setActionVersionId(version.id)
     setError('')
@@ -78,27 +88,42 @@ export function ReportTemplateDetail({
   }
 
   async function confirm() {
-    if (!pending) return
+    if (!pending || working || uncertainAction) return
+    const action = pending
+    const actionLabel = action.kind === 'remove' ? '移除' : '啟用'
+    setWorking(true)
+    setActionVersionId(action.version.id)
     setError('')
+    let completed = false
     try {
-      if (pending.kind === 'remove') {
+      if (action.kind === 'remove') {
         await api.removeTemplateVersion(
           template.id,
-          pending.version.id,
-          pending.impact,
+          action.version.id,
+          action.impact,
         )
-        setNotice(`v${pending.version.version} 已移除。已核發報告不受影響。`)
+        setNotice(`v${action.version.version} 已移除。已核發報告不受影響。`)
         setPreviewId(null)
       } else {
-        await api.activateTemplate(template.id, pending.version.id)
-        setNotice(`v${pending.version.version} 已啟用，之後建立報告就能選用。`)
+        await api.activateTemplate(template.id, action.version.id)
+        setNotice(`v${action.version.version} 已啟用，之後建立報告就能選用。`)
       }
-      setNoticeVersionId(pending.version.id)
+      completed = true
+      setNoticeVersionId(action.version.id)
       setPending(null)
       setReload((value) => value + 1)
       await onChanged()
     } catch (caught) {
-      if (
+      if (completed || caught instanceof HttpTimeoutError) {
+        setPending(null)
+        setUncertainAction(action)
+        setError(
+          completed
+            ? '操作已完成，但尚未讀回最新資料。請重新確認。'
+            : `還不確定 v${action.version.version} 是否已${actionLabel}，` +
+                '請勿再次送出。請重新確認。',
+        )
+      } else if (
         caught instanceof HttpError &&
         (caught.details as { code?: string } | undefined)?.code ===
           'TEMPLATE_VERSION_IMPACT_CHANGED'
@@ -107,6 +132,49 @@ export function ReportTemplateDetail({
         setReload((value) => value + 1)
         setError('影響範圍已改變，請再按一次「移除」重新確認。')
       } else setError(api.templateError(caught))
+    } finally {
+      setWorking(false)
+    }
+  }
+
+  async function confirmResult() {
+    if (!uncertainAction || verifying) return
+    setVerifying(true)
+    const action = uncertainAction
+    try {
+      const { items } = await api.listVersions(
+        template.id,
+        undefined,
+        api.TEMPLATE_TIMEOUT_MS,
+      )
+      setVersions(items)
+      const current = items.find((version) => version.id === action.version.id)
+      const confirmed =
+        action.kind === 'remove'
+          ? Boolean(current?.removed_at)
+          : current?.active === true
+      if (!confirmed) {
+        setUncertainAction(null)
+        setError('剛才沒有生效，可以再做一次。')
+        return
+      }
+      setUncertainAction(null)
+      setNoticeVersionId(action.version.id)
+      setError('')
+      setNotice(
+        action.kind === 'remove'
+          ? `v${action.version.version} 已移除。已核發報告不受影響。`
+          : `v${action.version.version} 已啟用，之後建立報告就能選用。`,
+      )
+      try {
+        await onChanged()
+      } catch {
+        setError('操作已確認，清單尚未更新。請重新載入頁面。')
+      }
+    } catch (caught) {
+      setError(api.templateError(caught))
+    } finally {
+      setVerifying(false)
     }
   }
 
@@ -115,31 +183,35 @@ export function ReportTemplateDetail({
     ?.filter((version) => version.is_system && !version.removed_at)
     .at(-1)
 
+  const headerActionClass =
+    metadataEditing || pending || uncertainAction
+      ? 'btn btn-secondary'
+      : 'btn btn-primary'
+
   return (
     <section>
-      <Link to="/templates/report">返回報告樣板</Link>
-      <header className="report-template-heading">
-        <div>
-          <h1>{template.name}</h1>
-          <p>{template.description || '尚未填寫說明'}</p>
-        </div>
-        {canManage && (
-          <Link
-            className="btn-primary"
-            to={`/templates/report/${template.id}/upload`}
-          >
-            上傳新版本
-          </Link>
-        )}
-      </header>
+      <BackLink to="/templates/report">返回報告樣板</BackLink>
+      <PageHeader
+        title={template.name}
+        description={template.description || undefined}
+        action={
+          canManage ? (
+            <Link
+              className={headerActionClass}
+              to={`/templates/report/${template.id}/upload`}
+            >
+              上傳新版本
+            </Link>
+          ) : undefined
+        }
+      />
       {canManage ? (
         <ReportTemplateMetadata
-          key={
-            template.metadata_revision ?? template.name + template.description
-          }
           template={template}
           templates={templates}
           onReload={onChanged}
+          writeBlocked={blocked || loadingImpact || pending !== null}
+          onEditingChange={setMetadataEditing}
           onSaved={async () => {
             await onChanged()
             setNoticeVersionId(null)
@@ -177,83 +249,119 @@ export function ReportTemplateDetail({
           <h2>版本</h2>
           {[...versions].reverse().map((version) => (
             <article key={version.id}>
-              <h3>
-                v{version.version}・
-                {version.removed_at
-                  ? '已移除'
-                  : version.active
-                    ? '使用中'
-                    : '未使用'}
-              </h3>
-              <VersionFacts version={version} />
-              {notice && noticeVersionId === version.id && (
-                <Notice>{notice}</Notice>
-              )}
-              {!pending && error && actionVersionId === version.id && (
-                <Notice variant="error">{error}</Notice>
-              )}
+              <Card data-report-template-card>
+                <h3
+                  className="card-name report-template-version-heading"
+                  aria-label={`v${version.version}・${
+                    version.removed_at
+                      ? '已移除'
+                      : version.active
+                        ? '使用中'
+                        : '未使用'
+                  }`}
+                >
+                  v{version.version}
+                  <Badge
+                    variant={
+                      version.removed_at
+                        ? 'neutral'
+                        : version.active
+                          ? 'success'
+                          : 'outline'
+                    }
+                  >
+                    {version.active && <span aria-hidden="true">✓ </span>}
+                    {version.removed_at
+                      ? '已移除'
+                      : version.active
+                        ? '使用中'
+                        : '未使用'}
+                  </Badge>
+                </h3>
+                <VersionFacts version={version} canManage={canManage} />
+                {notice && noticeVersionId === version.id && (
+                  <Notice>{notice}</Notice>
+                )}
+                {!pending && error && actionVersionId === version.id && (
+                  <Notice variant="error">{error}</Notice>
+                )}
 
-              {version.removed_at ? (
-                <p>保留版次紀錄，Word 檔已移除，不能復原。</p>
-              ) : (
-                <>
-                  <div className="report-template-actions">
-                    <button
-                      type="button"
-                      aria-expanded={previewId === version.id}
-                      aria-busy={
-                        previewId === version.id &&
-                        settledPreviewId !== version.id
-                      }
-                      onClick={() => {
-                        setSettledPreviewId(null)
-                        setPreviewId((current) =>
-                          current === version.id ? null : version.id,
-                        )
-                      }}
-                    >
-                      {previewId !== version.id
-                        ? `預覽 v${version.version}`
-                        : settledPreviewId === version.id
-                          ? `收起 v${version.version} 預覽`
-                          : `試印 v${version.version} 中…`}
-                    </button>
-                    <a
-                      href={api.templateFileUrl(template.id, version.id)}
-                      download={`${template.name}_v${version.version}.docx`}
-                    >
-                      下載 Word 檔 v{version.version}
-                    </a>
-                    {canManage && !version.active && (
-                      <>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setError('')
-                            setNotice('')
-                            setPending({ kind: 'activate', version })
-                          }}
-                        >
-                          啟用 v{version.version}
-                        </button>
-                        <button
-                          type="button"
-                          className="btn-danger-outline"
-                          disabled={loadingImpact}
-                          onClick={() => void remove(version)}
-                        >
-                          移除 v{version.version}
-                        </button>
-                      </>
+                {version.removed_at ? (
+                  <p>保留版次紀錄，Word 檔已移除，不能復原。</p>
+                ) : (
+                  <>
+                    <div className="report-template-actions">
+                      <button
+                        className="btn btn-secondary"
+                        type="button"
+                        aria-expanded={previewId === version.id}
+                        aria-busy={
+                          previewId === version.id &&
+                          settledPreviewId !== version.id
+                        }
+                        onClick={() => {
+                          setSettledPreviewId(null)
+                          setPreviewId((current) =>
+                            current === version.id ? null : version.id,
+                          )
+                        }}
+                      >
+                        {previewId !== version.id
+                          ? `預覽 v${version.version}`
+                          : settledPreviewId === version.id
+                            ? `收起 v${version.version} 預覽`
+                            : `試印 v${version.version} 中…`}
+                      </button>
+                      <a
+                        className="btn btn-secondary"
+                        href={api.templateFileUrl(template.id, version.id)}
+                        download={`${template.name}_v${version.version}.docx`}
+                      >
+                        下載 Word 檔 v{version.version}
+                      </a>
+                      {canManage && !version.active && (
+                        <>
+                          <Button
+                            variant="secondary"
+                            type="button"
+                            disabled={blocked || loadingImpact}
+                            onClick={() => {
+                              setError('')
+                              setNotice('')
+                              setPending({ kind: 'activate', version })
+                            }}
+                          >
+                            啟用 v{version.version}
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="danger"
+                            disabled={loadingImpact || blocked}
+                            onClick={() => void remove(version)}
+                          >
+                            移除 v{version.version}
+                          </Button>
+                        </>
+                      )}
+                    </div>
+                    {version.active && canManage && (
+                      <p className="text-note">
+                        使用中的版本不能移除；請先啟用別的版本。
+                      </p>
                     )}
-                  </div>
-                  {version.active && canManage && (
-                    <p className="muted-text">
-                      使用中的版本不能移除；請先啟用別的版本。
-                    </p>
-                  )}
-                </>
-              )}
+                  </>
+                )}
+                {uncertainAction?.version.id === version.id && (
+                  <Button
+                    type="button"
+                    variant="primary"
+                    disabled={verifying}
+                    onClick={() => void confirmResult()}
+                  >
+                    重新確認
+                  </Button>
+                )}
+              </Card>
               {previewId === version.id && !version.removed_at && (
                 <PreviewPanel
                   templateId={template.id}
@@ -265,6 +373,7 @@ export function ReportTemplateDetail({
                 <ConfirmBox
                   title={`${actionText(pending)}？`}
                   confirmLabel={actionText(pending, true)}
+                  busy={working}
                   onCancel={() => {
                     setPending(null)
                     setError('')
@@ -291,6 +400,7 @@ export function ReportTemplateDetail({
                         <strong>移除後不能復原，也不保留 Word 檔。</strong>
                       </p>
                       <a
+                        className="btn btn-secondary"
                         href={api.templateFileUrl(
                           template.id,
                           pending.version.id,
@@ -332,28 +442,45 @@ export function ReportTemplateDetail({
 }
 
 /** 誰在什麼時候上傳、改了什麼、有多少報告在用；移除前靠這些分辨版本。 */
-function VersionFacts({ version }: { version: api.TemplateVersion }) {
-  const usage = api.templateUsage(version)
+function VersionFacts({
+  version,
+  canManage,
+}: {
+  version: api.TemplateVersion
+  canManage: boolean
+}) {
+  const usage = canManage ? api.templateUsage(version) : ''
+  const authorAndDate = [
+    version.created_by_name,
+    version.created_at ? api.templateDate(version.created_at) : '',
+  ]
+    .filter(Boolean)
+    .join('・')
+  const note = version.change_note || (version.version === 1 ? '第一版' : '')
   return (
     <dl className="report-template-facts">
-      <div>
-        <dt>{version.is_system ? '帶入' : '上傳'}</dt>
-        <dd>
-          {version.created_by_name ?? '—'}・
-          {api.templateDate(version.created_at)}
-        </dd>
-      </div>
-      <div>
-        <dt>這版改了什麼</dt>
-        <dd>
-          {version.change_note ||
-            (version.version === 1 ? '第一版' : '沒有填寫')}
-        </dd>
-      </div>
+      {authorAndDate && (
+        <div>
+          <dt className="text-note">{version.is_system ? '帶入' : '上傳'}</dt>
+          <dd>
+            <strong>{authorAndDate}</strong>
+          </dd>
+        </div>
+      )}
+      {note && (
+        <div>
+          <dt className="text-note">這版改了什麼</dt>
+          <dd>
+            <strong>{note}</strong>
+          </dd>
+        </div>
+      )}
       {usage && (
         <div>
-          <dt>使用這版的報告</dt>
-          <dd>{usage}</dd>
+          <dt className="text-note">使用這版的報告</dt>
+          <dd>
+            <strong>{usage}</strong>
+          </dd>
         </div>
       )}
     </dl>
@@ -378,7 +505,7 @@ function PreviewPanel({
       className="report-template-preview"
       ref={panel}
     >
-      <h4>v{version.version} 預覽</h4>
+      <h4 className="section-title">v{version.version} 預覽</h4>
       <p>這是合成示範資料，不是任何專案的報告。</p>
       <ReportTemplatePreview
         templateId={templateId}

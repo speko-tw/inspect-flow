@@ -1,5 +1,6 @@
 import { withBasePath } from '../basePath'
-import { outageErrorMessage } from '../http'
+import { HttpTimeoutError, outageErrorMessage } from '../http'
+import { settingsWrite, UNCERTAIN_MAIL_MESSAGE } from './settingsWrite'
 import { ApiError, apiFailure } from './api'
 
 // 帳號郵件流程的 API 包裝（#966、#1210、#1211；AUT-R57～R61）。
@@ -16,15 +17,20 @@ async function post<T = void>(
   path: string,
   body?: Record<string, unknown>,
   parse = false,
+  bounded = false,
 ): Promise<T> {
-  const response = await fetch(withBasePath(`${AUTH_BASE}${path}`), {
-    method: 'POST',
-    credentials: 'same-origin',
-    headers: { 'Content-Type': 'application/json' },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  })
-  if (!response.ok) throw await apiFailure(response)
-  return (parse ? await response.json() : undefined) as T
+  async function send(signal?: AbortSignal): Promise<T> {
+    const response = await fetch(withBasePath(`${AUTH_BASE}${path}`), {
+      ...(signal ? { signal } : {}),
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    })
+    if (!response.ok) throw await apiFailure(response)
+    return (parse ? await response.json() : undefined) as T
+  }
+  return bounded ? settingsWrite('POST', send) : send()
 }
 
 /** 忘記密碼：不論帳號是否存在、是否符合資格，回應都相同（AUT-R58）。 */
@@ -53,7 +59,12 @@ export function acceptInvitation(
 
 /** 本人一鍵寄驗證信（AUT-R61）。 */
 export function requestEmailVerification(): Promise<DeliveryNotice> {
-  return post<DeliveryNotice>('/email-verification-requests', undefined, true)
+  return post<DeliveryNotice>(
+    '/email-verification-requests',
+    undefined,
+    true,
+    true,
+  )
 }
 
 /** 確認信箱；只設驗證標記，不改密碼也不登入。 */
@@ -69,6 +80,7 @@ export function requestEmailChange(
   return post<DeliveryNotice>(
     '/email-change-requests',
     { current_password: currentPassword, email },
+    true,
     true,
   )
 }
@@ -92,6 +104,7 @@ export function requestPasswordChange(
     '/password-change-requests',
     { current_password: currentPassword },
     true,
+    true,
   )
 }
 
@@ -109,6 +122,7 @@ export function mailFlowErrorMessage(
   codes: Record<string, string>,
   fallback: string,
 ): string {
+  if (error instanceof HttpTimeoutError) return UNCERTAIN_MAIL_MESSAGE
   const outage = outageErrorMessage(error)
   if (outage) return outage
   if (error instanceof ApiError) {

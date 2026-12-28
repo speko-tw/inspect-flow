@@ -1,5 +1,11 @@
 import { readFileSync } from 'node:fs'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
@@ -31,6 +37,7 @@ function accountView(appearance: Appearance, id = 'person-a') {
 }
 
 afterEach(() => {
+  vi.useRealTimers()
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
   localStorage.clear()
@@ -69,6 +76,7 @@ describe('AUT-R55 三態外觀', () => {
       expect(screen.getByLabelText(label)).toBeChecked()
       expect(localStorage.getItem(APPEARANCE_CACHE_KEY)).toBe(value)
       expect(fetchMock).toHaveBeenLastCalledWith('/api/v1/auth/me', {
+        signal: expect.any(AbortSignal),
         method: 'PATCH',
         credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json' },
@@ -235,6 +243,28 @@ describe('AUT-R55 三態外觀', () => {
     expect(screen.queryByRole('radio')).toBeNull()
     expect(screen.getByLabelText('臨時密碼')).toBeVisible()
   })
+})
+
+it('前一帳號逾時不能鎖住新帳號的外觀選項', async () => {
+  vi.useFakeTimers()
+  const fetchMock = vi
+    .fn()
+    .mockReturnValueOnce(new Promise<never>(() => {}))
+    .mockResolvedValueOnce(Response.json({ appearance: 'dark' }))
+  vi.stubGlobal('fetch', fetchMock)
+  const view = render(accountView('system', 'demo-a'))
+  fireEvent.click(screen.getByLabelText('淺色'))
+  view.rerender(accountView('system', 'demo-b'))
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(30_000)
+  })
+  expect(screen.queryByText(/還不確定外觀/)).toBeNull()
+  await act(async () => {
+    fireEvent.click(screen.getByLabelText('深色'))
+  })
+  expect(screen.getByLabelText('深色')).toBeChecked()
+  expect(screen.getByText('外觀已儲存。')).toBeVisible()
+  expect(fetchMock).toHaveBeenCalledTimes(2)
 })
 
 describe('UDS-AC08 首次繪製快取', () => {

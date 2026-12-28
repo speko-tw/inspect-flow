@@ -1,3 +1,4 @@
+import { Button } from '../../components'
 import { useEffect, useState } from 'react'
 
 import { request } from '../../http'
@@ -15,6 +16,7 @@ type Field = {
 export function ReportTemplateCatalog() {
   const [fields, setFields] = useState<Field[]>([])
   const [feedback, setFeedback] = useState('')
+  const [copyFailed, setCopyFailed] = useState(false)
   const [error, setError] = useState('')
   useEffect(() => {
     const controller = new AbortController()
@@ -37,7 +39,9 @@ export function ReportTemplateCatalog() {
   }, [])
   return (
     <details className="report-template-catalog">
-      <summary>製作 Word 樣板：欄位清單與標記說明</summary>
+      <summary className="section-title">
+        製作 Word 樣板：欄位清單與標記說明
+      </summary>
       <p>
         在 Word
         放入下列標記，不能加入程式語法。必要欄位不能省略，同一個欄位可以放在好幾個地方。
@@ -48,10 +52,13 @@ export function ReportTemplateCatalog() {
         <a href={exampleTemplateUrl()} download="自主檢查表示範樣板.docx">
           下載示範樣板
         </a>
-        照著改：表頭有分項、位置、日期與檢查人員，每個檢查表會各印一張。
+        照著改：
       </p>
+      <p>表頭有分項、位置、日期與檢查人員，每個檢查表會各印一張。</p>
       {error && <Notice variant="error">{error}</Notice>}
-      {feedback && <Notice>{feedback}</Notice>}
+      {feedback && (
+        <Notice variant={copyFailed ? 'error' : 'success'}>{feedback}</Notice>
+      )}
       <ul>
         {fields.map((field) => (
           <li key={field.name}>
@@ -59,20 +66,22 @@ export function ReportTemplateCatalog() {
               {field.section}・<code>{`{{${field.name}}}`}</code>
               {field.required && '（必填）'}
             </span>
-            <button
+            <Button
               type="button"
               aria-label={`複製${field.name}標記`}
               onClick={async () => {
                 try {
                   await navigator.clipboard.writeText(`{{${field.name}}}`)
+                  setCopyFailed(false)
                   setFeedback(`已複製「${field.name}」標記。`)
                 } catch {
+                  setCopyFailed(true)
                   setFeedback('無法自動複製，請選取標記文字手動複製。')
                 }
               }}
             >
               複製
-            </button>
+            </Button>
           </li>
         ))}
       </ul>

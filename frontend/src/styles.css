@@ -1356,7 +1356,7 @@ output {
   align-items: center;
   gap: var(--space-1);
   color: var(--text-muted);
-  font-size: 0.8rem;
+  font-size: var(--font-size-small);
   line-height: 1.3;
   text-align: center;
 }
@@ -1447,7 +1447,7 @@ output {
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-sm);
   color: var(--text-muted);
-  font-size: 0.8rem;
+  font-size: var(--font-size-micro);
   font-weight: 700;
   line-height: 1.6;
 }

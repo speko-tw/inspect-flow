@@ -1,3 +1,4 @@
+import { HttpTimeoutError } from '../http'
 // 設定頁的「變更密碼」寄信確認版本（#1211、AUT-R59）。
 //
 // dry-run／on 的一般帳號：先輸入目前密碼，系統寄確認連結到已驗證的信
@@ -19,19 +20,27 @@ import { useFreshAccount } from './useFreshAccount'
 
 const PASSWORD_ID = 'mail-password-current'
 
+const ignoreDirtyChange = () => undefined
+
 export default function MailPasswordChange({
   simulated = false,
+  onDirtyChange = ignoreDirtyChange,
 }: {
   simulated?: boolean
+  onDirtyChange?: (dirty: boolean) => void
 }) {
   const user = useFreshAccount()
   const [password, setPassword] = useState('')
   const [busy, setBusy] = useState(false)
+  const [uncertain, setUncertain] = useState(false)
   const [result, setResult] = useState<DeliveryNotice | null>(null)
   const [fieldError, setFieldError] = useState('')
   const [formError, setFormError] = useState('')
   const [attempt, setAttempt] = useState(0)
   const inFlight = useRef(false)
+  useEffect(() => {
+    onDirtyChange(Boolean(password))
+  }, [password, onDirtyChange])
 
   useEffect(() => {
     if (attempt && fieldError) document.getElementById(PASSWORD_ID)?.focus()
@@ -41,7 +50,7 @@ export default function MailPasswordChange({
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (inFlight.current) return
+    if (inFlight.current || uncertain) return
     setResult(null)
     setFormError('')
     if (password === '') {
@@ -56,6 +65,7 @@ export default function MailPasswordChange({
       setResult(await requestPasswordChange(password))
       setPassword('')
     } catch (caught) {
+      if (caught instanceof HttpTimeoutError) setUncertain(true)
       const code = (caught as { code?: string } | null)?.code
       const message = mailFlowErrorMessage(
         caught,
@@ -112,7 +122,7 @@ export default function MailPasswordChange({
             />
           )}
         </FormField>
-        <Button type="submit" loading={busy}>
+        <Button type="submit" loading={busy} disabled={uncertain}>
           寄出確認連結
         </Button>
         {result ? (
@@ -122,7 +132,11 @@ export default function MailPasswordChange({
               : `已寄確認連結到 ${user.email}（15 分鐘內有效）。請在這個瀏覽器開啟連結，設定新密碼後才會生效。`}
           </Notice>
         ) : null}
-        {formError ? <Notice variant="error">{formError}</Notice> : null}
+        {formError ? (
+          <Notice variant={uncertain ? 'warning' : 'error'}>
+            {formError}
+          </Notice>
+        ) : null}
       </FormGroup>
     </form>
   )

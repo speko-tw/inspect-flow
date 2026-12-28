@@ -1,3 +1,4 @@
+import { settingsWrite } from './settingsWrite'
 import { withBasePath } from '../basePath'
 import { noteOutage } from '../maintenance/maintenanceState'
 
@@ -107,17 +108,20 @@ export async function updateMyContacts(
       return [field, value || null]
     }),
   )
-  const response = await fetch(withBasePath(`${AUTH_BASE}/me/contact`), {
-    method: 'PATCH',
-    credentials: 'same-origin',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
+  return settingsWrite('PATCH', async (signal) => {
+    const response = await fetch(withBasePath(`${AUTH_BASE}/me/contact`), {
+      signal,
+      method: 'PATCH',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    })
+    if (!response.ok) throw await apiFailure(response)
+    const payload = (await response.json()) as Partial<PersonalContactInput>
+    return Object.fromEntries(
+      PERSONAL_CONTACT_FIELDS.map((field) => [field, payload[field] ?? null]),
+    ) as PersonalContactInput
   })
-  if (!response.ok) throw await apiFailure(response)
-  const payload = (await response.json()) as Partial<PersonalContactInput>
-  return Object.fromEntries(
-    PERSONAL_CONTACT_FIELDS.map((field) => [field, payload[field] ?? null]),
-  ) as PersonalContactInput
 }
 
 /** 安全保留 API 驗證錯誤中可供表單定位的 JSON Pointer 與代碼。 */
@@ -298,35 +302,41 @@ export async function changePassword(
   currentPassword: string,
   newPassword: string,
 ): Promise<void> {
-  const response = await fetch(withBasePath(`${AUTH_BASE}/password`), {
-    method: 'POST',
-    credentials: 'same-origin',
-    headers: {
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({
-      current_password: currentPassword,
-      new_password: newPassword,
-    }),
-  })
+  return settingsWrite('POST', async (signal) => {
+    const response = await fetch(withBasePath(`${AUTH_BASE}/password`), {
+      signal,
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        current_password: currentPassword,
+        new_password: newPassword,
+      }),
+    })
 
-  if (!response.ok) {
-    throw await apiFailure(response)
-  }
+    if (!response.ok) {
+      throw await apiFailure(response)
+    }
+  })
 }
 
 /** AUT-R55：本人偏好沿用認證 Cookie，不能指定別人的 user_id。 */
 export async function saveAppearance(
   appearance: Appearance,
 ): Promise<{ appearance: Appearance }> {
-  const response = await fetch(withBasePath(`${AUTH_BASE}/me`), {
-    method: 'PATCH',
-    credentials: 'same-origin',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ appearance }),
+  return settingsWrite('PATCH', async (signal) => {
+    const response = await fetch(withBasePath(`${AUTH_BASE}/me`), {
+      signal,
+      method: 'PATCH',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ appearance }),
+    })
+    if (!response.ok) {
+      throw await apiFailure(response)
+    }
+    return (await response.json()) as { appearance: Appearance }
   })
-  if (!response.ok) {
-    throw await apiFailure(response)
-  }
-  return (await response.json()) as { appearance: Appearance }
 }

@@ -1,3 +1,5 @@
+import { Badge } from '../components'
+import { Card } from '../components'
 import { useEffect, useRef, useState } from 'react'
 
 import { BottomBar, Button, Field, Input } from '../components'
@@ -297,414 +299,442 @@ export default function ReportSection({
   }
 
   return (
-    <section
-      aria-labelledby="support-report-heading"
-      className="support-block"
-      id="report"
-      tabIndex={-1}
-    >
-      <h2 id="support-report-heading">
-        <span aria-hidden="true" className="support-num">
-          3
-        </span>
-        回報給開發商
-      </h2>
-      <p className="support-lead">
-        系統本身出問題時，才寫在這裡。帳號、密碼、不知道怎麼操作，
-        請先找上面的窗口或說明。只要回答三個問題。
-      </p>
-      <div
-        role="status"
+    <Card className="support-surface">
+      <section
+        aria-labelledby="support-report-heading"
+        className="support-block"
+        id="report"
         tabIndex={-1}
-        ref={receipt ? result : undefined}
-        className={receipt ? 'report-result' : 'support-feedback'}
       >
-        {receipt ? (
-          <>
-            <h3>已收到你的回報</h3>
-            <p>
-              你的回報編號：<strong>{receipt.number}</strong>
-            </p>
-            <Button type="button" onClick={() => copy(receipt.number)}>
-              複製編號
-            </Button>
-            <p>開發商會回信到：{email}</p>
-            <p>急用請先打給貴公司窗口。</p>
-            <div className="support-links">
-              <Button type="button" onClick={goContact}>
-                看窗口電話
-              </Button>
-              <Button
-                type="button"
-                onClick={() => {
-                  setReceipt(null)
-                  window.setTimeout(
-                    () => focusOn(document.getElementById('report-email')),
-                    0,
-                  )
-                }}
-              >
-                信箱填錯了，改信箱再送一次
-              </Button>
-              <Button type="button" onClick={clear}>
-                再回報另一件
-              </Button>
-            </div>
-          </>
-        ) : null}
-      </div>
-      <UnsavedLeaveBox guard={leaveGuard} />
-      {!receipt && (
-        <Form
-          ref={form}
-          onSubmit={submit}
-          noValidate
-          className="support-report-form"
-          onPaste={(event) => {
-            if (sending) return
-            const files = Array.from(event.clipboardData.files)
-            if (files.length) {
-              event.preventDefault()
-              addImages(files)
-            }
-          }}
+        <h2 id="support-report-heading">
+          <span aria-hidden="true" className="support-num">
+            <Badge>3</Badge>
+          </span>
+          回報給開發商
+        </h2>
+        <p className="support-lead text-note">
+          系統本身出問題時，才寫在這裡。帳號、密碼、不知道怎麼操作，
+          請先找上面的窗口或說明。只要回答三個問題。
+        </p>
+        <div
+          role="status"
+          tabIndex={-1}
+          ref={receipt ? result : undefined}
+          className={receipt ? 'report-result' : 'support-feedback'}
         >
-          <fieldset disabled={sending} className="report-fields">
-            <fieldset
-              className="report-question"
-              aria-describedby={
-                errors.category ? 'report-category-error' : undefined
-              }
-            >
-              <legend>
-                1 你遇到的是哪一種？
-                <RequiredMark announce />
-              </legend>
-              <div className="report-options">
-                {REPORT_CATEGORIES.map(([value, label]) => (
-                  <label key={value}>
-                    <input
-                      type="radio"
-                      name="category"
-                      value={value}
-                      checked={category === value}
-                      aria-invalid={Boolean(errors.category)}
-                      onChange={() => {
-                        setCategory(value)
-                        setGuide(false)
-                        clearValidError('category', value)
-                      }}
-                    />
-                    {label}
-                  </label>
-                ))}
-              </div>
-              {errors.category && (
-                <p
-                  id="report-category-error"
-                  role="alert"
-                  className="field-error"
-                >
-                  {errors.category}
-                </p>
-              )}
-              {category === 'notsys' && !guide && (
-                <div className="support-empty">
-                  <p>這類問題，貴公司窗口通常比開發商更快。</p>
-                  <div className="support-links">
-                    <Button type="button" onClick={goContact}>
-                      找窗口
-                    </Button>
-                    <Button
-                      type="button"
-                      onClick={() => {
-                        setGuide(true)
-                        focusOn(document.getElementById('report-description'))
-                      }}
-                    >
-                      我確定是系統問題，繼續回報
-                    </Button>
-                  </div>
-                </div>
-              )}
-            </fieldset>
-            <div className="report-question">
-              <label
-                htmlFor="report-description"
-                className="report-description-label"
-              >
-                <span>
-                  2 發生了什麼事？
-                  <RequiredMark announce />
-                </span>
-                <span id="report-description-hint" className="support-muted">
-                  寫下你在做什麼、預期如何、實際發生什麼。
-                  有錯誤訊息請照著打。不要寫密碼或別人的個人資料。
-                </span>
-              </label>
-              <textarea
-                id="report-description"
-                name="description"
-                rows={6}
-                maxLength={2000}
-                required
-                value={description}
-                aria-invalid={Boolean(errors.description)}
-                aria-describedby={
-                  errors.description
-                    ? 'report-description-hint report-description-error'
-                    : 'report-description-hint'
-                }
-                onChange={(event) => {
-                  setDescription(event.target.value)
-                  clearValidError('description', event.target.value)
-                }}
-              />
-              <p className="support-muted">{description.length} / 2000 字</p>
-              {errors.description && (
-                <p
-                  id="report-description-error"
-                  role="alert"
-                  className="field-error"
-                >
-                  {errors.description}
-                </p>
-              )}
-              <h3>附上畫面截圖（選填）</h3>
-              <ul className="report-pictures">
-                {pictures.map((picture, index) => (
-                  <li key={picture.id}>
-                    <img src={picture.url} alt={`附圖 ${index + 1}`} />
-                    <Button
-                      type="button"
-                      onClick={() => {
-                        URL.revokeObjectURL(picture.url)
-                        pictureList.current = pictureList.current.filter(
-                          (item) => item.id !== picture.id,
-                        )
-                        setPictures(pictureList.current)
-                      }}
-                    >
-                      移除圖片 {index + 1}
-                    </Button>
-                  </li>
-                ))}
-              </ul>
-              <input
-                type="file"
-                accept="image/png,image/jpeg"
-                multiple
-                ref={fileInput}
-                hidden
-                onChange={(event) => {
-                  addImages(Array.from(event.target.files ?? []))
-                  event.target.value = ''
-                }}
-              />
-              <Button type="button" onClick={() => fileInput.current?.click()}>
-                ＋ 加圖片
-              </Button>
-              <p className="support-muted">
-                有圖通常查得比較快。手機可從相簿選，電腦可直接貼上。
-                PNG、JPEG，最多 {IMAGE_COUNT_LIMIT} 張，
-                系統會縮小圖片；請先遮住圖裡別人的個人資料。
-              </p>
-              <p role="status" className="support-muted report-image-usage">
-                {processing
-                  ? '圖片處理中…'
-                  : pictures.length
-                    ? `已用 ${usedMB} / ${IMAGE_LIMIT / 1048576} MB`
-                    : ''}
-              </p>
-              <p role="status" className="field-error">
-                {imageError}
-              </p>
-            </div>
-            <div className="report-question">
-              <Field
-                id="report-email"
-                label="3 開發商要回信到哪裡？"
-                required
-                error={errors.email}
-                hint="請填你平常收得到信的信箱。信箱只用來回覆這次回報，由開發商支援人員查看。"
-              >
-                <Input
-                  name="email"
-                  type="email"
-                  autoComplete="email"
-                  maxLength={254}
-                  value={email}
-                  onChange={(event) => {
-                    setEmail(event.target.value)
-                    clearValidError('email', event.target.value)
-                  }}
-                />
-              </Field>
-              {suggested && (
-                <p>
-                  你是不是要寫 {email.split('@')[0]}@{suggested}？
-                  <Button
-                    type="button"
-                    onClick={() =>
-                      setEmail(`${email.split('@')[0]}@${suggested}`)
-                    }
-                  >
-                    改成這個
-                  </Button>
-                </p>
-              )}
-              {available.length > 0 ? (
-                <>
-                  <Button
-                    type="button"
-                    aria-expanded={showContacts}
-                    onClick={() => setShowContacts(!showContacts)}
-                  >
-                    沒有自己的信箱？
-                  </Button>
-                  {showContacts && (
-                    <div className="support-empty">
-                      <p>請選一位公司窗口代收，再由窗口轉告你。</p>
-                      <div className="support-links">
-                        {available.map((contact, index) => (
-                          <Button
-                            key={index}
-                            type="button"
-                            onClick={() => {
-                              setEmail(contact.email ?? '')
-                              setProxy(true)
-                            }}
-                          >
-                            {contact.title}：{contact.email}
-                          </Button>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-                </>
-              ) : (
-                <p className="support-muted">
-                  沒有自己的信箱？可填主管或同事的信箱，請先徵得同意。
-                </p>
-              )}
-              {proxy && (
-                <>
-                  <Field
-                    id="report-name"
-                    label="你的姓名（窗口才知道要轉給誰）"
-                    required
-                    error={errors.name}
-                  >
-                    <Input
-                      name="name"
-                      autoComplete="name"
-                      maxLength={100}
-                      value={name}
-                      onChange={(event) => {
-                        setName(event.target.value)
-                        clearValidError('name', event.target.value)
-                      }}
-                    />
-                  </Field>
-                  <Button
-                    type="button"
-                    onClick={() => {
-                      setProxy(false)
-                      setEmail(initialEmail)
-                    }}
-                  >
-                    改回我自己的信箱
-                  </Button>
-                </>
-              )}
-            </div>
-            <details className="report-system">
-              <summary>
-                系統會一起附上：頁面、網站、版本、時間、
-                裝置與瀏覽器、使用單位代號
-              </summary>
-              <dl>
-                <dt>頁面</dt>
-                <dd>{page}</dd>
-                <dt>網站</dt>
-                <dd>{reportSiteHost()}</dd>
-                <dt>版本與時間</dt>
-                <dd>送出時由系統記錄（UTC）</dd>
-                <dt>裝置與瀏覽器</dt>
-                <dd>只記種類與主要版本</dd>
-                <dt>使用單位代號</dt>
-                <dd>由系統附上</dd>
-              </dl>
-              <p>不會自動附上姓名、公司、專案資料，也不會自動截圖。</p>
-            </details>
-          </fieldset>
-          <div
-            role="status"
-            tabIndex={-1}
-            ref={result}
-            className={feedback ? 'report-result' : 'support-feedback'}
-          >
-            {feedback}
-          </div>
-          {fallback && (
-            <div className="support-empty">
+          {receipt ? (
+            <Card>
+              <h3>已收到你的回報</h3>
               <p>
-                你寫的內容與圖片都還在。圖片無法一起複製，寄信時請自己附上。
+                你的回報編號：<strong>{receipt.number}</strong>
               </p>
-              <p>也可直接寄信到：{SUPPORT_EMAIL}</p>
+              <Button type="button" onClick={() => copy(receipt.number)}>
+                複製編號
+              </Button>
+              <p>開發商會回信到：{email}</p>
+              <p>急用請先打給貴公司窗口。</p>
               <div className="support-links">
                 <Button type="button" onClick={goContact}>
-                  找公司窗口
-                </Button>
-                <Button type="button" onClick={() => copy(SUPPORT_EMAIL)}>
-                  複製開發商信箱
+                  看窗口電話
                 </Button>
                 <Button
                   type="button"
-                  onClick={() =>
-                    copy(
-                      [
-                        `收件者：${SUPPORT_EMAIL}`,
-                        `主旨：[InspectFlow] ${
-                          REPORT_CATEGORIES.find(
-                            ([value]) => value === category,
-                          )?.[1] ?? ''
-                        }`,
-                        description,
-                        `回信信箱：${email}（使用者自填，未驗證）`,
-                        `代收轉告姓名：${proxy ? name : '無'}`,
-                        `頁面：${page}`,
-                        `網站：${reportSiteHost()}`,
-                        '版本與時間：代寄時由系統記錄；自行寄信請補充。',
-                      ].join('\n\n'),
+                  onClick={() => {
+                    setReceipt(null)
+                    window.setTimeout(
+                      () => focusOn(document.getElementById('report-email')),
+                      0,
                     )
-                  }
+                  }}
                 >
-                  複製整份回報
+                  信箱填錯了，改信箱再送一次
+                </Button>
+                <Button type="button" onClick={clear}>
+                  再回報另一件
                 </Button>
               </div>
-            </div>
-          )}
-          <BottomBar>
-            <FormSubmitButton
-              className="btn btn-primary"
-              disabled={processing}
-              pendingContent="送出中…"
+            </Card>
+          ) : null}
+        </div>
+        <UnsavedLeaveBox guard={leaveGuard} />
+        {!receipt && (
+          <Form
+            ref={form}
+            onSubmit={submit}
+            noValidate
+            className="support-report-form"
+            onPaste={(event) => {
+              if (sending) return
+              const files = Array.from(event.clipboardData.files)
+              if (files.length) {
+                event.preventDefault()
+                addImages(files)
+              }
+            }}
+          >
+            <fieldset disabled={sending} className="report-fields">
+              <Card>
+                <fieldset
+                  className="report-question"
+                  aria-describedby={
+                    errors.category ? 'report-category-error' : undefined
+                  }
+                >
+                  <legend>
+                    1 你遇到的是哪一種？
+                    <RequiredMark announce />
+                  </legend>
+                  <div className="report-options tpl-option-buttons">
+                    {REPORT_CATEGORIES.map(([value, label]) => (
+                      <label key={value} className="tpl-radio-option">
+                        <input
+                          type="radio"
+                          name="category"
+                          value={value}
+                          checked={category === value}
+                          aria-invalid={Boolean(errors.category)}
+                          onChange={() => {
+                            setCategory(value)
+                            setGuide(false)
+                            clearValidError('category', value)
+                          }}
+                        />
+                        <span className="tpl-option-mark" aria-hidden="true">
+                          ✓
+                        </span>
+                        {label}
+                      </label>
+                    ))}
+                  </div>
+                  {errors.category && (
+                    <p
+                      id="report-category-error"
+                      role="alert"
+                      className="field-error"
+                    >
+                      {errors.category}
+                    </p>
+                  )}
+                  {category === 'notsys' && !guide && (
+                    <div className="support-empty">
+                      <Card>
+                        <p>這類問題，貴公司窗口通常比開發商更快。</p>
+                        <div className="support-links">
+                          <Button type="button" onClick={goContact}>
+                            找窗口
+                          </Button>
+                          <Button
+                            type="button"
+                            onClick={() => {
+                              setGuide(true)
+                              focusOn(
+                                document.getElementById('report-description'),
+                              )
+                            }}
+                          >
+                            我確定是系統問題，繼續回報
+                          </Button>
+                        </div>
+                      </Card>
+                    </div>
+                  )}
+                </fieldset>
+              </Card>
+              <Card>
+                <div className="report-question">
+                  <label
+                    htmlFor="report-description"
+                    className="report-description-label"
+                  >
+                    <span>
+                      2 發生了什麼事？
+                      <RequiredMark announce />
+                    </span>
+                    <span
+                      id="report-description-hint"
+                      className="support-muted text-note"
+                    >
+                      寫下你在做什麼、預期如何、實際發生什麼。
+                      有錯誤訊息請照著打。不要寫密碼或別人的個人資料。
+                    </span>
+                  </label>
+                  <textarea
+                    id="report-description"
+                    name="description"
+                    rows={6}
+                    maxLength={2000}
+                    required
+                    value={description}
+                    aria-invalid={Boolean(errors.description)}
+                    aria-describedby={
+                      errors.description
+                        ? 'report-description-hint report-description-error'
+                        : 'report-description-hint'
+                    }
+                    onChange={(event) => {
+                      setDescription(event.target.value)
+                      clearValidError('description', event.target.value)
+                    }}
+                  />
+                  <p className="meta-data">{description.length} / 2000 字</p>
+                  {errors.description && (
+                    <p
+                      id="report-description-error"
+                      role="alert"
+                      className="field-error"
+                    >
+                      {errors.description}
+                    </p>
+                  )}
+                  <h3>附上畫面截圖（選填）</h3>
+                  <ul className="report-pictures">
+                    {pictures.map((picture, index) => (
+                      <li key={picture.id}>
+                        <img src={picture.url} alt={`附圖 ${index + 1}`} />
+                        <Button
+                          type="button"
+                          onClick={() => {
+                            URL.revokeObjectURL(picture.url)
+                            pictureList.current = pictureList.current.filter(
+                              (item) => item.id !== picture.id,
+                            )
+                            setPictures(pictureList.current)
+                          }}
+                        >
+                          移除圖片 {index + 1}
+                        </Button>
+                      </li>
+                    ))}
+                  </ul>
+                  <input
+                    type="file"
+                    accept="image/png,image/jpeg"
+                    multiple
+                    ref={fileInput}
+                    hidden
+                    onChange={(event) => {
+                      addImages(Array.from(event.target.files ?? []))
+                      event.target.value = ''
+                    }}
+                  />
+                  <Button
+                    type="button"
+                    onClick={() => fileInput.current?.click()}
+                  >
+                    ＋ 加圖片
+                  </Button>
+                  <p className="support-muted text-note">
+                    有圖通常查得比較快。手機可從相簿選，電腦可直接貼上。
+                    PNG、JPEG，最多{' '}
+                    <span className="report-count-unit">
+                      {IMAGE_COUNT_LIMIT} 張
+                    </span>
+                    ， 系統會縮小圖片；請先遮住圖裡別人的個人資料。
+                  </p>
+                  <p role="status" className="meta-data report-image-usage">
+                    {processing
+                      ? '圖片處理中…'
+                      : pictures.length
+                        ? `已用 ${usedMB} / ${IMAGE_LIMIT / 1048576} MB`
+                        : ''}
+                  </p>
+                  <p role="status" className="field-error">
+                    {imageError}
+                  </p>
+                </div>
+              </Card>
+              <Card>
+                <div className="report-question">
+                  <Field
+                    id="report-email"
+                    label="3 開發商要回信到哪裡？"
+                    required
+                    error={errors.email}
+                    hint="請填你平常收得到信的信箱。信箱只用來回覆這次回報，由開發商支援人員查看。"
+                  >
+                    <Input
+                      name="email"
+                      type="email"
+                      autoComplete="email"
+                      maxLength={254}
+                      value={email}
+                      onChange={(event) => {
+                        setEmail(event.target.value)
+                        clearValidError('email', event.target.value)
+                      }}
+                    />
+                  </Field>
+                  {suggested && (
+                    <p>
+                      你是不是要寫 {email.split('@')[0]}@{suggested}？
+                      <Button
+                        type="button"
+                        onClick={() =>
+                          setEmail(`${email.split('@')[0]}@${suggested}`)
+                        }
+                      >
+                        改成這個
+                      </Button>
+                    </p>
+                  )}
+                  {available.length > 0 ? (
+                    <>
+                      <Button
+                        type="button"
+                        aria-expanded={showContacts}
+                        onClick={() => setShowContacts(!showContacts)}
+                      >
+                        沒有自己的信箱？
+                      </Button>
+                      {showContacts && (
+                        <div className="support-empty">
+                          <Card>
+                            <p>請選一位公司窗口代收，再由窗口轉告你。</p>
+                            <div className="support-links">
+                              {available.map((contact, index) => (
+                                <Button
+                                  key={index}
+                                  type="button"
+                                  onClick={() => {
+                                    setEmail(contact.email ?? '')
+                                    setProxy(true)
+                                  }}
+                                >
+                                  {contact.title}：{contact.email}
+                                </Button>
+                              ))}
+                            </div>
+                          </Card>
+                        </div>
+                      )}
+                    </>
+                  ) : (
+                    <p className="support-muted text-note">
+                      沒有自己的信箱？可填主管或同事的信箱，請先徵得同意。
+                    </p>
+                  )}
+                  {proxy && (
+                    <>
+                      <Field
+                        id="report-name"
+                        label="你的姓名（窗口才知道要轉給誰）"
+                        required
+                        error={errors.name}
+                      >
+                        <Input
+                          name="name"
+                          autoComplete="name"
+                          maxLength={100}
+                          value={name}
+                          onChange={(event) => {
+                            setName(event.target.value)
+                            clearValidError('name', event.target.value)
+                          }}
+                        />
+                      </Field>
+                      <Button
+                        type="button"
+                        onClick={() => {
+                          setProxy(false)
+                          setEmail(initialEmail)
+                        }}
+                      >
+                        改回我自己的信箱
+                      </Button>
+                    </>
+                  )}
+                </div>
+              </Card>
+              <details className="report-system">
+                <summary>
+                  系統會一起附上：頁面、網站、版本、時間、
+                  裝置與瀏覽器、使用單位代號
+                </summary>
+                <dl>
+                  <dt>頁面</dt>
+                  <dd>{page}</dd>
+                  <dt>網站</dt>
+                  <dd>{reportSiteHost()}</dd>
+                  <dt>版本與時間</dt>
+                  <dd>送出時由系統記錄（UTC）</dd>
+                  <dt>裝置與瀏覽器</dt>
+                  <dd>只記種類與主要版本</dd>
+                  <dt>使用單位代號</dt>
+                  <dd>由系統附上</dd>
+                </dl>
+                <p>不會自動附上姓名、公司、專案資料，也不會自動截圖。</p>
+              </details>
+            </fieldset>
+            <div
+              role="status"
+              tabIndex={-1}
+              ref={result}
+              className={feedback ? 'report-result' : 'support-feedback'}
             >
-              送出回報
-            </FormSubmitButton>
-          </BottomBar>
-        </Form>
-      )}
-      <p role="status" className="support-feedback">
-        {copied}
-      </p>
-      {manualCopy && (
-        <label>
-          可手動複製的內容
-          <textarea readOnly value={manualCopy} ref={copyBox} rows={8} />
-        </label>
-      )}
-    </section>
+              {(feedback || receipt) && <Card>{feedback}</Card>}
+            </div>
+            {fallback && (
+              <div className="support-empty">
+                <Card>
+                  <p>
+                    你寫的內容與圖片都還在。圖片無法一起複製，寄信時請自己附上。
+                  </p>
+                  <p>也可直接寄信到：{SUPPORT_EMAIL}</p>
+                  <div className="support-links">
+                    <Button type="button" onClick={goContact}>
+                      找公司窗口
+                    </Button>
+                    <Button type="button" onClick={() => copy(SUPPORT_EMAIL)}>
+                      複製開發商信箱
+                    </Button>
+                    <Button
+                      type="button"
+                      onClick={() =>
+                        copy(
+                          [
+                            `收件者：${SUPPORT_EMAIL}`,
+                            `主旨：[InspectFlow] ${
+                              REPORT_CATEGORIES.find(
+                                ([value]) => value === category,
+                              )?.[1] ?? ''
+                            }`,
+                            description,
+                            `回信信箱：${email}（使用者自填，未驗證）`,
+                            `代收轉告姓名：${proxy ? name : '無'}`,
+                            `頁面：${page}`,
+                            `網站：${reportSiteHost()}`,
+                            '版本與時間：代寄時由系統記錄；自行寄信請補充。',
+                          ].join('\n\n'),
+                        )
+                      }
+                    >
+                      複製整份回報
+                    </Button>
+                  </div>
+                </Card>
+              </div>
+            )}
+            <BottomBar desktopSticky>
+              <FormSubmitButton
+                className="btn btn-primary"
+                disabled={processing}
+                pendingContent="送出中…"
+              >
+                送出回報
+              </FormSubmitButton>
+            </BottomBar>
+          </Form>
+        )}
+        <p role="status" className="support-feedback">
+          {copied}
+        </p>
+        {manualCopy && (
+          <label>
+            可手動複製的內容
+            <textarea readOnly value={manualCopy} ref={copyBox} rows={8} />
+          </label>
+        )}
+      </section>
+    </Card>
   )
 }

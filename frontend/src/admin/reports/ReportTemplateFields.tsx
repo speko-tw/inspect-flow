@@ -8,7 +8,7 @@ export function ReportTemplateFields({
 }) {
   return (
     <section className="report-template-fields">
-      <h2>檢查結果</h2>
+      <h2 className="section-title">檢查結果</h2>
       <p>以下標記已通過檢查；正式資料由建立報告的人挑選。</p>
       <ul>
         {mapping.fields.map((field, index) => (

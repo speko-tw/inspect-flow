@@ -1,3 +1,5 @@
+import { Fragment } from 'react'
+import { Notice } from '../../ui/Notice'
 // 手冊內容的渲染（SUP-R24）：把解析好的區塊與行內元素組成 React
 // 元素。
 //
@@ -18,7 +20,24 @@ function InlineNodes({ items, state }: { items: Inline[]; state: unknown }) {
       {items.map((item, index) => {
         switch (item.t) {
           case 'text':
-            return item.text
+            // 保留原文字與空白，只避免窄欄把數字與量詞拆開。
+            return (
+              <Fragment key={index}>
+                {item.text
+                  .split(
+                    /(\d+(?:\.\d+)?(?:[～–-]\d+(?:\.\d+)?)?[ \t]*(?:個|張))/u,
+                  )
+                  .map((part, partIndex) =>
+                    partIndex % 2 ? (
+                      <span className="manual-number-unit" key={partIndex}>
+                        {part}
+                      </span>
+                    ) : (
+                      part
+                    ),
+                  )}
+              </Fragment>
+            )
           case 'bold':
             return (
               <strong key={index}>
@@ -117,12 +136,12 @@ function BlockNode({ block, state }: { block: Block; state: unknown }) {
       return (
         <div
           aria-label="手冊表格"
-          className="manual-table"
+          className="manual-table data-table-container"
           role="group"
           // 桌機保留鍵盤捲動，手機以欄名卡片避免窄欄逐字換行。
           tabIndex={0}
         >
-          <table role="table">
+          <table role="table" className="data-table">
             <thead role="rowgroup">
               <tr role="row">
                 {block.head.map((cell, index) => (
@@ -136,7 +155,11 @@ function BlockNode({ block, state }: { block: Block; state: unknown }) {
               {block.rows.map((row, rowIndex) => (
                 <tr key={rowIndex} role="row">
                   {row.map((cell, index) => (
-                    <td key={index} role="cell">
+                    <td
+                      key={index}
+                      role="cell"
+                      data-label={inlineText(block.head[index] ?? [])}
+                    >
                       <span aria-hidden="true" className="manual-table__label">
                         {inlineText(block.head[index] ?? [])}
                       </span>
@@ -157,13 +180,15 @@ function BlockNode({ block, state }: { block: Block; state: unknown }) {
           className={`manual-callout manual-callout--${block.kind}`}
           role="note"
         >
-          <strong className="manual-callout__label">
-            <span aria-hidden="true">
-              {block.kind === 'warn' ? '！' : 'ⓘ'}{' '}
-            </span>
-            {CALLOUT_LABELS[block.kind]}
-          </strong>
-          <ManualBlocks blocks={block.blocks} state={state} />
+          <Notice
+            variant={block.kind === 'warn' ? 'warning' : 'info'}
+            autoReveal={false}
+          >
+            <strong className="manual-callout__label">
+              {CALLOUT_LABELS[block.kind]}
+            </strong>
+            <ManualBlocks blocks={block.blocks} state={state} />
+          </Notice>
         </div>
       )
   }
