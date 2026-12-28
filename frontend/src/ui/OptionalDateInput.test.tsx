@@ -98,3 +98,39 @@ it('日期打到一半離欄顯示未完成，不能默默當空值送出', asyn
   fireEvent.submit(screen.getByRole('form'))
   expect(save).toHaveBeenCalledOnce()
 })
+
+it('日期清空：未完成日期離欄後全部清除，不保留舊旗標或舊日期', () => {
+  const save = vi.fn()
+  const change = vi.fn()
+  render(
+    <form
+      noValidate
+      aria-label="DEMO 清空"
+      onSubmit={(event) => {
+        event.preventDefault()
+        save()
+      }}
+    >
+      <label>
+        DEMO 日期
+        <OptionalDateInput value="2026-12-27" onChange={change} />
+      </label>
+      <button type="submit">DEMO 儲存</button>
+    </form>,
+  )
+  const input = screen.getByLabelText('DEMO 日期') as HTMLInputElement
+  const bad = vi
+    .spyOn(Object.getPrototypeOf(input.validity), 'badInput', 'get')
+    .mockReturnValue(true)
+  fireEvent.input(input, { target: { value: '' } })
+  fireEvent.blur(input)
+  expect(screen.getByText('日期還沒填完整，請補齊或清除。')).toBeVisible()
+  bad.mockReturnValue(false)
+  // 原生空字串沒有變，完整清除分段可能只在離欄時可辨識。
+  fireEvent.blur(input)
+  fireEvent.submit(screen.getByRole('form'))
+  expect(save).toHaveBeenCalledOnce()
+  expect(screen.queryByText('日期還沒填完整，請補齊或清除。')).toBeNull()
+  expect(change).toHaveBeenCalledOnce()
+  expect(change.mock.calls[0]![0].target.value).toBe('')
+})

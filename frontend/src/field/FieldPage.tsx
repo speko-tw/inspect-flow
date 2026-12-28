@@ -14,6 +14,7 @@ import {
   matchPath,
   useLocation,
   useNavigate,
+  useNavigation,
   useNavigationType,
   useSearchParams,
 } from 'react-router'
@@ -97,6 +98,8 @@ function SheetList({ positions }: { positions: Map<string, Position> }) {
   const [params, setParams] = useSearchParams()
   const location = useLocation()
   const navigate = useNavigate()
+  const navigation = useNavigation()
+  const pendingPath = navigation.location?.pathname
   const completedId = (
     location.state as { sheetCompleted?: { id: string } } | null
   )?.sheetCompleted?.id
@@ -147,6 +150,13 @@ function SheetList({ positions }: { positions: Map<string, Position> }) {
   const request = useRef(0)
   const composing = useRef(false)
   const searchTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const route = useRef({
+    pathname: location.pathname,
+    pendingPath: undefined as string | undefined,
+  })
+  useLayoutEffect(() => {
+    route.current = { pathname: location.pathname, pendingPath }
+  }, [location.pathname, pendingPath])
   const [completedState, setCompletedState] = useState(() => ({
     entryKey: location.key,
     open: query.view === 'DONE' || restore?.completedOpen === true,
@@ -256,6 +266,20 @@ function SheetList({ positions }: { positions: Map<string, Position> }) {
     },
     [location.state, params, positions, setParams],
   )
+
+  function scheduleSearch(value: string) {
+    if (searchTimer.current) clearTimeout(searchTimer.current)
+    const originPath = location.pathname
+    searchTimer.current = setTimeout(() => {
+      searchTimer.current = null
+      if (
+        route.current.pathname !== originPath ||
+        (route.current.pendingPath && route.current.pendingPath !== originPath)
+      )
+        return
+      update('q', value)
+    }, 250)
+  }
 
   function remember() {
     positions.set(key, {
@@ -432,15 +456,11 @@ function SheetList({ positions }: { positions: Map<string, Position> }) {
             }}
             onCompositionEnd={(event) => {
               composing.current = false
-              const value = event.currentTarget.value
-              if (searchTimer.current) clearTimeout(searchTimer.current)
-              searchTimer.current = setTimeout(() => update('q', value), 250)
+              scheduleSearch(event.currentTarget.value)
             }}
             onChange={(event) => {
               if (composing.current) return
-              if (searchTimer.current) clearTimeout(searchTimer.current)
-              const value = event.target.value
-              searchTimer.current = setTimeout(() => update('q', value), 250)
+              scheduleSearch(event.target.value)
             }}
           />
         </label>

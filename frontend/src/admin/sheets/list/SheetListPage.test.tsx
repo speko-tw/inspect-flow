@@ -7,7 +7,14 @@ import {
   within,
 } from '@testing-library/react'
 import { StrictMode } from 'react'
-import { Link, Route, Routes, useNavigate } from 'react-router'
+import {
+  createMemoryRouter,
+  Link,
+  Route,
+  Routes,
+  RouterProvider,
+  useNavigate,
+} from 'react-router'
 import { DataMemoryRouter } from '../../../testing/DataMemoryRouter'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
@@ -271,6 +278,57 @@ describe('SheetListPage', () => {
     fireEvent.click(screen.getByRole('button', { name: '瀏覽器返回' }))
     expect(await screen.findByText('搜尋前的頁面')).toBeVisible()
     undo()
+  })
+
+  it('搜尋計時中點開查驗單，延遲明細載入完成後仍停在明細', async () => {
+    const mock = createMockSheets()
+    const undo = installTransport(mock.transport)
+    const base = `/projects/${PROJECT_ID}/sheets`
+    const target = mock.controls.world().sheets[0]!
+    let releaseDetail!: () => void
+    const detail = new Promise<void>((resolve) => {
+      releaseDetail = resolve
+    })
+    const router = createMemoryRouter(
+      [
+        {
+          path: '/projects/:projectId/sheets',
+          element: <SheetListPage />,
+        },
+        {
+          path: '/projects/:projectId/sheets/:sheetId',
+          loader: async () => {
+            await detail
+            return null
+          },
+          element: <p>DEMO 明細已載入</p>,
+        },
+      ],
+      { initialEntries: [base] },
+    )
+    render(<RouterProvider router={router} />)
+    try {
+      await screen.findAllByRole('table')
+      const search =
+        screen.getByPlaceholderText('分項名稱、檢查表、位置、送貨單號')
+      fireEvent.change(search, { target: { value: 'DEMO 尚未送出的搜尋' } })
+      const link = document.querySelector<HTMLAnchorElement>(
+        `.sheet-system a[href="${base}/${target.id}"]`,
+      )!
+      fireEvent.click(link)
+      await waitFor(() =>
+        expect(router.state.navigation.location?.pathname).toBe(
+          `${base}/${target.id}`,
+        ),
+      )
+      await new Promise((resolve) => setTimeout(resolve, 320))
+      releaseDetail()
+      await screen.findByText('DEMO 明細已載入')
+      expect(router.state.location.pathname).toBe(`${base}/${target.id}`)
+    } finally {
+      releaseDetail()
+      undo()
+    }
   })
 
   it('審查回歸：離開單頁後再從別處開單，不還原舊清單', async () => {
