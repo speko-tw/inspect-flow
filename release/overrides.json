@@ -161,6 +161,12 @@
         "table": "report_template_versions",
         "reason": "服務啟動時登記程式帶來的新版內建版面（RPT-R06、RPT-AC32），不是 migration 寫入：內建樣板加 1 版，既有版本與內容雜湊保留；不論站台是否產過報告、同時有兩份內建樣板（只加在最近登記的那份），一律增加 1 筆；管理者自選過版本者新版只登記、不啟用，仍增加 1 筆；report_templates 不增加"
       }
-    ]
+    ],
+    "new_table_rows": {
+      "support_gate": {
+        "expected_rows": 1,
+        "reason": "MailWorker 啟動後第一輪清理會建立單列 gate（SUP-R49）；migration 完成時仍為 0"
+      }
+    }
   }
 }

@@ -192,8 +192,15 @@ def test_m2_restores_foreign_keys_on_the_migration_connection(
         if allowed:
             command.upgrade(_alembic_config(), _M2)
         else:
-            with pytest.raises(RuntimeError, match="升級中止"):
+            with pytest.raises(RuntimeError, match="升級中止") as error:
                 command.upgrade(_alembic_config(), _M2)
+            message = str(error.value)
+            assert "本次 M2 保護閘門尚未清除資料" in message
+            assert "停在 b0801c4a7e11（M1）" in message
+            assert "不要直接重跑升級" in message
+            assert "部署手冊 5.1" in message
+            assert "docker compose run" not in message
+            assert "alembic upgrade head" not in message
     finally:
         event.remove(Engine, "checkin", checked_in)
     assert observed and set(observed) == {1}

@@ -91,8 +91,8 @@ def test_mail_release_tables_have_explicit_row_counts():
     }
 
 
-def test_next_release_new_tables_are_declared_empty(monkeypatch):
-    """RPT-R12：0.7.7 新表都宣告為空，歷史 mail 表不重算。"""
+def test_next_release_new_tables_have_declared_row_counts(monkeypatch):
+    """RPT-R12：0.7.7 新表筆數依發版覆寫核對，歷史 mail 表不重算。"""
     from tests.test_release_metadata import ROOT
 
     module = load_script()
@@ -142,7 +142,7 @@ def test_next_release_new_tables_are_declared_empty(monkeypatch):
         "result_deficiencies": 0,
         "deficiency_follow_ups": 0,
         "idempotency_requests": 0,
-        # #964 的回報專用暫存與收據表。
+        # #964 的回報專用暫存與收據表在 v0.7.7 metadata 中是空表。
         "support_gate": 0,
         "support_receipts": 0,
         "support_contents": 0,
@@ -150,6 +150,40 @@ def test_next_release_new_tables_are_declared_empty(monkeypatch):
     assert {row["name"] for row in result["outbound_calls"]["new"]} == {
         "mail.support_report"
     }
+
+
+def test_v0_8_release_declares_support_gate_after_startup(monkeypatch):
+    """SUP-R49：0.8.0 metadata 以應用啟動後的 gate 列數核對。"""
+    from tests.test_release_metadata import ROOT
+
+    module = load_script()
+    current = module.resolve_commit("HEAD")
+    export_tree = module.export_tree
+
+    def export_v080(commit, destination):
+        export_tree(commit, destination)
+        if commit == current:
+            (destination / "VERSION").write_text("0.8.0\n")
+            overrides = ROOT / "release/overrides.json"
+            target = destination / "release/overrides.json"
+            target.write_text(overrides.read_text(encoding="utf-8"))
+
+    monkeypatch.setattr(module, "export_tree", export_v080)
+    result = module.build_metadata(
+        previous_tag="v0.7.7",
+        current_ref=current,
+        image_name=module.DEFAULT_IMAGE_NAME,
+        image_tag=None,
+        image_digest=None,
+    )
+    module.validate(
+        result, module.load_json(ROOT / "release/release.schema.json")
+    )
+    assert result["version"] == "0.8.0"
+    new_rows = {
+        row["name"]: row["expected_rows"] for row in result["tables"]["new"]
+    }
+    assert new_rows["support_gate"] == 1
 
 
 def test_mail_catalog_declarations_are_valid(tmp_path):
