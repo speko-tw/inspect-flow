@@ -16,6 +16,7 @@ type Field = {
 export function ReportTemplateCatalog() {
   const [fields, setFields] = useState<Field[]>([])
   const [feedback, setFeedback] = useState('')
+  const [copyFailed, setCopyFailed] = useState(false)
   const [error, setError] = useState('')
   useEffect(() => {
     const controller = new AbortController()
@@ -55,7 +56,9 @@ export function ReportTemplateCatalog() {
       </p>
       <p>表頭有分項、位置、日期與檢查人員，每個檢查表會各印一張。</p>
       {error && <Notice variant="error">{error}</Notice>}
-      {feedback && <Notice>{feedback}</Notice>}
+      {feedback && (
+        <Notice variant={copyFailed ? 'info' : 'success'}>{feedback}</Notice>
+      )}
       <ul>
         {fields.map((field) => (
           <li key={field.name}>
@@ -69,8 +72,10 @@ export function ReportTemplateCatalog() {
               onClick={async () => {
                 try {
                   await navigator.clipboard.writeText(`{{${field.name}}}`)
+                  setCopyFailed(false)
                   setFeedback(`已複製「${field.name}」標記。`)
                 } catch {
+                  setCopyFailed(true)
                   setFeedback('無法自動複製，請選取標記文字手動複製。')
                 }
               }}
