@@ -65,7 +65,8 @@ function helpText(rows: Sheet[], stats: SheetStats | null): string {
     (stats?.by_view.DRAFT != null
       ? `草稿一起派出（${count('dispatch')}張可勾）；`
       : '') +
-    `已完成、還沒收進報告的一起做成報告（${count('report')}張可勾）。`
+    `已完成、還沒收進報告的一起做成報告（${count('report')}張可勾）。` +
+    '混選時，派出只處理草稿；報告只收錄已完成的單。'
   )
 }
 

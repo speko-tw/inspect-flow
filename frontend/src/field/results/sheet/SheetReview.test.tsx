@@ -79,3 +79,19 @@ describe('完成前檢視的整列入口', () => {
     expect(open).toHaveBeenLastCalledWith('point-4', undefined)
   })
 })
+
+it('OF1 F35：完成前列出整張照片數', () => {
+  render(
+    <SheetReview
+      sheet={{ ...sheet, photo_count: 7 }}
+      check={null}
+      errors={{}}
+      disabled={false}
+      value={{}}
+      onChange={vi.fn()}
+      open={vi.fn()}
+      retry={vi.fn()}
+    />,
+  )
+  expect(screen.getByText('照片 7 張')).toBeVisible()
+})

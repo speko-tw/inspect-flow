@@ -221,7 +221,9 @@ export function EditorPointRow({
         <>
           {content}
           {key === 'judgment' && (row.fields.length > 1 || row.boundField) && (
-            <small id={`${id}-hint`}>請展開實測欄調整</small>
+            <small id={`${id}-hint`}>
+              按「實測 {row.fields.length} 欄」修改記錄方式
+            </small>
           )}
           {rowErrors[key] && (
             <small id={`${id}-error`} className="point-grid__cell-error">
@@ -243,53 +245,56 @@ export function EditorPointRow({
       >
         實測 {row.fields.length} 欄
       </Button>
-      <div
-        className="checklist-icon-actions"
-        role="group"
-        aria-label={`第 ${index + 1} 項操作`}
-      >
-        {/* 移動與「複製、移除」分成兩組：窄的時候整組換行，不會拆開，
+      <details className="checklist-row-menu">
+        <summary>更多操作</summary>
+        <div
+          className="checklist-icon-actions"
+          role="group"
+          aria-label={`第 ${index + 1} 項操作`}
+        >
+          {/* 移動與「複製、移除」分成兩組：窄的時候整組換行，不會拆開，
             移除和別的按鈕之間也拉開，誤按移除比誤按移動代價高。 */}
-        {(
-          [
+          {(
             [
-              ['上移', '↑', index === 0, () => onMove(-1)],
-              ['下移', '↓', !canMoveDown, () => onMove(1)],
-            ],
-            [
-              ['複製', '複製', atLimit, () => actions.copy(row.id)],
-              ['移除', '移除', false, () => actions.remove(row.id)],
-            ],
-          ] as const
-        ).map((pair) => (
-          <div className="checklist-action-pair" key={pair[0][0]}>
-            {pair.map(([name, icon, disabled, click]) => (
-              <Button
-                key={name}
-                type="button"
-                id={
-                  name === '上移' || name === '下移'
-                    ? `move-${row.id}-${name === '上移' ? 'up' : 'down'}`
-                    : undefined
-                }
-                disabled={disabled}
-                data-labelled={
-                  name === '複製' || name === '移除' ? '' : undefined
-                }
-                data-action={name}
-                title={name}
-                aria-label={`${name}第 ${index + 1} 項`}
-                aria-describedby={
-                  name === '複製' && atLimit ? limitHintId : undefined
-                }
-                onClick={click}
-              >
-                <span aria-hidden="true">{icon}</span>
-              </Button>
-            ))}
-          </div>
-        ))}
-      </div>
+              [
+                ['上移', '↑', index === 0, () => onMove(-1)],
+                ['下移', '↓', !canMoveDown, () => onMove(1)],
+              ],
+              [
+                ['複製', '複製', atLimit, () => actions.copy(row.id)],
+                ['移除', '移除', false, () => actions.remove(row.id)],
+              ],
+            ] as const
+          ).map((pair) => (
+            <div className="checklist-action-pair" key={pair[0][0]}>
+              {pair.map(([name, icon, disabled, click]) => (
+                <Button
+                  key={name}
+                  type="button"
+                  id={
+                    name === '上移' || name === '下移'
+                      ? `move-${row.id}-${name === '上移' ? 'up' : 'down'}`
+                      : undefined
+                  }
+                  disabled={disabled}
+                  data-labelled={
+                    name === '複製' || name === '移除' ? '' : undefined
+                  }
+                  data-action={name}
+                  title={name}
+                  aria-label={`${name}第 ${index + 1} 項`}
+                  aria-describedby={
+                    name === '複製' && atLimit ? limitHintId : undefined
+                  }
+                  onClick={click}
+                >
+                  <span aria-hidden="true">{icon}</span>
+                </Button>
+              ))}
+            </div>
+          ))}
+        </div>
+      </details>
     </div>
   )
   const details = expanded && (

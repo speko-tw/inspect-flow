@@ -99,7 +99,7 @@ describe('SHT-AC87、AC97 我的查驗單', () => {
     vi.mocked(fieldApi.get).mockResolvedValue(task)
     mountField(<FieldPage />, '/sheets?scope=all')
     expect(
-      await screen.findByText('有 4 張待填，點第一張開始填寫'),
+      await screen.findByText('有 4 張待填，選一張開始填寫'),
     ).toBeInTheDocument()
     expect(screen.queryByText(/填別人的會先問一次/)).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '由我來填' })).toBeNull()
@@ -894,4 +894,28 @@ it('F36 進行中的篩選與單身狀態一致，仍送既有 INCOMPLETE 查詢
     ),
   )
   expect(screen.queryByRole('button', { name: '未完整，3 張' })).toBeNull()
+})
+
+it('OF1 F29/F30：引導自己選單，樓層篩選可收起', async () => {
+  const originalWidth = window.innerWidth
+  Object.defineProperty(window, 'innerWidth', {
+    configurable: true,
+    value: 375,
+  })
+  try {
+    mountField(<FieldPage />)
+    await screen.findByRole('heading', { name: '我的查驗單', level: 1 })
+    expect(screen.queryByText(/點第一張/)).not.toBeInTheDocument()
+    expect(screen.getByText(/選一張開始填寫/)).toBeInTheDocument()
+    const more = screen.getByText('搜尋與樓層').closest('details')
+    expect(more).not.toHaveAttribute('open')
+    expect(more).toContainElement(
+      screen.getByRole('searchbox', { hidden: true }),
+    )
+  } finally {
+    Object.defineProperty(window, 'innerWidth', {
+      configurable: true,
+      value: originalWidth,
+    })
+  }
 })

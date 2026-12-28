@@ -452,3 +452,17 @@
   margin: 0;
   padding-block: 0;
 }
+
+.extraFilters {
+  margin-block: 0 var(--space-2);
+}
+.extraFilters > summary {
+  cursor: pointer;
+  min-height: 44px;
+  align-content: center;
+}
+@media (min-width: 40.0625rem) {
+  .extraFilters > summary {
+    display: none;
+  }
+}

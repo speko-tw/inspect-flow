@@ -125,7 +125,13 @@ const ManyRowItem = memo(function ManyRowItem({
     : ''
   const count = sheetsOf(shared, row)
   const collapsed = row.collapsed && !bad && !!row.name.trim()
-  const moreOpen = row.more || !!own.assignee_id || !!own.checklist_id
+  const moreOpen =
+    row.more ||
+    Object.keys(own).some(
+      (key) =>
+        ['assignee_id', 'checklist_id', 'received_qty_unit'].includes(key) ||
+        key.startsWith('qty-'),
+    )
   const panel = `many-zones-${row.id}`
   const assigneeText = row.assignee_id
     ? (lists.assignees.find((person) => person.id === row.assignee_id)
@@ -253,6 +259,7 @@ const ManyRowItem = memo(function ManyRowItem({
         {!moreOpen && (
           <p className={`${styles.moreSummary} meta-data`}>
             {`派給：${assigneeText}｜檢查表：${checklistText}`}
+            {intake && <span>｜進貨數量與單位：按「其他設定」修改</span>}
           </p>
         )}
         <div className={styles.moreBody} data-open={moreOpen || undefined}>

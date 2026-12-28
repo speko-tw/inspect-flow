@@ -195,7 +195,15 @@ export default function SheetListPage({
         ? '按「重新載入」再試一次'
         : '載入中，請稍候'
       : rows.length
-        ? '點名稱'
+        ? dispatchable.length
+          ? `按「一起派出」派出 ${dispatchable.length} 張草稿`
+          : reportable.length
+            ? `按「做成報告」收錄 ${reportable.length} 張已完成查驗單`
+            : rows.some((row) => selectableKind(row) === 'dispatch')
+              ? '勾選草稿後派出，讓現場開始填寫'
+              : rows.some((row) => selectableKind(row) === 'report')
+                ? '勾選已完成查驗單後做成報告'
+                : '點名稱查看進度與可做的動作'
         : activeFilters.length
           ? '清除篩選'
           : canCreate
@@ -767,7 +775,9 @@ export default function SheetListPage({
                 <span className="group-heading-count">
                   ·{' '}
                   {count
-                    ? `${count.done}/${count.total} 完成`
+                    ? count.total > 0
+                      ? `${count.done}/${count.total} 完成`
+                      : '尚未派出'
                     : '張數暫時無法取得'}
                 </span>
                 {!!count?.draft && (
@@ -803,7 +813,12 @@ export default function SheetListPage({
                 {hidden > 0 && `（其中 ${hidden} 張被篩選隱藏）`}
               </span>{' '}
               <span>
-                草稿 {dispatchable.length} 張・可出報告 {reportable.length} 張
+                {dispatchable.length > 0 && (
+                  <span>派出只處理草稿 {dispatchable.length} 張。</span>
+                )}
+                {reportable.length > 0 && (
+                  <span>報告只收錄 {reportable.length} 張已完成查驗單。</span>
+                )}
               </span>
             </>
           }

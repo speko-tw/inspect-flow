@@ -616,3 +616,36 @@
     grid-column: 1 / -1;
   }
 }
+
+/* F20：預設一張一列；數量與單位只在其他設定內展開。 */
+.qtyBlock {
+  display: none;
+}
+.row[data-more] > .qtyBlock {
+  display: grid;
+}
+/* F21 只重分現有預覽欄寬，不碰 F10 貼上解析或視窗。 */
+@media (min-width: 40.0625rem) {
+  .previewTable {
+    table-layout: fixed;
+  }
+  .previewTable th {
+    min-width: 0;
+  }
+  .previewTable th:nth-child(2) {
+    width: 28%;
+    min-width: 0;
+  }
+  .previewTable th:nth-child(3) {
+    width: 18%;
+    min-width: 0;
+  }
+  .previewTable th:nth-child(4),
+  .previewTable th:nth-child(5) {
+    width: 11%;
+    min-width: 0;
+  }
+  .previewTable td {
+    overflow-wrap: anywhere;
+  }
+}

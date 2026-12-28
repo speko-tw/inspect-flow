@@ -1,3 +1,4 @@
+import { useWideSheetLayout } from '../ui/useWideSheetLayout'
 import { SHEET_STATUS_BADGES } from '../ui/statusBadge'
 import {
   useCallback,
@@ -92,6 +93,7 @@ export default function FieldPage({ children }: { children?: ReactNode }) {
 }
 
 function SheetList({ positions }: { positions: Map<string, Position> }) {
+  const wide = useWideSheetLayout()
   const [params, setParams] = useSearchParams()
   const location = useLocation()
   const navigate = useNavigate()
@@ -338,7 +340,7 @@ function SheetList({ positions }: { positions: Map<string, Position> }) {
             )}
             <span>
               有 {counts.WAITING} 張{SHEET_STATUS_BADGES.PENDING.label}
-              {counts.WAITING > 0 ? '，點第一張開始填寫' : ''}
+              {counts.WAITING > 0 ? '，選一張開始填寫' : ''}
             </span>
           </p>
         )}
@@ -397,45 +399,50 @@ function SheetList({ positions }: { positions: Map<string, Position> }) {
           }
         />
       </div>
-      <label className={styles.search} ref={searchHost}>
-        <span className="visually-hidden">搜尋查驗單</span>
-        <Input
-          type="search"
-          defaultValue={urlSearch}
-          placeholder="搜尋分項名稱或位置"
-          onCompositionStart={() => {
-            composing.current = true
-            if (searchTimer.current) clearTimeout(searchTimer.current)
-          }}
-          onCompositionEnd={(event) => {
-            composing.current = false
-            const value = event.currentTarget.value
-            if (searchTimer.current) clearTimeout(searchTimer.current)
-            searchTimer.current = setTimeout(() => update('q', value), 250)
-          }}
-          onChange={(event) => {
-            if (composing.current) return
-            if (searchTimer.current) clearTimeout(searchTimer.current)
-            const value = event.target.value
-            searchTimer.current = setTimeout(() => update('q', value), 250)
-          }}
+      <details className={styles.extraFilters} open={wide || undefined}>
+        <summary>
+          搜尋與樓層{(urlSearch || query.floor) && '（已套用）'}
+        </summary>
+        <label className={styles.search} ref={searchHost}>
+          <span className="visually-hidden">搜尋查驗單</span>
+          <Input
+            type="search"
+            defaultValue={urlSearch}
+            placeholder="搜尋分項名稱或位置"
+            onCompositionStart={() => {
+              composing.current = true
+              if (searchTimer.current) clearTimeout(searchTimer.current)
+            }}
+            onCompositionEnd={(event) => {
+              composing.current = false
+              const value = event.currentTarget.value
+              if (searchTimer.current) clearTimeout(searchTimer.current)
+              searchTimer.current = setTimeout(() => update('q', value), 250)
+            }}
+            onChange={(event) => {
+              if (composing.current) return
+              if (searchTimer.current) clearTimeout(searchTimer.current)
+              const value = event.target.value
+              searchTimer.current = setTimeout(() => update('q', value), 250)
+            }}
+          />
+        </label>
+        <ChipFilter
+          label="樓層"
+          value={query.floor ?? ''}
+          options={[
+            { value: '', label: '全部樓層', count: total },
+            ...floors
+              .toSorted((a, b) => orderFloors(a.floor, b.floor))
+              .map((item) => ({
+                value: item.floor ?? 'NONE',
+                label: item.floor ?? '未設定樓層',
+                count: item.count,
+              })),
+          ]}
+          onChange={(value) => update('floor', value)}
         />
-      </label>
-      <ChipFilter
-        label="樓層"
-        value={query.floor ?? ''}
-        options={[
-          { value: '', label: '全部樓層', count: total },
-          ...floors
-            .toSorted((a, b) => orderFloors(a.floor, b.floor))
-            .map((item) => ({
-              value: item.floor ?? 'NONE',
-              label: item.floor ?? '未設定樓層',
-              count: item.count,
-            })),
-        ]}
-        onChange={(value) => update('floor', value)}
-      />
+      </details>
       {loading && !page && (
         <Notice variant="info" autoReveal={false}>
           正在載入查驗單…

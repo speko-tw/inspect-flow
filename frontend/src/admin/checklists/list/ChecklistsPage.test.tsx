@@ -33,7 +33,15 @@ function show({
       initialEntries={[
         {
           pathname: `/projects/${PROJECT_ID}/checklists${library ? '/library' : ''}`,
-          state: saved ? { checklistSaved: true } : undefined,
+          state: saved
+            ? {
+                checklistSaved: true,
+                savedChecklistId: mock.controls
+                  .world()
+                  .checklists.filter((row) => row.is_active)
+                  .at(-1)?.id,
+              }
+            : undefined,
         },
       ]}
     >
@@ -560,4 +568,29 @@ describe('重複按與寫入次數', () => {
       mock.controls.calls.filter((c) => c.id === 'checklists.apply_template'),
     ).toHaveLength(1)
   })
+})
+
+it('OF1 F13：剛儲存的表優先顯示，提供可直接返回的入口', async () => {
+  const active = mock.controls
+    .world()
+    .checklists.filter((row) => row.is_active)
+  active.forEach((row, index) => {
+    row.default_system = { code: null, name: index === 0 ? 'AAA' : 'ZZZ' }
+  })
+  const saved = mock.controls
+    .world()
+    .checklists.filter((row) => row.is_active)
+    .at(-1)!
+  show({ saved: true })
+  const table = await screen.findByRole('table', { name: '使用中的檢查表' })
+  const groups = within(table)
+    .getAllByRole('heading')
+    .map((el) => el.textContent)
+  expect(new Set(groups).size).toBe(groups.length)
+  const first = within(table).getAllByRole('link')[0]
+  expect(first).toHaveTextContent(saved.title)
+  expect(first.closest('tr')).toHaveFocus()
+  expect(
+    screen.getByRole('link', { name: `查看剛儲存的「${saved.title}」` }),
+  ).toHaveAttribute('href', expect.stringContaining(saved.id))
 })

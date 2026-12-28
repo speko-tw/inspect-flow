@@ -37,10 +37,17 @@ function ChecklistsContent({
   const { projectId = '' } = useParams()
   const navigate = useNavigate()
   // 從編輯器存完回來：說一聲已存，並給「再新增一張」的入口（連續建立的人用）。
-  const saved = Boolean(
-    (useLocation().state as { checklistSaved?: boolean } | null)
-      ?.checklistSaved,
-  )
+  const location = useLocation()
+  const savedState = location.state as {
+    checklistSaved?: boolean
+    savedChecklistId?: string
+  } | null
+  const saved = savedState?.checklistSaved === true
+  const savedId =
+    typeof savedState?.savedChecklistId === 'string'
+      ? savedState.savedChecklistId
+      : ''
+  const located = useRef(false)
   const lifecycle = projectShell.useProjectLifecycleState()
   const canEdit =
     lifecycle === 'ACTIVE' &&
@@ -107,14 +114,23 @@ function ChecklistsContent({
   const matches = (row: ChecklistOut) =>
     (type === 'all' || row.inspection_type === type) &&
     row.title.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase())
+  const systemName = (row: ChecklistOut) =>
+    row.default_system?.name ?? '\uffff'
+  const savedRow =
+    saved && canEdit ? rows.find((row) => row.id === savedId) : undefined
   const activeRows = rows
     .filter((row) => row.is_active && matches(row))
-    .sort((a, b) =>
-      (a.default_system?.name ?? '\uffff').localeCompare(
-        b.default_system?.name ?? '\uffff',
-        'zh-TW',
-      ),
-    )
+    .sort((a, b) => {
+      // 連同該系統一起移到前面，避免同一系統被新表拆成兩組。
+      const aSystem = systemName(a)
+      const bSystem = systemName(b)
+      const preferred = savedRow ? systemName(savedRow) : undefined
+      return (
+        Number(bSystem === preferred) - Number(aSystem === preferred) ||
+        aSystem.localeCompare(bSystem, 'zh-TW') ||
+        (savedRow ? Number(b.id === savedId) - Number(a.id === savedId) : 0)
+      )
+    })
   const inactiveRows = rows.filter((row) => !row.is_active && matches(row))
   const columns: DataColumn<ChecklistOut>[] = [
     {
@@ -255,7 +271,13 @@ function ChecklistsContent({
       </div>
       {saved && canEdit && (
         <Notice autoReveal={false}>
-          已儲存檢查表。 <Link to={`${base}/new`}>再新增一張檢查表</Link>
+          已儲存檢查表。
+          {rows.find((row) => row.id === savedId) && (
+            <Link to={`${base}/${encodeURIComponent(savedId)}`}>
+              查看剛儲存的「{rows.find((row) => row.id === savedId)!.title}」
+            </Link>
+          )}{' '}
+          <Link to={`${base}/new`}>再新增一張檢查表</Link>
         </Notice>
       )}
       {notice && <Notice>{notice}</Notice>}
@@ -305,6 +327,20 @@ function ChecklistsContent({
           </label>
           <DataTable
             label="使用中的檢查表"
+            rowRef={(row, element) => {
+              if (
+                !saved ||
+                !canEdit ||
+                row.id !== savedId ||
+                !element ||
+                located.current
+              )
+                return
+              located.current = true
+              element.tabIndex = -1
+              element.focus({ preventScroll: true })
+              element.scrollIntoView?.({ block: 'center' })
+            }}
             rows={activeRows}
             columns={columns}
             rowKey={(row) => row.id}

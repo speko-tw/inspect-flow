@@ -1155,7 +1155,12 @@ describe('SheetListPage', () => {
       const heading = section.querySelector('h2')!.textContent!
       const draft = countRows(rows, '草稿')
       const done = countRows(rows, '已完成')
-      expect(heading).toContain(`${done}/${rows.length - draft} 完成`)
+      if (rows.length > draft) {
+        expect(heading).toContain(`${done}/${rows.length - draft} 完成`)
+      } else {
+        expect(heading).toContain('尚未派出')
+        expect(heading).not.toContain('0/0')
+      }
       if (draft) expect(heading).toContain(`另有 ${draft} 張草稿`)
       else expect(heading).not.toContain('另有')
     }
@@ -1402,7 +1407,9 @@ it.each([false, true])(
         reject = fail
       },
     )
-    vi.spyOn(sheetsApi, 'list').mockImplementationOnce(() => pending)
+    const nextRead = vi
+      .spyOn(sheetsApi, 'list')
+      .mockImplementationOnce(() => pending)
     const link = document.querySelector<HTMLAnchorElement>(
       `a[href="/projects/${PROJECT_ID}/sheets/${draft.id}"]`,
     )!
@@ -1419,6 +1426,8 @@ it.each([false, true])(
     expect(screen.getByText('派出已登記，正在更新清單…')).toHaveClass(
       'notice-info',
     )
+    // 等實際讀回掛上處理器再回網路錯誤，避免先拒絕尚未使用的 Promise。
+    await waitFor(() => expect(nextRead).toHaveBeenCalledTimes(1))
     if (readFails) {
       reject(new Error('DEMO read failed'))
       expect(
@@ -1448,4 +1457,29 @@ it('F1 清單總張數旁說明含幾張草稿，不改現有統計', async () =
       `共 ${stats.total} 張（含 ${count} 張草稿）`,
     ),
   )
+})
+
+it('OF1 F4/F25：全草稿不用零分母，下一步指向可派出的張數', async () => {
+  const app = setup(undefined, 'manager', (mock) => {
+    const world = mock.controls.world()
+    world.sheets = world.sheets.filter((sheet) => sheet.status === 'DRAFT')
+  })
+  await screen.findAllByRole('table')
+  expect(screen.queryByText(/0\/0 完成/)).not.toBeInTheDocument()
+  expect(screen.getByText('下一步：').closest('p')).toHaveTextContent(
+    /勾選草稿.*派出/,
+  )
+  app.restore()
+})
+
+it('OF1 F3/F24：混選分清派出與報告各處理哪些單', async () => {
+  const app = setup(undefined, 'manager')
+  await screen.findAllByRole('table')
+  fireEvent.click(screen.getByRole('button', { name: /^全選這/ }))
+  const bar = screen
+    .getByRole('button', { name: '一起派出' })
+    .closest('.bottom-bar')!
+  expect(bar).toHaveTextContent(/派出只處理.*草稿/)
+  expect(bar).toHaveTextContent(/報告只收錄.*已完成/)
+  app.restore()
 })
