@@ -580,6 +580,12 @@ original exec -T app python -m app.cli.integrity_report --json \
 
 ## 5. 更新與失敗還原
 
+> **升級到 v0.8.0 會清空查驗與報告資料，且不支援降版。** 必須先完成本節的完整停機備份及隔離還原驗證，再依 **5.1 在新資料夾的複本升級**。有查驗單或報告等待重設資料時，直接 `up` 會被 migration 防護擋下；不要在原資料上重試。
+>
+> 清空範圍包含排程、查驗單、標準快照、檢查結果、量測、追蹤、缺失改善、更正、照片紀錄／版本／連結，以及報告草稿、已核發報告、系列、快照、產生紀錄、收錄選擇、報告公司對應與報告照片資料。原照片及報告實體檔仍保留，但清空的紀錄不會在新版畫面繼續提供查閱。公司、人員、專案、成員、檢查表、報告樣板、操作紀錄與編號高水位保留；預期筆數例外見 5.1 第 6 步。
+>
+> 切回只能使用**未升級的舊資料夾**，或以升級前完整備份還原資料庫、上傳檔與相符的舊版設定、image。不可只換舊 image 連已升級資料庫，也不可執行 `alembic downgrade`。升級成功前不得刪除備份、舊資料或孤兒檔。
+
 更新前（服務還在跑時）先把目前 image 的 digest 存成檔案；`down` 之後查不到，回滾與還原都讀這個檔：
 
 ```sh
@@ -626,6 +632,8 @@ original exec -T app python -m app.cli.integrity_report --json \
 既有客戶升級時，建議重新下載同版根目錄或子路徑 Nginx 範例另存比較，將 HSTS、nosniff、CSP、X-Frame-Options 與 Referrer-Policy 等安全標頭合入自己的設定；保留網域、憑證路徑與代理位址，執行 `nginx -t` 後才 reload。
 
 升級後的 `compose.yaml` 可能新增設定項；`config/` 目錄裡的設定檔與 Logo 不會被覆蓋。若新版範例檔（`deploy/inspectflow.toml.example`）有新增欄位，另存比較後再決定是否加入（新增的選填欄位不影響舊設定檔）。
+
+> **v0.8.0 必須改走 5.1 的複本升級與一次性 migrate，不能使用下面直接 `up` 的通用流程。**
 
 > **v0.7.6 不適用下面這組通用升級步驟**（它在 `down` 後直接 `up`，而權限轉換必須在 `up` 之前完成）；升到 v0.7.6 請改走 [權限切換](permission-cutover.md) 第 5 節。
 
@@ -741,11 +749,29 @@ migration 失敗先看 `docker compose logs migrate`，再 `down`，還原完整
      | "\($k) \(.target) <- \(.source)"'
    normal pull
    normal run --rm --no-deps app python -m app.cli.validate_deployment_config
+   ```
+
+   `migrate` 只會動到複本。務必先看上面列出的來源路徑，若出現舊的 named volume 名稱就停下，不要繼續。
+
+   **從 v0.7.7 以前升到 v0.8.0 時**，確認第 2、3 步的完整備份與新資料夾均已驗證，才單獨執行下列破壞性轉換；清空範圍見第 5 節警告。旗標**只傳給這一次的 migrate 容器**，不得寫入 `.env`、`compose.yaml` 或匯出成常駐環境變數：
+
+   ```sh
+   normal run --rm --no-deps -T -e INSPECTFLOW_ALLOW_DOMAIN_RESET=1 migrate
+   ```
+
+   必須確認上一個指令成功（結束碼 0），失敗就停下查明原因，不可接著啟動。**先不要 `up`**，在服務尚未啟動時取轉換後報告：
+
+   ```sh
+   normal run --rm --no-deps -T app \
+     python -m app.cli.integrity_report --json > migrated.json
+   ```
+
+   依第 6 步核對 `migrated.json` 的筆數與原上傳檔清單／雜湊；完成後才啟動。其他版本依各版 migration 說明，不要沿用這個重設旗標。
+
+   ```sh
    normal up -d --wait --wait-timeout 120
    normal ps -a
    ```
-
-   `migrate` 只會動到複本。`up` 前務必先看上面列出的來源路徑，若出現舊的 named volume 名稱就停下，不要繼續。
 6. **核對筆數。** 與第 2 步的基準比對（警告如孤兒檔要看、但不擋，所以不加 `--strict`）：
 
    ```sh
@@ -754,7 +780,21 @@ migration 失敗先看 `docker compose logs migrate`，再 `down`，還原完整
    diff <(jq -S "$KEEP" baseline.json) <(jq -S "$KEEP" after.json) || true   # 有差異是預期的；不加 || true 維護 shell 會結束
    ```
 
-   差異只能是該版 `release.json` 的 `tables.may_change_rows`、`tables.new` 與新的 revision 所解釋的項目；照片數與位元組要相同。再於隔離環境用 DEMO 帳號登入、開照片、下載報告（正式資料依 PDP-R35 只做免登入檢查）。任一項不符就停在這裡，改走第 8 步。
+   差異只能是該版 `release.json` 的 `tables.may_change_rows`、`tables.new`、`tables.removed` 與新的 revision 所解釋的項目。一般升級的照片數與位元組要相同；**v0.8.0 的領域重設改依下列規則逐項核對**，不可把照片紀錄歸零當成遺失實體檔，也不能只看總筆數相同就放行：
+
+   | 核對項目 | v0.8.0 預期差異 |
+   |---|---|
+   | 保留的主檔 | 公司、人員、專案、成員、檢查表與樣板的既有資料保留；新增欄位依 migration 回填，不代表所有欄位都逐字不變 |
+   | 專案位置 | 每個專案（含結案、封存）新增一筆內建「跨區／整棟」位置；已有內建位置時不重複新增。原同名一般位置保留並改名，不能少一筆舊位置 |
+   | 操作紀錄 | 既有紀錄保留；每個因同名而改名的位置多一筆操作紀錄，不能一律要求筆數不變 |
+   | 報告編號高水位 | 舊系列編號先合併到高水位，再清空系列；可能新增編號範圍，每個既有範圍的高水位不得降低，避免重用舊編號 |
+   | 查驗與報告 | 第 5 節列出的領域紀錄歸零；舊排程及舊追蹤表移除，新領域表為空，不能把舊結果當作已轉換成功 |
+   | 照片與上傳檔 | 照片紀錄／版本／連結歸零，**原實體檔保留**。在 migration 完成、服務尚未啟動時，比對 `migrated.json` 與基準的上傳檔總數、位元組及原檔清單／雜湊，應一致 |
+   | 服務啟動後 | 內建報告樣板初始化可能新增樣板／版本紀錄與 DOCX 檔，須與啟動前的 `migrated.json` 分開核對，逐筆確認新增來源；原檔雜湊仍須一致，不能用新增檔案抵銷原檔遺失 |
+
+   照片紀錄清空後，完整性檢查的**孤兒檔警告是預期的**；保留警告與檔案，這個階段不要清理，也不要加 `--strict` 把預期警告當成失敗。其他缺檔、雜湊或筆數異常仍須查明，不可一概忽略。
+
+   再於隔離環境用 DEMO 帳號驗收：一般升級可開既有照片、下載報告；v0.8.0 重設後改為建立 DEMO 查驗單、上傳 DEMO 照片、產生及下載 DEMO 報告，既有清空資料不應出現在新版。正式資料依 PDP-R35 只做免登入檢查。任一項不符就停在這裡，改走第 8 步。
 7. **切換。** 驗收通過後，把新資料夾、persistent layout 與新 image tag 寫進 `.env`（4.5 的持久切換再加 tag；有同名欄位先人工更新）：
 
    ```sh
