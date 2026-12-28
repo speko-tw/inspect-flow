@@ -3060,6 +3060,10 @@ describe('management error messages', () => {
     ['user.last_admin', '系統至少要保留一位啟用中的系統管理員。'],
     ['user.external_managed', '此帳號的基本資料由外部來源管理。'],
     ['user.reactivation_requires_admin', '此人具有管理權，請洽系統管理員恢復'],
+    [
+      'user.pending_management_requires_admin',
+      '此帳號具有管理權，請洽系統管理員處理臨時密碼或更正 Email',
+    ],
     ['company.inactive', '不能把帳號連結到已停用的公司。'],
     ['user.username_conflict', '帳號名稱已被使用。'],
     ['user.email_conflict', '電子郵件已被使用。'],

@@ -192,7 +192,9 @@ def _preview_response(
     if report is None or report.project_id != project_id:
         raise APIError(ErrorCode.RESOURCE_NOT_FOUND, 404)
     # 讀取時順手回收已過 lease 的卡死產製，讓狀態回到可重試的起始狀態。
-    recover_expired_attempts(db, actor_id=actor_id, report_id=report_id)
+    recover_expired_attempts(
+        db, actor_id=actor_id, report_id=report_id, skip_archived=True
+    )
     report = db.get(Report, report_id)
     if report is None:
         raise APIError(ErrorCode.RESOURCE_NOT_FOUND, 404)
