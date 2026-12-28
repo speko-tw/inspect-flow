@@ -1,3 +1,4 @@
+import { Button } from '../../components'
 import { useEffect, useState } from 'react'
 
 import { Notice } from '../../ui/Notice'
@@ -55,7 +56,7 @@ export function ReportTemplatePreview({
       {error ? (
         <Notice variant="error">
           無法產生預覽。{error}
-          <button
+          <Button
             type="button"
             onClick={() => {
               setError('')
@@ -64,7 +65,7 @@ export function ReportTemplatePreview({
             }}
           >
             重試預覽
-          </button>
+          </Button>
         </Notice>
       ) : url ? (
         <>
@@ -72,7 +73,12 @@ export function ReportTemplatePreview({
           {/* 開同一份成品，不再向後端要一次：重印要再等一次，同一人同時
               只能印一份，撞到時新分頁只會看到錯誤代碼。 */}
           <p>
-            <a href={url} target="_blank" rel="noreferrer">
+            <a
+              className="btn btn-secondary"
+              href={url}
+              target="_blank"
+              rel="noreferrer"
+            >
               另開預覽 PDF
             </a>
           </p>

@@ -1,3 +1,4 @@
+import { Button } from '../../components'
 import { useState } from 'react'
 
 import { Notice } from '../../ui/Notice'
@@ -59,13 +60,13 @@ export function ReportTemplateIssues({ issues }: { issues: TemplateIssue[] }) {
                       : '請加上：'}
                   <code>{issue.suggestion}</code>
                 </span>
-                <button
+                <Button
                   type="button"
                   aria-label={`複製 ${issue.suggestion}`}
                   onClick={() => void copy(index, issue.suggestion!)}
                 >
                   複製
-                </button>
+                </Button>
               </span>
             )}
             {copied?.index === index && (

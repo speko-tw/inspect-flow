@@ -1,6 +1,7 @@
 import { withBasePath } from '../../basePath'
 import {
   HttpError,
+  HttpTimeoutError,
   httpErrorMessage,
   request,
   SESSION_EXPIRED_EVENT,
@@ -63,22 +64,36 @@ export interface RemovalImpact {
 }
 
 const base = '/reports/templates'
+/** 樣板寫入必須有結束點；逾時不代表後端沒有完成。 */
+export const TEMPLATE_TIMEOUT_MS = 30_000
 /** 只讀取全域樣板中繼資料，不取專案報告。 */
-export const listTemplates = (signal?: AbortSignal) =>
-  request<{ items: ReportTemplate[] }>(base, { signal })
+export const listTemplates = (signal?: AbortSignal, timeoutMs?: number) =>
+  request<{ items: ReportTemplate[] }>(base, { signal }, HttpError, {
+    timeoutMs,
+  })
 /** 包含已移除版次的紀錄，供管理者核對歷程。 */
-export const listVersions = (id: string, signal?: AbortSignal) =>
-  request<{ items: TemplateVersion[] }>(`${base}/${id}/versions`, { signal })
+export const listVersions = (
+  id: string,
+  signal?: AbortSignal,
+  timeoutMs?: number,
+) =>
+  request<{ items: TemplateVersion[] }>(
+    `${base}/${id}/versions`,
+    { signal },
+    HttpError,
+    { timeoutMs },
+  )
 
 /** 檢查不保存；匯入時後端再次驗證同一份檔案。 */
 export function checkTemplate(file: File, signal?: AbortSignal) {
   const body = new FormData()
   body.set('file', file)
-  return request<{ mapping: TemplateMapping }>(`${base}:check`, {
-    method: 'POST',
-    body,
-    signal,
-  })
+  return request<{ mapping: TemplateMapping }>(
+    `${base}:check`,
+    { method: 'POST', body, signal },
+    HttpError,
+    { timeoutMs: TEMPLATE_TIMEOUT_MS },
+  )
 }
 
 /** 成功匯入只增加未啟用版本，之後明確確認才啟用。 */
@@ -103,6 +118,8 @@ export function importTemplate(
   return request<{ template_id: string; version_id: string; version: number }>(
     base,
     { method: 'POST', body, signal },
+    HttpError,
+    { timeoutMs: TEMPLATE_TIMEOUT_MS },
   )
 }
 
@@ -113,38 +130,58 @@ export function updateTemplate(
   description: string,
   expectedRevision: number,
 ) {
-  return request<ReportTemplate>(`${base}/${id}`, {
-    method: 'PATCH',
-    body: JSON.stringify({
-      name,
-      description,
-      expected_revision: expectedRevision,
-    }),
-  })
+  return request<ReportTemplate>(
+    `${base}/${id}`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify({
+        name,
+        description,
+        expected_revision: expectedRevision,
+      }),
+    },
+    HttpError,
+    { timeoutMs: TEMPLATE_TIMEOUT_MS },
+  )
 }
 /** RPT-R06：只有確認操作才切換之後新報告可選的版本。 */
 export const activateTemplate = (id: string, versionId: string) =>
-  request(`${base}/${id}/versions/${versionId}:activate`, { method: 'POST' })
+  request(
+    `${base}/${id}/versions/${versionId}:activate`,
+    { method: 'POST' },
+    HttpError,
+    { timeoutMs: TEMPLATE_TIMEOUT_MS },
+  )
 /** 移除前由後端計算最新未核發影響份數。 */
 export const getRemovalImpact = (id: string, versionId: string) =>
-  request<RemovalImpact>(`${base}/${id}/versions/${versionId}/removal-impact`)
+  request<RemovalImpact>(
+    `${base}/${id}/versions/${versionId}/removal-impact`,
+    undefined,
+    HttpError,
+    { timeoutMs: TEMPLATE_TIMEOUT_MS },
+  )
 /** RPT-AC33：完成影響確認後移除，後端仍重查並行狀態。 */
 export const removeTemplateVersion = (
   id: string,
   versionId: string,
   impact?: RemovalImpact,
 ) =>
-  request(`${base}/${id}/versions/${versionId}`, {
-    method: 'DELETE',
-    ...(impact
-      ? {
-          body: JSON.stringify({
-            expected_pending_report_count: impact.pending_report_count,
-            expected_replacement_version: impact.replacement_version,
-          }),
-        }
-      : {}),
-  })
+  request(
+    `${base}/${id}/versions/${versionId}`,
+    {
+      method: 'DELETE',
+      ...(impact
+        ? {
+            body: JSON.stringify({
+              expected_pending_report_count: impact.pending_report_count,
+              expected_replacement_version: impact.replacement_version,
+            }),
+          }
+        : {}),
+    },
+    HttpError,
+    { timeoutMs: TEMPLATE_TIMEOUT_MS },
+  )
 
 /** 一般下載與預覽連結均保留部署子路徑。 */
 export function templateFileUrl(
@@ -191,6 +228,11 @@ export const exampleTemplateUrl = () => withBasePath(`/api/v1${base}/example`)
 
 /** 把受限的安全 hint／位置轉成使用者能採取動作的錯誤訊息。 */
 export function templateError(error: unknown): string {
+  if (error instanceof HttpTimeoutError) {
+    return error.uncertain
+      ? '還不確定是否已儲存，請先重新確認，請勿再次送出。'
+      : '讀取逾時，請重新載入後再試。'
+  }
   if (error instanceof HttpError) {
     const detail = error.details as
       | {
