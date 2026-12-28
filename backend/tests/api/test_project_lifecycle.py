@@ -738,6 +738,124 @@ def test_archive_reclaims_expired_generation_in_same_transaction(
     assert "project.archived" in events
 
 
+@pytest.mark.parametrize("state", ["CLOSED", "ARCHIVED"])
+@pytest.mark.parametrize("read", ["detail", "preview"])
+def test_report_read_recovers_stale_generation_except_when_archived(
+    db_session, state, read
+):
+    """RPT-R25：封存後報告全部凍結，讀取只回報狀態、不寫入。
+
+    結案專案的行為不變：讀取時順手回收已過租約的產製。
+    """
+    from datetime import timedelta
+
+    from app.db.clock import utc_now
+    from app.models import ReportGenerationAttempt
+    from tests.api.test_report_records import _client
+    from tests.db.conftest import (
+        create_root_user_with_company,
+        make_system_admin,
+    )
+    from tests.services.test_report_selection import _world
+
+    actor = create_root_user_with_company(db_session, f"LR-{state[:3]}")
+    make_system_admin(actor)
+    db_session.flush()
+    world = _world(db_session, actor)
+    client = _client(db_session, actor)
+    path = f"/api/v1/projects/{world['project'].id}/lifecycle"
+    revision = 0
+    for target in ("CLOSED", "ARCHIVED"):
+        response = client.post(
+            path, json={"state": target, "expected_revision": revision}
+        )
+        assert response.status_code == 200, response.text
+        revision += 1
+        if target == state:
+            break
+    now = utc_now()
+    report = world["report"]
+    report.status = "GENERATING"
+    attempt = ReportGenerationAttempt(
+        report_id=report.id,
+        idempotency_key="DEMO-read-expired",
+        status="RUNNING",
+        origin_status="DRAFT",
+        started_at=now - timedelta(days=3),
+        lease_expires_at=now - timedelta(days=3, minutes=-10),
+        worker_heartbeat_at=now - timedelta(days=3),
+        created_by=actor.id,
+        updated_by=actor.id,
+    )
+    db_session.add(attempt)
+    db_session.commit()
+    suffix = "" if read == "detail" else "/preview.pdf"
+    client.get(
+        f"/api/v1/projects/{world['project'].id}/reports/{report.id}{suffix}"
+    )
+    db_session.expire_all()
+    recovered = (
+        "report.generation_failed"
+        in db_session.scalars(
+            select(AuditLog.event_type).where(
+                AuditLog.project_id == world["project"].id
+            )
+        ).all()
+    )
+    if state == "ARCHIVED":
+        assert attempt.status == "RUNNING"
+        assert report.status == "GENERATING"
+        assert not recovered
+    else:
+        assert attempt.status == "FAILED"
+        assert attempt.error_code == "LEASE_EXPIRED"
+        assert report.status == "DRAFT"
+        assert recovered
+
+
+@pytest.mark.parametrize("state", ["ACTIVE", "CLOSED", "ARCHIVED"])
+def test_report_read_marks_stale_preview_except_when_archived(
+    db_session, state
+):
+    """RPT-R25：封存專案的讀取不寫入；進行中與結案照舊標記預覽過期。"""
+    from tests.api.test_report_records import _client
+    from tests.db.conftest import (
+        create_root_user_with_company,
+        make_system_admin,
+    )
+    from tests.services.test_report_selection import (
+        _workflow_generated_snapshot,
+        _world,
+    )
+
+    actor = create_root_user_with_company(db_session, f"LS-{state[:3]}")
+    make_system_admin(actor)
+    db_session.flush()
+    world = _world(db_session, actor)
+    report = world["report"]
+    _workflow_generated_snapshot(db_session, report, actor)
+    db_session.commit()
+    client = _client(db_session, actor)
+    path = f"/api/v1/projects/{world['project'].id}/lifecycle"
+    steps = {
+        "ACTIVE": [],
+        "CLOSED": ["CLOSED"],
+        "ARCHIVED": ["CLOSED", "ARCHIVED"],
+    }
+    for revision, target in enumerate(steps[state]):
+        response = client.post(
+            path, json={"state": target, "expected_revision": revision}
+        )
+        assert response.status_code == 200, response.text
+    assert report.preview_stale is False
+    detail = client.get(
+        f"/api/v1/projects/{world['project'].id}/reports/{report.id}"
+    )
+    assert detail.status_code == 200, detail.text
+    db_session.expire_all()
+    assert report.preview_stale is (state != "ARCHIVED")
+
+
 def test_report_named_deployment_prefix_does_not_allow_inspection_write(
     perm_world,
 ):

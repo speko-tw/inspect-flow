@@ -98,12 +98,15 @@ class ProjectWorkflowSummary(TypedDict):
 
 
 def count_unreported_completed_tasks(
-    session: Session, project_id: UUID
+    session: Session, project_id: UUID, *, issued_only: bool = False
 ) -> int:
     """沿用報告來源資格，以單次聚合計數尚未成功納入的完成查核。
 
     選取屬於查核項目；任一合格項目未成功納入就提示該任務一次。
     重查完成時間晚於成功快照時，舊報告不能吃掉本輪完成的提示。
+
+    ``issued_only`` 給看不到未核發報告的角色（SHT-R58）：只認已核發的
+    現行版，數量不隨草稿、待核發、產出中的報告變動。
     """
     # #1248：儲存草稿會重建選取列；只能認成功快照中的實際輸出內容。
     # 在資料庫展開項目並彙總時間，避免逐項查詢或載入整份報告 JSON。
@@ -137,7 +140,9 @@ def count_unreported_completed_tasks(
         .join(snapshot_items, true())
         .where(
             Report.project_id == project_id,
-            Report.status != "CANCELLED",
+            Report.status == "ISSUED"
+            if issued_only
+            else Report.status != "CANCELLED",
         )
         .group_by(item_id)
         .subquery()
@@ -309,7 +314,13 @@ def get_project_workflow_summary(
             )
         )
 
-    unreported_count = count_unreported_completed_tasks(session, project_id)
+    # SHT-R58：看不到未核發報告的角色（查閱人員），數量只看已核發。
+    sees_unissued_reports = (
+        access.is_admin or "report.read_history" in access.project_permissions
+    )
+    unreported_count = count_unreported_completed_tasks(
+        session, project_id, issued_only=not sees_unissued_reports
+    )
     # #1267：有檢查表卻沒有任何未取消單時，提示建立
     # 任務。只對能建立任務者計算：總數不受任務可見性過濾，其餘人回 0，
     # 不洩漏他們看不到的任務數。結案與封存專案不再新增任務。
