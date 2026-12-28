@@ -34,7 +34,7 @@ export function SheetDetailTabs({
 }: {
   sheet: FieldSheetDetail
   metadata: SheetDetail | null
-  onChanged: () => void
+  onChanged: () => void | Promise<void>
 }) {
   const { user } = useCurrentUser()
   const location = useLocation()

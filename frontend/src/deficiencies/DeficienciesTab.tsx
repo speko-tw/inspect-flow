@@ -32,7 +32,7 @@ export interface DeficienciesTabProps {
   initialPhotosStatus?: 'loading' | 'error'
   photoQueue?: DeficiencyPhotoQueue
   /** 登記成功後通知單頁更新缺失統計。 */
-  onChanged?: () => void
+  onChanged?: () => void | Promise<void>
   /** 單頁想自己處理「新增另一處缺失」時才傳；沒傳就用共用的對話框（SHT-R74）。 */
   onAddPlace?: () => void
   /** 從頁首「處理缺失」進來：載入後捲到第一筆還沒改善的缺失。 */
@@ -72,7 +72,17 @@ function TabContent({
   const [error, setError] = useState(false)
   const [retry, setRetry] = useState(0)
   const [selected, setSelected] = useState<string | null>(null)
-  const [notice, setNotice] = useState('')
+  const [notice, setNoticeText] = useState('')
+  const [noticeVariant, setNoticeVariant] = useState<
+    'success' | 'info' | 'warning'
+  >('success')
+  function setNotice(
+    text: string,
+    variant: 'success' | 'info' | 'warning' = 'success',
+  ) {
+    setNoticeText(text)
+    setNoticeVariant(variant)
+  }
   const [adding, setAdding] = useState(false)
   // 已寫入但回應讀不懂：重讀清單核對，讀完才把提示改成「已重新讀取」。
   const rereading = useRef(false)
@@ -170,7 +180,7 @@ function TabContent({
         )}
       </header>
       {notice && (
-        <Notice focusResult requestKey={notice}>
+        <Notice variant={noticeVariant} focusResult requestKey={notice}>
           {notice}
         </Notice>
       )}
@@ -269,7 +279,7 @@ function TabContent({
           writable={writable}
           onClose={() => setSelected(null)}
           onSavedUnreadable={reloadAfterUnreadable}
-          onSaved={(record) => {
+          onSaved={async (record) => {
             setItems((before) =>
               before.map((item) =>
                 item.id === current.id
@@ -287,8 +297,16 @@ function TabContent({
               ),
             )
             setSelected(null)
-            setNotice(`已登記：${STATE_LABELS[record.state]}`)
-            onChanged?.()
+            setNotice('處理已登記，正在更新查驗單狀態…', 'info')
+            try {
+              await onChanged?.()
+              setNotice(`已登記：${STATE_LABELS[record.state]}`)
+            } catch {
+              setNotice(
+                '處理已登記，但最新狀態尚未讀到，請重新載入。',
+                'warning',
+              )
+            }
           }}
         />
       )}

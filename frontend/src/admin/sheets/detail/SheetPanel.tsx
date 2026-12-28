@@ -71,7 +71,7 @@ export default function SheetPanel({
   /** 從頁首「處理缺失」進來：缺失分頁要捲到第一筆還沒改善的。 */
   revealFirstOpen?: boolean
   /** 缺失登記後，單頁的狀態與張數跟著更新。 */
-  onChanged?: () => void
+  onChanged?: () => void | Promise<void>
   /** 照片編修沿用單頁的離頁保護。 */
   navigationGuard?: UnsavedNavigationGuard
   onPhotoDirtyChange?: (dirty: boolean) => void

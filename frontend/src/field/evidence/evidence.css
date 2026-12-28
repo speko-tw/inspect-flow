@@ -609,3 +609,12 @@ button.thumb-image {
   min-width: 44px;
   min-height: 44px;
 }
+
+/* 載入狀態用共用提示覆蓋尚未繪製的 canvas，避免黑框被誤認為照片。 */
+.thumb-image .evidence-thumb-loading {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  margin: 0;
+}

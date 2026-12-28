@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router'
 
 import { EmptyState, StatusLine } from '../components'
@@ -34,6 +34,26 @@ export default function TaskDetail({ taskId }: { taskId: string }) {
   const [details, setDetails] = useState<SheetDetail | null>(null)
   const [failure, setFailure] = useState<number | 'network' | null>(null)
   const [retry, setRetry] = useState(0)
+  const refreshWaiters = useRef<
+    {
+      resolve: () => void
+      reject: () => void
+    }[]
+  >([])
+  useEffect(
+    () => () => {
+      refreshWaiters.current.splice(0).forEach((w) => w.reject())
+    },
+    [taskId],
+  )
+  function refreshAfterChange(): Promise<void> {
+    const result = new Promise<void>((resolve, reject) => {
+      refreshWaiters.current.push({ resolve, reject })
+      setRetry((n) => n + 1)
+    })
+    void result.catch(() => {})
+    return result
+  }
   const uploads = useUploadCounts(taskId)
   const unuploaded = uploads.pending + uploads.uploading + uploads.failed
   const back = ROUTES.fieldTasks.path + location.search
@@ -57,10 +77,12 @@ export default function TaskDetail({ taskId }: { taskId: string }) {
         if (active) {
           setTask(detail)
           setDetails(metadata)
+          refreshWaiters.current.splice(0).forEach((w) => w.resolve())
         }
       },
       (cause: unknown) => {
         if (!active) return
+        refreshWaiters.current.splice(0).forEach((w) => w.reject())
         if (cause instanceof HttpError && cause.status === 401) {
           navigate(ROUTES.login.path, {
             state: { from: location.pathname + location.search },
@@ -161,7 +183,7 @@ export default function TaskDetail({ taskId }: { taskId: string }) {
           <SheetDetailTabs
             sheet={task}
             metadata={details}
-            onChanged={() => setRetry((value) => value + 1)}
+            onChanged={refreshAfterChange}
           />
           {task.allowed_actions.some(
             (action) => action === 'start' || action === 'fill',

@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 
+import { Notice } from '../../ui/Notice'
+
 import { drawLabelLayer } from './labelLayer'
 import type { LayerLabels, LayerRender, StoredLayer } from './types'
 
@@ -49,7 +51,7 @@ export function PhotoThumb({
     mode: 'canvas' | 'plain' | 'error'
   } | null>(null)
   // 換來源即離開舊的錯誤狀態；畫布始終掛載，下一次 effect 才有載入目標。
-  const mode = loaded?.src === src ? loaded.mode : 'canvas'
+  const mode = loaded?.src === src ? loaded.mode : 'loading'
 
   useEffect(() => {
     const target = canvas.current
@@ -96,11 +98,29 @@ export function PhotoThumb({
     <>
       <canvas
         aria-label={alt}
+        aria-busy={mode === 'loading'}
         className="evidence-thumb"
         ref={canvas}
         role="img"
-        style={mode === 'canvas' ? undefined : { display: 'none' }}
+        style={
+          mode === 'canvas' || mode === 'loading'
+            ? undefined
+            : { display: 'none' }
+        }
       />
+      {mode === 'loading' && (
+        // 圖片以 aria-busy 表達載入；避免每張縮圖各自插入 live region，
+        // 淹沒實際儲存結果與上傳狀態的播報。
+        <div aria-hidden="true">
+          <Notice
+            variant="info"
+            autoReveal={false}
+            className="evidence-thumb-loading"
+          >
+            載入照片中…
+          </Notice>
+        </div>
+      )}
       {mode === 'plain' && (
         <img
           alt={alt}
