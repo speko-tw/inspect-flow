@@ -3,12 +3,12 @@
 // @ts-nocheck — 真瀏覽器驗證認證卡片；不以 jsdom 推測幾何（#1305）。
 // 用法：AUTH_CARDS_BASE_URL=http://127.0.0.1:6178 node
 // scripts/layout-audit/auth-cards.mjs --out <產物目錄> [--case login]
+// --css-file <舊樣式> 可重現修正前反例；只替換隔離頁面中的外框樣式。
 // API 僅攔截為 DEMO 回應，pending 必須真的暫停請求；不寫入後端。
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import os from 'node:os'
 import process from 'node:process'
-import { currentUserFixture } from '../../src/testing/contractFixtures.ts'
 import { auditPage, launchBrowser, newAuditPage } from './lib.mjs'
 
 const args = process.argv.slice(2)
@@ -16,6 +16,9 @@ const option = (name) => args[args.indexOf(name) + 1]
 const out = args.includes('--out')
   ? path.resolve(option('--out'))
   : await fs.mkdtemp(path.join(os.tmpdir(), 'auth-cards-'))
+const baselineCss = args.includes('--css-file')
+  ? await fs.readFile(option('--css-file'), 'utf8')
+  : null
 const base = process.env.AUTH_CARDS_BASE_URL
 if (!base) throw new Error('請以 AUTH_CARDS_BASE_URL 指定隔離的開發伺服器')
 const cases = [
@@ -69,6 +72,7 @@ const cases = [
     endpoint: '/auth/password',
   },
 ].filter((c) => !args.includes('--case') || c.name === option('--case'))
+if (!cases.length) throw new Error('指定的 case 不存在')
 await fs.mkdir(out, { recursive: true })
 const rows = []
 let failures = 0
@@ -250,10 +254,65 @@ try {
         const errors = []
         const unknown = []
         page.on('pageerror', (e) => errors.push(e.message))
-        const user = currentUserFixture({
+        // Node 守門不匯入 app 的 TS 模組，避免把 bundler 型別解析帶入
+        // NodeNext；資料欄位仍與後端共用契約逐項核對。
+        const user = {
+          id: 'user-1',
           appearance: theme,
+          username: 'demo',
+          email: 'demo@example.com',
+          email_verified: false,
+          pending_email: null,
+          email_verification_prompt: false,
+          name_en: null,
+          name_zh: '示範使用者',
+          is_admin: false,
+          management_rights: {
+            people: false,
+            all_projects: false,
+            templates: false,
+          },
+          is_system: false,
           must_change_password: !!c.forced,
-        })
+          has_office_access: false,
+          has_field_access: false,
+          can_inspect_tasks: false,
+          has_template_access: false,
+          can_browse_templates: false,
+          can_manage_template_library: false,
+          project_roles: [],
+          can_create_project: false,
+          has_project_access: false,
+          company: null,
+          department: null,
+          location: null,
+          employee_no: null,
+          extension_1: null,
+          extension_2: null,
+          mobile: null,
+          line_id: null,
+          wechat_id: null,
+          responsibilities: null,
+          management_grants: {
+            people: false,
+            all_projects: false,
+            templates: false,
+          },
+        }
+        const contract = JSON.parse(
+          await fs.readFile(
+            new URL(
+              '../../src/auth/fixtures/current-user-contract.json',
+              import.meta.url,
+            ),
+            'utf8',
+          ),
+        )
+        if (
+          JSON.stringify(Object.keys(user).sort()) !==
+          JSON.stringify(contract.current_user_keys)
+        )
+          throw new Error('DEMO current user does not match backend contract')
         await page.route('**/api/v1/**', async (route) => {
           const req = route.request()
           const suffix = new URL(req.url()).pathname.replace('/api/v1', '')
@@ -328,6 +387,16 @@ try {
         try {
           await page.goto(base + c.url)
           await page.locator('.auth-card').waitFor()
+          if (baselineCss !== null) {
+            await page.evaluate((css) => {
+              const style = [...document.querySelectorAll('style')].find(
+                (item) =>
+                  item.dataset.viteDevId?.endsWith('/src/auth/AuthLayout.css'),
+              )
+              if (!style) throw new Error('認證外框樣式未載入，不可跳過反例')
+              style.textContent = css
+            }, baselineCss)
+          }
           if (c.step >= 2) {
             await page.getByLabel('首次登入碼').fill('DEMO')
             await page
