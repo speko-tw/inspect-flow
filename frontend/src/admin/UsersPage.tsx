@@ -9,7 +9,7 @@ import {
   type MutableRefObject,
 } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router'
-import { isNotFound } from '../http'
+import { isNotFound, RequestTimeoutError, request } from '../http'
 import RouteNotFound from '../RouteNotFound'
 
 import { useCurrentUser } from '../auth/useCurrentUser'
@@ -42,7 +42,7 @@ import {
   getReactivationPreview,
   getUserParticipatingProjects,
   listUnmanagedProjects,
-  request,
+  getUser,
   reactivateUser,
   resetUserTemporaryPassword,
   revokeInvitation,
@@ -303,10 +303,13 @@ export default function UsersPage({
   const [passwordResetError, setPasswordResetError] = useState<{
     userId: string
     message: string
+    needsConfirmation?: boolean
+    kind?: 'error' | 'info'
   } | null>(null)
   const [invitationError, setInvitationError] = useState<{
     userId: string
     message: string
+    needsConfirmation?: boolean
   } | null>(null)
   // ADM-R47：提醒保持精簡，可展開完整清單。
   const [showAllUnmanaged, setShowAllUnmanaged] = useState(false)
@@ -646,6 +649,16 @@ export default function UsersPage({
     }
   }
 
+  async function confirmEmailOverrideStatus(userId: string) {
+    setBusyUser(userId)
+    try {
+      const fresh = await getUser(userId)
+      setDetailUser((current) => (current?.id === userId ? fresh : current))
+    } finally {
+      setBusyUser(null)
+    }
+  }
+
   async function resetTemporaryPassword(user: User) {
     if (busyUser !== null || user.id === currentUser.id) return
     setPasswordResetError(null)
@@ -659,9 +672,36 @@ export default function UsersPage({
         user.name_zh || user.username,
       )
     } catch (caught) {
+      const uncertain = caught instanceof RequestTimeoutError
       setPasswordResetError({
         userId: user.id,
-        message: managementErrorMessage(caught),
+        message: uncertain
+          ? '還不確定有沒有重設密碼，請先重新確認最新狀態。'
+          : managementErrorMessage(caught),
+        needsConfirmation: uncertain,
+        kind: 'error',
+      })
+    } finally {
+      setBusyUser(null)
+    }
+  }
+
+  async function confirmPasswordResetStatus(userId: string) {
+    setBusyUser(userId)
+    try {
+      const fresh = await getUser(userId)
+      setDetailUser((current) => (current?.id === userId ? fresh : current))
+      setPasswordResetError({
+        userId,
+        message: '已重新讀取最新帳號狀態；若仍需重設，可再次操作。',
+        kind: 'info',
+      })
+    } catch {
+      setPasswordResetError({
+        userId,
+        message: '目前無法讀取最新帳號狀態，請先重新確認。',
+        needsConfirmation: true,
+        kind: 'error',
       })
     } finally {
       setBusyUser(null)
@@ -678,15 +718,37 @@ export default function UsersPage({
     setBusyUser(user.id)
     try {
       await operation()
-      const fresh = await request<UserDetail>(
-        `/users/${encodeURIComponent(user.id)}`,
-      )
+      const fresh = await getUser(user.id)
       setDetailUser((current) => (current?.id === user.id ? fresh : current))
       await reload()
     } catch (caught) {
+      const uncertain = caught instanceof RequestTimeoutError
       setInvitationError({
         userId: user.id,
-        message: managementErrorMessage(caught),
+        message: uncertain
+          ? '這項帳號操作結果還不確定，請先重新確認最新狀態。'
+          : managementErrorMessage(caught),
+        needsConfirmation: uncertain,
+      })
+    } finally {
+      setBusyUser(null)
+    }
+  }
+
+  async function confirmInvitationStatus(userId: string) {
+    setBusyUser(userId)
+    try {
+      const fresh = await getUser(userId)
+      setDetailUser((current) => (current?.id === userId ? fresh : current))
+      setInvitationError({
+        userId,
+        message: '已重新讀取最新帳號狀態；請核對後再操作。',
+      })
+    } catch {
+      setInvitationError({
+        userId,
+        message: '目前無法讀取最新帳號狀態，請先重新確認。',
+        needsConfirmation: true,
       })
     } finally {
       setBusyUser(null)
@@ -917,14 +979,6 @@ export default function UsersPage({
     setPendingAction({ user, kind })
   }
 
-  // 確認框的顏色看動作的效果：立刻拿掉他人權限或登入（停用、收回管理者）
-  // 用紅色；授予或恢復（啟用、設為系統管理者）用一般主色。管理者身分
-  // 只影響「設為／收回管理者」這個切換動作，不影響啟用與停用。
-  function confirmVariant({ kind }: PendingAction) {
-    if (kind === 'deactivate' || kind === 'reset') return 'danger'
-    return 'neutral'
-  }
-
   function cancelPendingAction() {
     setPendingAction(null)
     setActionError('')
@@ -1095,6 +1149,11 @@ export default function UsersPage({
                           ? invitationError.message
                           : null
                       }
+                      errorNeedsConfirmation={
+                        invitationError?.userId === detail.id &&
+                        Boolean(invitationError.needsConfirmation)
+                      }
+                      onCheckStatus={() => confirmInvitationStatus(detail.id)}
                       onFallback={() =>
                         runInvitation(detail, async () => {
                           const result =
@@ -1142,8 +1201,24 @@ export default function UsersPage({
                   )}
                   {passwordResetError &&
                     passwordResetError.userId === detail.id && (
-                      <Notice variant="error">
-                        {passwordResetError.message}
+                      <Notice
+                        variant={
+                          passwordResetError.kind === 'info' ? 'info' : 'error'
+                        }
+                      >
+                        <p>{passwordResetError.message}</p>
+                        {passwordResetError.needsConfirmation && (
+                          <button
+                            className="btn btn-secondary"
+                            disabled={busyUser !== null}
+                            onClick={() =>
+                              void confirmPasswordResetStatus(detail.id)
+                            }
+                            type="button"
+                          >
+                            重新確認帳號狀態
+                          </button>
+                        )}
                       </Notice>
                     )}
                   {actionNotice && actionNotice.userId === detail.id && (
@@ -1170,7 +1245,11 @@ export default function UsersPage({
                       role="region"
                       revealRequest={actionPreview ? 1 : 0}
                       rootRef={confirmationRef}
-                      variant={confirmVariant(pendingAction)}
+                      variant={
+                        pendingAction.kind === 'activate'
+                          ? 'neutral'
+                          : 'danger'
+                      }
                     >
                       {pendingAction.kind === 'deactivate' && (
                         <h2>停用 1 個帳號？</h2>
@@ -1281,6 +1360,9 @@ export default function UsersPage({
                       <EmailOverridePanel
                         busy={busyUser !== null}
                         onOverride={(email) => overrideEmail(detail.id, email)}
+                        onCheckStatus={() =>
+                          confirmEmailOverrideStatus(detail.id)
+                        }
                         user={detail}
                       />
                     )}
@@ -1521,7 +1603,7 @@ export default function UsersPage({
                   <tbody>
                     {users.map((user) => (
                       <Fragment key={user.id}>
-                        <tr>
+                        <tr className="users-mobile-card-row">
                           <td data-label="選取">
                             {user.deleted_at ? (
                               <span aria-label="已刪除人員不可選取">—</span>
@@ -1560,7 +1642,7 @@ export default function UsersPage({
                                     }
                                     title={
                                       user.id === currentUser.id
-                                        ? '不能批次停用自己的帳號。'
+                                        ? '不能批次停用自己。'
                                         : undefined
                                     }
                                   />
@@ -1579,6 +1661,7 @@ export default function UsersPage({
                                   encodeURIComponent(user.id) +
                                   location.search
                                 }
+                                title={user.name_zh || user.username}
                               >
                                 {user.name_zh || user.username}
                               </Link>
@@ -1587,25 +1670,50 @@ export default function UsersPage({
                             {!user.deleted_at &&
                               user.id === currentUser.id && (
                                 <p
-                                  className="field-hint"
+                                  className="field-hint users-mobile-self-warning"
                                   id={`self-batch-${user.id}`}
                                 >
-                                  不能批次停用自己的帳號。
+                                  不能批次停用自己。
                                 </p>
                               )}
                           </th>
-                          <td data-label="帳號">
+                          <td
+                            className="users-mobile-account"
+                            data-label="帳號"
+                          >
                             {user.deleted_at ? '—' : user.username}
                           </td>
-                          <td data-label="公司">
+                          <td
+                            className={
+                              user.deleted_at
+                                ? 'users-mobile-empty-company'
+                                : undefined
+                            }
+                            data-label="公司"
+                          >
                             {user.deleted_at ? (
-                              '—'
+                              <span className="users-desktop-company">—</span>
                             ) : user.company_id ? (
-                              companyLabel(user, companies)
+                              <>
+                                <span className="users-company-shared">
+                                  {companyLabel(user, companies)}
+                                </span>
+                                <span className="users-mobile-company">
+                                  {user.username}・
+                                  {companyLabel(user, companies)}
+                                </span>
+                              </>
                             ) : (
-                              <span className="users-company-missing">
-                                未填公司
-                              </span>
+                              <>
+                                <span className="users-mobile-company">
+                                  {user.username}・未填公司
+                                </span>
+                                <span className="users-desktop-company">
+                                  <span className="users-company-missing">
+                                    未填公司
+                                  </span>
+                                </span>
+                              </>
                             )}
                           </td>
                           <td data-label="狀態">
@@ -1620,7 +1728,24 @@ export default function UsersPage({
                             )}
                           </td>
                           {canManagePeople(currentUser) && (
-                            <td data-label="管理權">
+                            <td
+                              data-has-management={
+                                user.is_admin ||
+                                !user.management_rights ||
+                                typeof user.management_rights.people !==
+                                  'boolean' ||
+                                typeof user.management_rights.all_projects !==
+                                  'boolean' ||
+                                typeof user.management_rights.templates !==
+                                  'boolean' ||
+                                Boolean(
+                                  user.management_rights.people ||
+                                  user.management_rights.all_projects ||
+                                  user.management_rights.templates,
+                                )
+                              }
+                              data-label="管理權"
+                            >
                               {user.deleted_at ? (
                                 '—'
                               ) : (
@@ -1631,7 +1756,10 @@ export default function UsersPage({
                               )}
                             </td>
                           )}
-                          <td data-label="操作">
+                          <td
+                            className="users-mobile-action"
+                            data-label="操作"
+                          >
                             {!user.deleted_at && (
                               <Link
                                 className="btn btn-secondary users-row-view"
@@ -1671,7 +1799,7 @@ export default function UsersPage({
                   <>
                     <p>已選取 {selectedUsers.length} 個帳號。</p>
                     <button
-                      className="btn-danger-outline"
+                      className="btn btn-danger-outline"
                       disabled={
                         selectedUsers.length === 0 ||
                         selectedUsers.some(

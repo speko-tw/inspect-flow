@@ -44,7 +44,7 @@
 
 .people-create-form__field strong {
   color: var(--color-text-secondary);
-  font-size: 0.875rem;
+  font-size: var(--font-size-small);
   font-weight: 400;
 }
 

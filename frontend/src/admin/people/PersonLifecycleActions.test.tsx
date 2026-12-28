@@ -1,4 +1,10 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import type { User } from '../api'
@@ -64,6 +70,40 @@ function renderActions({
 afterEach(() => vi.unstubAllGlobals())
 
 describe('PersonLifecycleActions', () => {
+  it('啟用使用一般主色，重設與永久刪除使用危險樣式', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => Response.json(impact)),
+    )
+    renderActions({ user: { ...activeUser, is_active: false } })
+    const actions = screen.getByRole('region', { name: '危險操作' })
+    const buttons = within(actions).getAllByRole('button')
+    expect(buttons.map((button) => button.textContent)).toEqual([
+      '啟用帳號',
+      '重設臨時密碼',
+      '刪除人員…',
+    ])
+    expect(buttons[0]).not.toHaveClass('btn-danger-outline')
+    expect(buttons[1]).toHaveClass('btn-danger-outline')
+    expect(buttons[2]).toHaveClass('btn-danger-outline')
+
+    fireEvent.click(buttons[2])
+    await screen.findByLabelText('刪除影響摘要')
+    fireEvent.change(screen.getByLabelText(/輸入帳號名稱/), {
+      target: { value: activeUser.username },
+    })
+    const expandedButtons = within(actions).getAllByRole('button')
+    expect(expandedButtons.map((button) => button.textContent)).toEqual([
+      '啟用帳號',
+      '重設臨時密碼',
+      '取消刪除',
+      '永久刪除人員',
+    ])
+    expect(expandedButtons[expandedButtons.length - 1]).toHaveClass(
+      'btn-danger',
+    )
+  })
+
   it('將停用、啟用與重設密碼送回既有確認流程', () => {
     const onRequestAction = vi.fn()
     const { rerender } = renderActions({ onRequestAction })

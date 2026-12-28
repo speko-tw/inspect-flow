@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
+import { RequestTimeoutError } from '../../http'
 import { flushEffects, waitForFocus } from '../../testing/focus'
 import { PeopleCreateForm } from './PeopleCreateForm'
 
@@ -474,4 +475,26 @@ it('三個必填欄位的星號都是共用標記，不會掉到下一行（#119
     expect(label!.querySelectorAll(':scope > .required-mark')).toHaveLength(1)
     expect(label!.querySelector(':scope > :not(.required-mark)')).toBeNull()
   }
+})
+
+it('新增人員逾時時明確提示先確認，不自動重送', async () => {
+  let createAttempts = 0
+  const fetcher = vi.fn(async (input: RequestInfo | URL) => {
+    const pathname = new URL(String(input), 'http://localhost').pathname
+    if (pathname === '/api/v1/companies')
+      return Response.json({ items: [], next_cursor: null })
+    if (pathname === '/api/v1/users') {
+      createAttempts += 1
+      throw new RequestTimeoutError('POST')
+    }
+    throw new Error(`unexpected ${String(input)}`)
+  })
+  setup(fetcher)
+  await screen.findByRole('button', { name: '新增人員' })
+  fillRequired()
+  fireEvent.click(screen.getByRole('button', { name: '新增人員' }))
+  expect(
+    await screen.findByText('還不確定有沒有新增，請回人員清單確認。'),
+  ).toBeVisible()
+  expect(createAttempts).toBe(1)
 })
