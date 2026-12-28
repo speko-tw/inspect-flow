@@ -15,7 +15,7 @@ function Location() {
 }
 
 describe('路由與手冊目錄共用外框', () => {
-  it('保留原生 anchor、路由 state 與 Enter，選中只有一個勾號', async () => {
+  it('保留原生 anchor、路由 state 與 Enter，選中保留原標籤', async () => {
     const user = userEvent.setup()
     render(
       <MemoryRouter>
@@ -40,7 +40,8 @@ describe('路由與手冊目錄共用外框', () => {
       screen.getByRole('navigation', { name: '說明分頁' }),
     ).toContainElement(link)
     expect(screen.queryByRole('tab')).toBeNull()
-    expect(link.querySelector('[aria-hidden]')).toHaveTextContent('✓')
+    expect(link.textContent).toBe('手冊')
+    expect(link.querySelector('[aria-hidden]')).toBeEmptyDOMElement()
     expect(
       screen.getByRole('link', { name: 'Q&A' }).querySelector('[aria-hidden]'),
     ).toBeEmptyDOMElement()

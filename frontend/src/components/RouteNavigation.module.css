@@ -78,3 +78,7 @@
   font: inherit;
   font-weight: 700;
 }
+
+.selected .mark::before {
+  content: '✓';
+}

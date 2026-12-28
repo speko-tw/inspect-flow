@@ -14,9 +14,7 @@ export function RouteLink({ children, className, ...props }: LinkProps) {
         .filter(Boolean)
         .join(' ')}
     >
-      <span className={styles.mark} aria-hidden="true">
-        {selected ? '✓' : ''}
-      </span>
+      <span className={styles.mark} aria-hidden="true"></span>
       <span className={styles.label}>{children}</span>
     </Link>
   )
