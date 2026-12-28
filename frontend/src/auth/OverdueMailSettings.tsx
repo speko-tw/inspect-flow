@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 
 import { useCurrentUser } from './useCurrentUser'
-import { FormGroup } from '../components'
-import { httpErrorMessage, request } from '../http'
+import { Button, FormGroup } from '../components'
+import { HttpTimeoutError, httpErrorMessage, request } from '../http'
+import { SETTINGS_WRITE_TIMEOUT_MS } from './settingsWrite'
 import { Notice } from '../ui/Notice'
 
 type Switch = { overdue_email_enabled: boolean }
@@ -22,13 +23,18 @@ function SwitchRow({
   const [message, setMessage] = useState('')
   const [failed, setFailed] = useState(false)
   const [loadFailed, setLoadFailed] = useState(false)
+  const [uncertain, setUncertain] = useState(false)
+  const [reload, setReload] = useState(0)
   const inFlight = useRef(false)
 
   useEffect(() => {
     let live = true
     request<Switch>(path)
       .then((value) => {
-        if (live) setEnabled(value.overdue_email_enabled)
+        if (live) {
+          setEnabled(value.overdue_email_enabled)
+          setUncertain(false)
+        }
       })
       .catch(() => {
         if (!live) return
@@ -39,23 +45,33 @@ function SwitchRow({
     return () => {
       live = false
     }
-  }, [path])
+  }, [path, reload])
 
   async function change(next: boolean) {
-    if (inFlight.current) return
+    if (inFlight.current || uncertain) return
     inFlight.current = true
     setBusy(true)
     setMessage('')
     setFailed(false)
     setLoadFailed(false)
     try {
-      const saved = await request<Switch>(path, {
-        method: 'PUT',
-        body: JSON.stringify({ overdue_email_enabled: next }),
-      })
+      const saved = await request<Switch>(
+        path,
+        {
+          method: 'PUT',
+          body: JSON.stringify({ overdue_email_enabled: next }),
+        },
+        undefined,
+        { timeoutMs: SETTINGS_WRITE_TIMEOUT_MS },
+      )
       setEnabled(saved.overdue_email_enabled)
       setMessage(saved.overdue_email_enabled ? '已開啟。' : '已關閉。')
     } catch (error) {
+      if (error instanceof HttpTimeoutError) {
+        setUncertain(true)
+        setMessage('還不確定通知設定是否已儲存，請先重新讀取核對。')
+        return
+      }
       setFailed(true)
       setMessage(
         httpErrorMessage(error, {
@@ -69,20 +85,37 @@ function SwitchRow({
   }
 
   return (
-    <div>
-      <label className="settings-show-password">
+    <div className="tpl-option-buttons">
+      <label className="settings-show-password tpl-radio-option">
         <input
           type="checkbox"
           checked={enabled ?? false}
-          disabled={enabled === null || busy}
+          disabled={enabled === null || busy || uncertain}
           onChange={(event) => void change(event.target.checked)}
         />
         {label}
       </label>
       <p className="field-hint">{hint}</p>
+      {(uncertain || loadFailed) && (
+        <Button
+          type="button"
+          disabled={busy}
+          onClick={() => {
+            setEnabled(null)
+            setLoadFailed(false)
+            setFailed(false)
+            setMessage('')
+            setReload((value) => value + 1)
+          }}
+        >
+          重新讀取
+        </Button>
+      )}
       {message && (
         <Notice
-          variant={failed || loadFailed ? 'error' : 'info'}
+          variant={
+            uncertain ? 'warning' : failed || loadFailed ? 'error' : 'info'
+          }
           autoReveal={!loadFailed}
         >
           {message}
