@@ -350,8 +350,10 @@ exec docker compose exec -T app python -m app.cli.backup --output /backups \
   sudo install -d -m 700 "$SAVE"
   sudo install -m 600 .env "$SAVE/.env"
   sudo install -m 600 compose.yaml "$SAVE/compose.yaml"
+  printf '%s\n' "$SAVE" > "$HOME/.inspectflow-upgrade-save-path"
+  chmod 600 "$HOME/.inspectflow-upgrade-save-path"
   sudo cp -a config "$SAVE/config"
-  sudo install -m 600 /etc/nginx/sites-available/inspectflow \
+  sudo install -m 600 /etc/nginx/conf.d/inspectflow.conf \
     "$SAVE/proxy.conf"
   sudo sh -c 'cd "$1" && {
     sha256sum .env compose.yaml proxy.conf
@@ -361,7 +363,7 @@ exec docker compose exec -T app python -m app.cli.backup --output /backups \
 )
 ```
 
-`SAVE` 必須在產品備份與資料目錄之外，僅授權維護者可讀。依主機實際代理設定路徑調整最後一個來源參數。不要用 `cat`、`env`、`docker compose config` 或 `set -x` 輸出 `.env`；上述清單只輸出 SHA-256 和檔名，不含設定值。還原設定時逐項比對清單，保留權限 0600。
+`SAVE` 必須在產品備份與資料目錄之外，僅授權維護者可讀；保存路徑到 `$HOME/.inspectflow-upgrade-save-path`，後續新 shell 由該檔讀回。此範例的代理設定來源為 `/etc/nginx/conf.d/inspectflow.conf`；若主機使用其他 include 路徑，先以 `nginx -T` 確認實際檔案，再調整來源參數。不要用 `cat`、`env`、`docker compose config` 或 `set -x` 輸出 `.env`；上述清單只輸出 SHA-256 和檔名，不含設定值。還原設定時逐項比對清單，保留權限 0600。
 
 ### 4.3 驗證資料完整性（唯讀報告）
 
@@ -431,11 +433,19 @@ set -eu
 # 兩個 mktemp 都建立全新目錄；target 底下再建空的 data、uploads。
 export INSPECTFLOW_RESTORE_TARGET="$(mktemp -d "$PWD/restore-target.XXXXXXXX")"
 export INSPECTFLOW_RESTORE_TEMP="$(mktemp -d "$PWD/restore-tmp.XXXXXXXX")"
-export INSPECTFLOW_RESTORE_BACKUPS="$PWD/online-backups"
+# 請填實際備份目錄，不要填正式資料目錄或照片目錄。
+export INSPECTFLOW_RESTORE_BACKUPS="/path/to/online-backups"
+# 正式複本切換沿用原 Compose 專案識別，不改名。
+# 另資料夾演練只在該資料夾的 .env 設唯一 COMPOSE_PROJECT_NAME，所有函式沿用同值。
+# -p 不會隔離固定名稱的 named volume；啟動前載入 restore-layout 並確認
+# config 的 /data 與 /uploads 都指向新 target，否則停止。
 mkdir "$INSPECTFLOW_RESTORE_TARGET/data" "$INSPECTFLOW_RESTORE_TARGET/uploads"
 # 工具 image＝備份當時的 image（備份與還原用同一個 image），讀停機前存的檔。
+# 正式複本沿用原 Compose project identity；獨立演練才為所有函式設定同一個專用 identity。
+# data/uploads 由 restore-layout 明確映射到這個全新 target。
 export INSPECTFLOW_RESTORE_TOOL_IMAGE="$(cat image-ref.txt)"
-NAME=inspectflow-backup-YYYYmmddTHHMMSSZ
+NAME="$(ls -1t "$INSPECTFLOW_RESTORE_BACKUPS" | grep -- '-keep$' | head -1)"
+test -n "$NAME"
 # 備份與工具同一個 image 時留空；舊版備份見本節末段。
 RESTORE_ALLOW=
 ```
@@ -623,7 +633,7 @@ original exec -T app python -m app.cli.integrity_report --json \
    |---|---|---|
    | 停機備份 | 約 `/data` 加 `/uploads` 目前用量 | 用量在服務還在跑時查：`docker compose exec -T app du -sh /data /uploads`；保留到確認升級成功後 |
    | 隔離區還原驗證 | 再加一份同樣大小 | 驗證完清除隔離區即歸還 |
-   | 新 image | 約 0.9 GB（本次建置實測 866 MB，含 LibreOffice 與中文字型） | 與舊 image 並存到舊的被清除；`docker system df` 查目前用量。升級成功、確認不回滾後，用 `docker image ls` 找出舊版標籤並 `docker image rm <舊標籤>`；**`docker image prune` 不會清掉仍有標籤的舊 image**，只清沒有標籤的懸空層 |
+   | 新 image | 約 0.9 GB（本次建置實測 874,665,596 B，約 875 MB，含 LibreOffice 與中文字型） | 與舊 image 並存到舊的被清除；`docker system df` 查目前用量。升級成功、確認不回滾後，用 `docker image ls` 找出舊版標籤並 `docker image rm <舊標籤>`；**`docker image prune` 不會清掉仍有標籤的舊 image**，只清沒有標籤的懸空層 |
    | 線上備份 | 第一份約等於資料與照片用量；之後同樣大小的檔案以硬連結重用，只多出新增或變動的檔案 | 預設保留 14 份，每週加 `--full` 那一份會重新佔滿一份 |
    | 報告預覽與正式檔 | 每份報告約 2 個檔（DOCX 與 PDF），重新產生後舊預覽被刪除，不累積 | 含照片的報告以照片大小為主 |
 
@@ -637,7 +647,7 @@ original exec -T app python -m app.cli.integrity_report --json \
 
 > **v0.7.6 不適用下面這組通用升級步驟**（它在 `down` 後直接 `up`，而權限轉換必須在 `up` 之前完成）；升到 v0.7.6 請改走 [權限切換](permission-cutover.md) 第 5 節。
 
-接著依備份 → `down` → 改 tag → `pull` → `up -d` → healthy 的順序，將 `.env` 中 `INSPECTFLOW_IMAGE_TAG` 改為目標版本，並從新 image 的來源 tag/SHA **只下載 `compose.yaml`**。部署範本另存為 `.env.example` 以供比對，逐項合入新增設定，**不得覆蓋自己的 `.env`**：
+接著依備份 → `down` → 改 tag → `pull` → `up -d` → healthy 的順序，將 `.env` 中 `INSPECTFLOW_IMAGE_TAG` 改為目標版本，並從新 image 的來源 tag/SHA 下載新版 `compose.yaml` 與 `deploy/.env.example`。先另存舊 compose 設定，再用新版 compose；逐項將 `.env.example` 的新增設定合入自己的 `.env`，**不得覆蓋自己的 `.env`**：
 
 ```sh
 ( set -eu
@@ -716,7 +726,7 @@ migration 失敗先看 `docker compose logs migrate`，再 `down`，還原完整
 升級風險較高時（跨多版、migration 多），不在舊資料上升級，改在**複本**上升級。舊資料全程不動，驗收沒過就切回，不必還原。複本用 4.5 的還原指令建立，每個檔案都經雜湊驗證。下面所有指令都在 4.5 同一個維護 shell 執行（`original`、`normal`、`maintenance` 與 `INSPECTFLOW_RESTORE_*` 變數都定義在那裡；shell 重開過就重新匯出變數並重新定義函式）。**`normal` 才會連到新資料夾，升級期間不要裸用 `docker compose`。**
 
 **來源版本是 v0.8.0 以後**：複本用備份當時的 image 當還原工具（4.5 預設）。
-**來源版本是 v0.7.7 以前**（沒有還原指令）：工具 image 改用要升級到的新 image（先 `docker pull`，再用 `docker image inspect --format '{{index .RepoDigests 0}}'` 查完整 digest 填進 `INSPECTFLOW_RESTORE_TOOL_IMAGE`），並設 `RESTORE_ALLOW=--allow-upgrade`；複本還原後仍是舊版資料，由第 5 步的 `migrate` 升級。這種來源**沒有「還原備份」的退回方式**，退回就是切回原封不動的舊資料夾（第 8 步），不要對資料庫執行 `alembic downgrade`。
+**來源版本是 v0.7.7 以前**（沒有還原指令）：工具 image 改用要升級到的新 image（先 `docker pull`，再用 `docker image inspect --format '{{index .RepoDigests 0}}'` 查完整 digest 填進 `INSPECTFLOW_RESTORE_TOOL_IMAGE`），並設 `RESTORE_ALLOW=--allow-upgrade`；複本還原後仍是舊版資料，由第 5 步的 `migrate` 升級。若驗收失敗且舊資料夾仍保留，切回舊資料夾（第 8 步）。若舊資料夾已不存在，使用新版 image 工具依 4.5 還原升級前備份，再以備份當時的舊版 image 啟動（來源為 v0.7.7 時即用 v0.7.7 image）；不要對資料庫執行 `alembic downgrade`。
 
 複本和舊資料各佔一份磁碟，空間依本節上方的估算表再加一份。
 
@@ -730,15 +740,34 @@ migration 失敗先看 `docker compose logs migrate`，再 `down`，還原完整
    )
    ```
 
-2. **停站、備份、取基準。** 開維護頁，照 4.2 的停機備份區塊執行（`down` 不加 `-v`，再做 `--keep-forever` 的備份；不要用 `flock` 包住，備份指令自己會取同一把維運鎖），並另存 `.env`、`compose.yaml`、設定資料夾與代理設定（4.2 的 `SAVE` 目錄）。**基準報告一律在停機後才取**：服務還在跑時有人登入失敗也會讓筆數不同，好備份會被誤判為不可用。備份完成、仍維持停機時立刻取：
+2. **停站、備份、取基準。** 先確認沒有報告正在產生（`RUNNING` 筆數為 0；不是 0 就等它完成再查）。開維護頁，照 4.2 的停機備份區塊執行（`down` 不加 `-v`，再做 `--keep-forever` 的備份；不要用 `flock` 包住，備份指令自己會取同一把維運鎖），並另存 `.env`、`compose.yaml`、設定資料夾與代理設定（4.2 的 `SAVE` 目錄）。**基準報告一律在停機後才取**：服務還在跑時有人登入失敗也會讓筆數不同，好備份會被誤判為不可用。備份完成、仍維持停機時立刻取：
 
    ```sh
    docker compose run --rm --no-deps -T app \
      python -m app.cli.integrity_report --json > baseline.json
    ```
-3. **複製到新資料夾。** 依 4.5 的「新目錄」與「檢查、完整還原」：建立全新的 target（含空的 `data`、`uploads`），先 check-only、再 `--confirm`。這就是把資料庫與照片複製到新資料夾；原 named volume 或舊資料夾完全不動。先不要啟動。
+3. **複製到新資料夾。** 依 4.5 的「新目錄」與「檢查、完整還原」：建立全新的 target（含空的 `data`、`uploads`），先 check-only、再 `--confirm`。這就是把資料庫與照片複製到新資料夾；原 named volume 或舊資料夾完全不動。先不要啟動。若來源為 v0.7.7 以前，還原工具必須使用目標新版 image digest 並允許升級；在執行 4.5 還原前設定：
+
+   ```sh
+   TARGET_IMAGE='目標新版 registry/image:tag'
+   docker pull "$TARGET_IMAGE"
+   export INSPECTFLOW_RESTORE_TOOL_IMAGE="$(docker image inspect "$TARGET_IMAGE" \
+     --format '{{index .RepoDigests 0}}')"
+   RESTORE_ALLOW=--allow-upgrade
+   ```
+
+   `TARGET_IMAGE` 請換成實際目標 image tag。來源為 v0.8.0 以上時，沿用 4.5 預設的備份 image，`RESTORE_ALLOW` 留空。
 4. **權限轉換（來源版本早於 v0.7.6 才需要）。** 在這份複本上先完成 [權限切換](permission-cutover.md)，再往下；不要在舊資料上做，也不要略過。
-5. **在新資料夾升級。** 新版 tag 只用 shell 變數指定，**這一步不改 `.env`**（切換前 `.env` 保持舊站設定，才能隨時切回）：
+5. **在新資料夾升級。** 先從目標新版 tag/SHA 下載 `compose.yaml` 與 `deploy/.env.example`，將舊 compose 留在第 2 步的 `SAVE`，再把新版 compose 放進複本。逐項比對 `.env.example`，只把新增設定合入自己的 `.env`，不得覆蓋；以 `normal config --quiet` 驗證設定有效，再只列出 app 內這五個設定的鍵名（不輸出 `.env` 值），確認它們都有出現：
+
+   ```sh
+   SUPPORT_KEYS="$(normal config --format json | jq -r \
+     '.services.app.environment // {} | keys[] | select(startswith("INSPECTFLOW_SUPPORT_"))' | sort)"
+   printf '%s\n' "$SUPPORT_KEYS"
+   test "$(printf '%s\n' "$SUPPORT_KEYS" | wc -l)" -eq 5
+   ```
+
+   新版 tag 只用 shell 變數指定，**這一步不改 `.env` 的 image tag**（切換前保持舊站設定，才能隨時切回）：
 
    ```sh
    export INSPECTFLOW_IMAGE_TAG=新版tag或pilot-test@sha256:新版digest
@@ -751,7 +780,7 @@ migration 失敗先看 `docker compose logs migrate`，再 `down`，還原完整
    normal run --rm --no-deps app python -m app.cli.validate_deployment_config
    ```
 
-   `migrate` 只會動到複本。務必先看上面列出的來源路徑，若出現舊的 named volume 名稱就停下，不要繼續。
+   `migrate` 只會動到複本。務必先看上面列出的來源路徑，若出現舊的 named volume 名稱就停下，不要繼續。若 migrate 被保護閘門擋下，**不要照錯誤訊息重跑**；停在目前 revision，依本節流程在資料複本上檢查，不要在舊資料夾貼指令。
 
    **從 v0.7.7 以前升到 v0.8.0 時**，確認第 2、3 步的完整備份與新資料夾均已驗證，才單獨執行下列破壞性轉換；清空範圍見第 5 節警告。旗標**只傳給這一次的 migrate 容器**，不得寫入 `.env`、`compose.yaml` 或匯出成常駐環境變數：
 
@@ -775,9 +804,9 @@ migration 失敗先看 `docker compose logs migrate`，再 `down`，還原完整
 6. **核對筆數。** 與第 2 步的基準比對（警告如孤兒檔要看、但不擋，所以不加 `--strict`）：
 
    ```sh
-   normal exec -T app python -m app.cli.integrity_report --json > after.json
+   normal exec -T app python -m app.cli.integrity_report --json > after-startup.json
    KEEP='{alembic: .alembic.revisions, tables, photos, files: .uploads.file_count, bytes: .uploads.total_bytes}'
-   diff <(jq -S "$KEEP" baseline.json) <(jq -S "$KEEP" after.json) || true   # 有差異是預期的；不加 || true 維護 shell 會結束
+   diff <(jq -S "$KEEP" baseline.json) <(jq -S "$KEEP" after-startup.json) || true   # 有差異是預期的；不加 || true 維護 shell 會結束
    ```
 
    差異只能是該版 `release.json` 的 `tables.may_change_rows`、`tables.new`、`tables.removed` 與新的 revision 所解釋的項目。一般升級的照片數與位元組要相同；**v0.8.0 的領域重設改依下列規則逐項核對**，不可把照片紀錄歸零當成遺失實體檔，也不能只看總筆數相同就放行：
@@ -790,15 +819,21 @@ migration 失敗先看 `docker compose logs migrate`，再 `down`，還原完整
    | 報告編號高水位 | 舊系列編號先合併到高水位，再清空系列；可能新增編號範圍，每個既有範圍的高水位不得降低，避免重用舊編號 |
    | 查驗與報告 | 第 5 節列出的領域紀錄歸零；舊排程及舊追蹤表移除，新領域表為空，不能把舊結果當作已轉換成功 |
    | 照片與上傳檔 | 照片紀錄／版本／連結歸零，**原實體檔保留**。在 migration 完成、服務尚未啟動時，比對 `migrated.json` 與基準的上傳檔總數、位元組及原檔清單／雜湊，應一致 |
-   | 服務啟動後 | 內建報告樣板初始化在內建樣板加 1 筆版本紀錄（`report_template_versions` 恰好 +1，既有版本與內容雜湊保留；新版會啟用，管理者自選過版本時只登記、不啟用）與 1 個 DOCX 檔，`report_templates` 通常不變（升級前內建樣板從未登錄成功才會另增 1 份）。須與啟動前的 `migrated.json` 分開核對，逐筆確認新增來源；原檔雜湊仍須一致，不能用新增檔案抵銷原檔遺失 |
+   | 服務啟動後 | `support_gate` 由 MailWorker 啟動後第一輪清理建立，預期 1 列；內建報告樣板初始化在內建樣板加 1 筆版本紀錄（`report_template_versions` 恰好 +1，既有版本與內容雜湊保留；新版會啟用，管理者自選過版本時只登記、不啟用）與 1 個 DOCX 檔，`report_templates` 通常不變（升級前內建樣板從未登錄成功才會另增 1 份）。須與啟動前的 `migrated.json` 分開核對，逐筆確認新增來源；原檔雜湊仍須一致，不能用新增檔案抵銷原檔遺失 |
 
    照片紀錄清空後，完整性檢查的**孤兒檔警告是預期的**；保留警告與檔案，這個階段不要清理，也不要加 `--strict` 把預期警告當成失敗。其他缺檔、雜湊或筆數異常仍須查明，不可一概忽略。
 
-   再於隔離環境用 DEMO 帳號驗收：一般升級可開既有照片、下載報告；v0.8.0 重設後改為建立 DEMO 查驗單、上傳 DEMO 照片、產生及下載 DEMO 報告，既有清空資料不應出現在新版。正式資料依 PDP-R35 只做免登入檢查。任一項不符就停在這裡，改走第 8 步。
+   核對項目多，換站當天由執行升級的人用另備的核對工具。再於隔離環境用 DEMO 帳號驗收：一般升級可開既有照片、下載報告；v0.8.0 重設後改為建立 DEMO 查驗單、上傳 DEMO 照片、產生及下載 DEMO 報告，既有清空資料不應出現在新版。登入會新增 `auth_sessions` 與 `audit_logs`，屬正常變動。驗收完成後重新取 `after.json`，再核對差異；不能沿用驗收前快照：
+
+   ```sh
+   normal exec -T app python -m app.cli.integrity_report --json > after.json
+   ```
+
+   正式資料依 PDP-R35 只做免登入檢查。任一項不符就停在這裡，改走第 8 步。
 7. **切換。** 驗收通過後，把新資料夾、persistent layout 與新 image tag 寫進 `.env`（4.5 的持久切換再加 tag；有同名欄位先人工更新）：
 
    ```sh
-   printf '\nINSPECTFLOW_IMAGE_TAG=%s\n' "$INSPECTFLOW_IMAGE_TAG" >> .env
+   sed -i "s|^INSPECTFLOW_IMAGE_TAG=.*|INSPECTFLOW_IMAGE_TAG=$INSPECTFLOW_IMAGE_TAG|" .env
    printf '\nINSPECTFLOW_RESTORE_TARGET=%s\nCOMPOSE_FILE=compose.yaml:compose.override.yaml:compose.restore-layout.yaml\n' \
      "$INSPECTFLOW_RESTORE_TARGET" >> .env
    ```
@@ -820,7 +855,7 @@ migration 失敗先看 `docker compose logs migrate`，再 `down`，還原完整
    ```sh
    normal down                      # 不加 -v
    # 用第 2 步另存的副本還原切換前的 .env 與 compose.yaml（不要輸出內容）
-   SAVE=/var/lib/inspectflow/config-backups/inspectflow-YYYYmmddTHHMMSSZ   # 4.2 用的那個目錄
+   SAVE="$(cat "$HOME/.inspectflow-upgrade-save-path")"   # 4.2 保存的目錄
    sudo install -m 600 -o "$(id -u)" -g "$(id -g)" "$SAVE/.env" .env
    sudo install -m 600 -o "$(id -u)" -g "$(id -g)" "$SAVE/compose.yaml" compose.yaml
    unset COMPOSE_FILE INSPECTFLOW_RESTORE_TARGET INSPECTFLOW_IMAGE_TAG
