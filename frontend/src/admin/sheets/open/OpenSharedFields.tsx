@@ -52,7 +52,7 @@ export function SystemField({
   enterOther,
   onEnterOther,
   change,
-  hint = '預設跟著檢查表，可改選或自己輸入',
+  hint = '尚未選系統時依檢查表帶入，可自行修改',
 }: {
   form: OpenForm
   systems: SystemOption[]

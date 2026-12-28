@@ -31,6 +31,7 @@ from app.services.report_layout import (
     PALE,
     PALE_FAIL,
     configure_builtin_document,
+    keep_measurement_words,
     mark_cant_split,
     mark_header_row,
     set_cell_margins,
@@ -456,6 +457,8 @@ def _points(document, model, item):
         )
         row = table.add_row()
         _cells(row, values)
+        for paragraph in row.cells[3].paragraphs:
+            keep_measurement_words(paragraph)
         set_row_min_height(row, 0.85)
         if (
             max(

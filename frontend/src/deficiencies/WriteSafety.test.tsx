@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { markSignedOut } from '../auth/sessionMemory'
@@ -151,3 +151,44 @@ describe('寫入成功但回應形狀不對：不當掉、不說失敗、不自�
     expect(list.mock.calls.length).toBeGreaterThan(before)
   })
 })
+
+it.each(['reject', 'timeout'])(
+  '#1305：已登記後重讀清單 %s，保留結果並停止更新中提示',
+  async (failure) => {
+    const { user, open, onChanged } = await openAddPlace()
+    const dialog = await open()
+    await fillAddPlace(user, dialog)
+    const create = vi
+      .spyOn(deficienciesApi, 'create')
+      .mockResolvedValueOnce({ id: 'DEMO-created' } as never)
+    const list = vi.spyOn(deficienciesApi, 'list')
+    if (failure === 'reject') list.mockRejectedValueOnce(new Error('DEMO'))
+    else list.mockImplementationOnce(() => new Promise(() => {}))
+    vi.useFakeTimers()
+    fireEvent.click(within(dialog).getByRole('button', { name: '確認新增' }))
+    await act(async () => {})
+    if (failure === 'timeout') {
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(14999)
+      })
+      expect(
+        screen.queryByText('已登記，但最新缺失清單尚未讀到，請重新載入。'),
+      ).toBeNull()
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1)
+      })
+    }
+    expect(
+      screen.getByText('已登記，但最新缺失清單尚未讀到，請重新載入。'),
+    ).toHaveClass('notice-warning')
+    expect(screen.queryByText('已登記，正在重新讀取。')).toBeNull()
+    expect(create).toHaveBeenCalledTimes(1)
+    expect(onChanged).toHaveBeenCalledTimes(1)
+    vi.useRealTimers()
+    fireEvent.click(screen.getByRole('button', { name: '重新載入' }))
+    expect(
+      await screen.findByText('已登記，已重新讀取最新的缺失清單。'),
+    ).toBeVisible()
+    expect(create).toHaveBeenCalledTimes(1)
+  },
+)

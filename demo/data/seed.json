@@ -127,7 +127,8 @@
           "location": "A 棟機房",
           "assignee": "field_a",
           "status": "PENDING",
-          "name": "大樓機房排水檢查"
+          "name": "大樓機房排水檢查",
+          "inspection_type": "BUILD"
         },
         {
           "key": "completion_walk",
@@ -136,7 +137,8 @@
           "location": "A 棟機房",
           "assignee": "field_a",
           "status": "IN_PROGRESS",
-          "name": "完成驗證走查任務"
+          "name": "完成驗證走查任務",
+          "inspection_type": "BUILD"
         }
       ],
       "audience": "test"
@@ -169,7 +171,8 @@
           "location": "示範廠 A 棟機房",
           "assignee": "field_a",
           "status": "DRAFT",
-          "name": "擴建廠機房派工示範"
+          "name": "擴建廠機房派工示範",
+          "inspection_type": "BUILD"
         },
         {
           "key": "pending_b",
@@ -178,7 +181,8 @@
           "location": "示範廠 B 棟茶水間",
           "assignee": "field_b",
           "status": "PENDING",
-          "name": "茶水間給水試壓"
+          "name": "茶水間給水試壓",
+          "inspection_type": "TEST"
         },
         {
           "key": "in_progress",
@@ -187,7 +191,8 @@
           "location": "示範廠 C 棟泵房",
           "assignee": "field_a",
           "status": "IN_PROGRESS",
-          "name": "泵房止水閥標示"
+          "name": "泵房止水閥標示",
+          "inspection_type": "BUILD"
         },
         {
           "key": "completed",
@@ -201,7 +206,8 @@
           "overview_photo": true,
           "overview_captured_minutes_ago": 3,
           "correction_by": "field_b",
-          "follow_up": true
+          "follow_up": true,
+          "inspection_type": "TEST"
         },
         {
           "key": "completed_severe",
@@ -213,7 +219,8 @@
           "name": "嚴重缺失與非原檢查人更正",
           "scenario": "severe",
           "overview_photo": true,
-          "correction_by": "field_a"
+          "correction_by": "field_a",
+          "inspection_type": "TEST"
         },
         {
           "key": "completed_na_proxy",
@@ -224,7 +231,8 @@
           "status": "COMPLETED",
           "name": "不適用與代登完成",
           "scenario": "not_applicable",
-          "proxy_member": "field_b"
+          "proxy_member": "field_b",
+          "inspection_type": "BUILD"
         },
         {
           "key": "completed_standard_change",
@@ -235,7 +243,8 @@
           "status": "COMPLETED",
           "name": "標準變更後維持完成",
           "scenario": "pass",
-          "void_after_standard_change": true
+          "void_after_standard_change": true,
+          "inspection_type": "BUILD"
         },
         {
           "key": "cancelled",
@@ -244,7 +253,8 @@
           "location": "示範廠 E 棟管道間",
           "assignee": "field_a",
           "status": "CANCELLED",
-          "name": "管道間排水坡度"
+          "name": "管道間排水坡度",
+          "inspection_type": "BUILD"
         },
         {
           "key": "draft",
@@ -253,7 +263,8 @@
           "location": "示範廠 F 棟設備間",
           "assignee": "field_a",
           "status": "DRAFT",
-          "name": "草稿止水閥標示"
+          "name": "草稿止水閥標示",
+          "inspection_type": "BUILD"
         }
       ],
       "audience": "test"
@@ -372,7 +383,8 @@
                     "存放"
                   ]
                 }
-              ]
+              ],
+              "inspection_type": "INTAKE"
             },
             {
               "key": "in_valve",
@@ -419,7 +431,8 @@
                     "開關動作"
                   ]
                 }
-              ]
+              ],
+              "inspection_type": "INTAKE"
             },
             {
               "key": "in_pipe2",
@@ -428,7 +441,8 @@
               "zone": "進料暫存區",
               "location": "A 架",
               "assignee": "office",
-              "status": "DRAFT"
+              "status": "DRAFT",
+              "inspection_type": "INTAKE"
             },
             {
               "key": "in_pipe3",
@@ -437,7 +451,8 @@
               "zone": "進料暫存區",
               "location": "A 架",
               "assignee": "office",
-              "status": "DRAFT"
+              "status": "DRAFT",
+              "inspection_type": "INTAKE"
             }
           ]
         },
@@ -496,7 +511,8 @@
                     "管口保護"
                   ]
                 }
-              ]
+              ],
+              "inspection_type": "BUILD"
             }
           ]
         },
@@ -562,7 +578,8 @@
                     "接頭滲漏"
                   ]
                 }
-              ]
+              ],
+              "inspection_type": "TEST"
             }
           ]
         }
@@ -690,7 +707,8 @@
                     "存放"
                   ]
                 }
-              ]
+              ],
+              "inspection_type": "INTAKE"
             },
             {
               "key": "board_in2",
@@ -699,7 +717,8 @@
               "zone": "進料暫存區",
               "location": "B 架",
               "assignee": "office",
-              "status": "DRAFT"
+              "status": "DRAFT",
+              "inspection_type": "INTAKE"
             },
             {
               "key": "board_co",
@@ -708,7 +727,8 @@
               "zone": "A 區",
               "location": "靠走道側牆面",
               "assignee": "office",
-              "status": "DRAFT"
+              "status": "DRAFT",
+              "inspection_type": "BUILD"
             }
           ]
         },
@@ -724,7 +744,8 @@
               "zone": "進料暫存區",
               "location": "C 架",
               "assignee": "office",
-              "status": "DRAFT"
+              "status": "DRAFT",
+              "inspection_type": "INTAKE"
             },
             {
               "key": "duct_co",
@@ -733,7 +754,8 @@
               "zone": "B 區",
               "location": "走道上方",
               "assignee": "office",
-              "status": "DRAFT"
+              "status": "DRAFT",
+              "inspection_type": "BUILD"
             }
           ]
         },
@@ -749,7 +771,8 @@
               "zone": "進料暫存區",
               "location": "D 架",
               "assignee": "office",
-              "status": "PENDING"
+              "status": "PENDING",
+              "inspection_type": "INTAKE"
             },
             {
               "key": "riser",
@@ -857,7 +880,8 @@
                     "碳鋼支撐焊接處補漆"
                   ]
                 }
-              ]
+              ],
+              "inspection_type": "BUILD"
             },
             {
               "key": "air_test",
@@ -987,7 +1011,8 @@
                     "洩壓與復原"
                   ]
                 }
-              ]
+              ],
+              "inspection_type": "TEST"
             },
             {
               "key": "water_test",
@@ -996,7 +1021,8 @@
               "zone": "管道間",
               "location": "空調水主管",
               "assignee": "office",
-              "status": "DRAFT"
+              "status": "DRAFT",
+              "inspection_type": "TEST"
             }
           ]
         }
@@ -1063,7 +1089,8 @@
           "photos": 2
         }
       ],
-      "audience": "test"
+      "audience": "test",
+      "inspection_type": "BUILD"
     },
     {
       "title": "給水管試壓檢查",
@@ -1092,7 +1119,8 @@
           "photos": 1
         }
       ],
-      "audience": "test"
+      "audience": "test",
+      "inspection_type": "TEST"
     },
     {
       "title": "止水閥標示檢查",
@@ -1105,7 +1133,8 @@
           "photos": 1
         }
       ],
-      "audience": "test"
+      "audience": "test",
+      "inspection_type": "BUILD"
     },
     {
       "system": "電氣設備",
@@ -1125,7 +1154,8 @@
           "photos": 1
         }
       ],
-      "audience": "test"
+      "audience": "test",
+      "inspection_type": "BUILD"
     },
     {
       "system": "電氣設備",
@@ -1151,7 +1181,8 @@
           "photos": 1
         }
       ],
-      "audience": "test"
+      "audience": "test",
+      "inspection_type": "TEST"
     },
     {
       "system": "給水配管（進料到試壓）",
@@ -1254,7 +1285,8 @@
           "fields": [],
           "photos": 1
         }
-      ]
+      ],
+      "inspection_type": "INTAKE"
     },
     {
       "system": "給水配管（進料到試壓）",
@@ -1308,7 +1340,8 @@
           "fields": [],
           "photos": 1
         }
-      ]
+      ],
+      "inspection_type": "INTAKE"
     },
     {
       "system": "給水配管（進料到試壓）",
@@ -1364,7 +1397,8 @@
           "fields": [],
           "photos": 1
         }
-      ]
+      ],
+      "inspection_type": "BUILD"
     },
     {
       "system": "給水配管（進料到試壓）",
@@ -1451,7 +1485,8 @@
           "fields": [],
           "photos": 1
         }
-      ]
+      ],
+      "inspection_type": "TEST"
     },
     {
       "system": "材料進場（通用）",
@@ -1525,7 +1560,8 @@
           "fields": [],
           "photos": 1
         }
-      ]
+      ],
+      "inspection_type": "INTAKE"
     },
     {
       "system": "隔間庫板（進料到安裝）",
@@ -1638,7 +1674,8 @@
           "fields": [],
           "photos": 1
         }
-      ]
+      ],
+      "inspection_type": "INTAKE"
     },
     {
       "system": "隔間庫板（進料到安裝）",
@@ -1738,7 +1775,8 @@
           "fields": [],
           "photos": 1
         }
-      ]
+      ],
+      "inspection_type": "BUILD"
     },
     {
       "system": "空調風管（進料到測試）",
@@ -1838,7 +1876,8 @@
           "fields": [],
           "photos": 1
         }
-      ]
+      ],
+      "inspection_type": "INTAKE"
     },
     {
       "system": "空調風管（進料到測試）",
@@ -1903,7 +1942,8 @@
           ],
           "photos": 1
         }
-      ]
+      ],
+      "inspection_type": "INTAKE"
     },
     {
       "system": "空調風管（進料到測試）",
@@ -2008,7 +2048,8 @@
           "fields": [],
           "photos": 1
         }
-      ]
+      ],
+      "inspection_type": "BUILD"
     },
     {
       "system": "空調風管（進料到測試）",
@@ -2078,7 +2119,8 @@
           "fields": [],
           "photos": 1
         }
-      ]
+      ],
+      "inspection_type": "TEST"
     },
     {
       "system": "空調水與空壓管路（進料到試壓）",
@@ -2180,7 +2222,8 @@
           "fields": [],
           "photos": 1
         }
-      ]
+      ],
+      "inspection_type": "INTAKE"
     },
     {
       "system": "空調水與空壓管路（進料到試壓）",
@@ -2277,7 +2320,8 @@
           "fields": [],
           "photos": 1
         }
-      ]
+      ],
+      "inspection_type": "BUILD"
     },
     {
       "system": "空調水與空壓管路（進料到試壓）",
@@ -2401,7 +2445,8 @@
           "fields": [],
           "photos": 1
         }
-      ]
+      ],
+      "inspection_type": "TEST"
     },
     {
       "system": "空調水與空壓管路（進料到試壓）",
@@ -2579,7 +2624,8 @@
           "fields": [],
           "photos": 1
         }
-      ]
+      ],
+      "inspection_type": "TEST"
     },
     {
       "system": "電氣配線（進料到測試）",
@@ -2636,7 +2682,8 @@
           "fields": [],
           "photos": 1
         }
-      ]
+      ],
+      "inspection_type": "INTAKE"
     },
     {
       "system": "電氣配線（進料到測試）",
@@ -2685,7 +2732,8 @@
           ],
           "photos": 1
         }
-      ]
+      ],
+      "inspection_type": "BUILD"
     },
     {
       "system": "電氣配線（進料到測試）",
@@ -2752,7 +2800,8 @@
           "fields": [],
           "photos": 1
         }
-      ]
+      ],
+      "inspection_type": "TEST"
     },
     {
       "system": "防火填塞",
@@ -2802,7 +2851,8 @@
           "fields": [],
           "photos": 1
         }
-      ]
+      ],
+      "inspection_type": "INTAKE"
     },
     {
       "system": "防火填塞",
@@ -2858,7 +2908,8 @@
           "fields": [],
           "photos": 1
         }
-      ]
+      ],
+      "inspection_type": "BUILD"
     },
     {
       "system": "管路保溫",
@@ -2938,7 +2989,8 @@
           "fields": [],
           "photos": 1
         }
-      ]
+      ],
+      "inspection_type": "INTAKE"
     },
     {
       "system": "管路保溫",
@@ -3015,7 +3067,8 @@
           "fields": [],
           "photos": 1
         }
-      ]
+      ],
+      "inspection_type": "BUILD"
     }
   ],
   "related_company": "DEMO 示範業主公司"

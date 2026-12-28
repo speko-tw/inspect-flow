@@ -1176,3 +1176,16 @@ describe('單張開單（AC20～AC31、AC94）', () => {
     })
   })
 })
+
+it('#1305：使用者先選系統再改類型，系統保留', async () => {
+  const { user } = await open()
+  const system = screen.getByRole('combobox', {
+    name: /^系統/,
+  }) as HTMLSelectElement
+  const option = Array.from(system.options).find(
+    (item) => item.value && item.value !== '__other',
+  )!
+  await user.selectOptions(system, option.value)
+  await user.click(screen.getByRole('button', { name: '測試' }))
+  expect(system).toHaveValue(option.value)
+})

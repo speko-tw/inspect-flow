@@ -1,4 +1,5 @@
 import type { OpenForm } from '../open/openForm'
+import { preserveRowType, typeChangeNotice } from './typeChange'
 import { EMPTY_PASTE, type PasteState } from './ManyPaste'
 import {
   isFilled,
@@ -44,23 +45,15 @@ function mergeShared(
   let rows = draft.rows
   const notes: string[] = []
   if (carry.inspection_type !== shared.inspection_type) {
-    const flips =
-      (carry.inspection_type === 'INTAKE') !==
-      (shared.inspection_type === 'INTAKE')
+    const from = shared.inspection_type
+    const fieldNotice = typeChangeNotice(rows, from, carry.inspection_type)
     shared = {
       ...shared,
       inspection_type: carry.inspection_type,
-      checklist_id: carry.checklist_id,
-      system: carry.system,
     }
-    // 類型一換，各列另選的檢查表回到沿用；批次與送貨單號的意思也變了。
-    rows = rows.map((row) => ({
-      ...row,
-      checklist_id: null,
-      tag: flips ? '' : row.tag,
-      new_batch: flips ? '' : row.new_batch,
-    }))
-    notes.push('類型已改，其他列另選的檢查表改回沿用。')
+    rows = rows.map((row) => preserveRowType(row, from, carry.inspection_type))
+    if (fieldNotice) notes.push(fieldNotice)
+    notes.push('類型已改，其他列的檢查表已保留，請確認類型。')
   }
   for (const key of SHARED_ONLY) {
     if (same(carry[key], shared[key])) continue
