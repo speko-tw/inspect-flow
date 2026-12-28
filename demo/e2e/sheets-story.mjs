@@ -72,6 +72,10 @@ async function step(who, name, fn, { known = '' } = {}) {
     entry.ok = true
   } catch (error) {
     entry.error = String(error.message ?? error).split('\n')[0].slice(0, 300)
+    const callsite = String(error.stack ?? '').match(
+      /sheets-story\.mjs:\d+:\d+/,
+    )
+    if (callsite) entry.callsite = callsite[0]
     await page
       .screenshot({ path: path.join(out, `FAIL-${tag}-${steps.length}.png`), fullPage: true })
       .catch(() => {})
@@ -173,12 +177,59 @@ const searchSheets = async (page, name) => {
   if (!(await search.isVisible())) {
     await page.locator('summary', { hasText: '篩選' }).first().click()
   }
-  await search.fill(name)
+
+  // 防止搜尋防抖在開啟明細後才跳回清單。
+  const currentQuery = new URL(page.url()).searchParams.get('q')
+  const currentInput = await search.inputValue()
+  if (currentQuery !== name) {
+    const queryApplied = page.waitForURL(
+      (url) =>
+        url.pathname.endsWith('/sheets') && url.searchParams.get('q') === name,
+    )
+    const listLoaded = page.waitForResponse((response) => {
+      const url = new URL(response.url())
+      return (
+        url.pathname.endsWith('/inspection-tasks') &&
+        url.searchParams.get('q') === name
+      )
+    })
+    const statsLoaded = page.waitForResponse((response) => {
+      const url = new URL(response.url())
+      return (
+        url.pathname.endsWith('/inspection-task-stats') &&
+        url.searchParams.get('q') === name
+      )
+    })
+    if (currentInput !== name) await search.fill(name)
+    const [, listResponse, statsResponse] = await Promise.all([
+      queryApplied,
+      listLoaded,
+      statsLoaded,
+    ])
+    assert.equal(listResponse.status(), 200, '搜尋清單載入失敗')
+    assert.equal(statsResponse.status(), 200, '搜尋概況載入失敗')
+  } else if (currentInput !== name) {
+    await search.fill(name)
+  }
+
+  const targetLink = page.getByRole('link', { name, exact: true })
+  await targetLink.first().waitFor({ state: 'visible' })
+  assert.equal(await targetLink.count(), 1, `搜尋結果不是唯一列：${name}`)
+  const targetRow = page.getByRole('row').filter({ hasText: name })
+  assert.equal(await targetRow.count(), 1, `搜尋結果不在唯一列：${name}`)
+  return targetLink.first()
 }
 const openSheetByName = async (page, name) => {
   await tab(page, '查驗單')
-  await searchSheets(page, name)
-  await page.getByText(name, { exact: true }).first().click()
+  const targetLink = await searchSheets(page, name)
+  const targetHref = await targetLink.getAttribute('href')
+  assert.ok(targetHref, `搜尋結果沒有詳情連結：${name}`)
+  const targetPath = new URL(targetHref, page.url()).pathname
+  const detailNavigation = page.waitForURL(
+    (url) => url.pathname === targetPath,
+  )
+  await targetLink.click()
+  await detailNavigation
   await page.getByRole('heading', { name }).waitFor()
 }
 
