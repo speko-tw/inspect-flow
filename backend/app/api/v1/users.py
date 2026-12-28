@@ -429,25 +429,56 @@ def _ensure_general_user_target(actor: User, target: User) -> None:
 
 
 _REACTIVATION_NEEDS_ADMIN_MESSAGE = "此人具有管理權，請洽系統管理員恢復"
+_PENDING_NEEDS_ADMIN_MESSAGE = (
+    "此帳號具有管理權，請洽系統管理員處理臨時密碼或更正 Email"
+)
+
+
+def _holds_management_right(target: User) -> bool:
+    """目標是 Admin 或持有任一全域管理權。"""
+    return (
+        target.is_admin
+        or target.can_manage_people
+        or target.can_manage_all_projects
+        or target.can_manage_templates
+    )
+
+
+def _ensure_admin_for_rights_holder(
+    actor: User, target: User, code: ErrorCode, message: str
+) -> None:
+    """持有管理權的人，相關敏感操作只有 Admin 可做（負責人裁定 9 的
+    同一道檢查，重新啟用與待接受帳號共用）。
+    """
+    if actor.is_admin or not _holds_management_right(target):
+        return
+    raise APIError(code, 403, details=[message])
 
 
 def _ensure_reactivation_allowed(actor: User, target: User) -> None:
     """人員管理者可重新啟用一般人員（負責人裁定 9）；被啟用者是 Admin
     或持有任一管理權時只有 Admin 可以。
     """
-    if actor.is_admin:
+    _ensure_admin_for_rights_holder(
+        actor,
+        target,
+        ErrorCode.USER_REACTIVATION_REQUIRES_ADMIN,
+        _REACTIVATION_NEEDS_ADMIN_MESSAGE,
+    )
+
+
+def _ensure_pending_account_change_allowed(actor: User, target: User) -> None:
+    """待接受邀請的帳號若已持有管理權，改用臨時密碼與更正 Email 後
+    重寄邀請只限 Admin（協調者判斷，非負責人裁定；比照重新啟用）。
+    """
+    if not invitations.is_pending(target):
         return
-    if (
-        target.is_admin
-        or target.can_manage_people
-        or target.can_manage_all_projects
-        or target.can_manage_templates
-    ):
-        raise APIError(
-            ErrorCode.USER_REACTIVATION_REQUIRES_ADMIN,
-            403,
-            details=[_REACTIVATION_NEEDS_ADMIN_MESSAGE],
-        )
+    _ensure_admin_for_rights_holder(
+        actor,
+        target,
+        ErrorCode.USER_PENDING_MANAGEMENT_REQUIRES_ADMIN,
+        _PENDING_NEEDS_ADMIN_MESSAGE,
+    )
 
 
 def _resolve_restore(
@@ -936,6 +967,8 @@ def edit_user(
     pending_email = _pending_email_request(user, fields)
     if pending_email is not None:
         fields.pop("email")
+    if _changes_email(user, fields):
+        _ensure_pending_account_change_allowed(actor, user)
     # AUT-R60：尚未接受邀請的人還沒有本人可確認，誤植的信箱直接更正，
     # 並作廢舊邀請、向新信箱重寄。
     old_email = user.email
@@ -976,6 +1009,14 @@ def edit_user(
         return _serialize_user_page(db, [updated])[0]
     except _USER_BUSINESS_ERRORS as exc:
         raise _user_error(exc) from exc
+
+
+def _changes_email(user: User, fields: dict[str, Any]) -> bool:
+    """請求是否把信箱改成與現值不同的值。"""
+    raw = fields.get("email")
+    if not isinstance(raw, str):
+        return False
+    return raw.strip().lower() != (user.email or "").lower()
 
 
 def _pending_email_request(user: User, fields: dict[str, Any]) -> str | None:
@@ -1126,6 +1167,7 @@ def switch_invitation_to_temporary_password(
     actor = get_current_operator(db)
     user = _get_user(db, user_id)
     user = _lock_general_user_target(db, actor, user)
+    _ensure_pending_account_change_allowed(actor, user)
     password = _temporary_password()
     write_call(
         lambda: invitations.switch_to_temporary_password(db, user, password),

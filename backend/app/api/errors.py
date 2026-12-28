@@ -437,6 +437,11 @@ class ErrorCode(DescribedStrEnum):
         "Only an admin can reactivate a person who holds a management "
         "right or is an admin.",
     )
+    USER_PENDING_MANAGEMENT_REQUIRES_ADMIN = (
+        "user.pending_management_requires_admin",
+        "Only an admin can switch a pending account that holds a "
+        "management right to a temporary password or correct its email.",
+    )
     MODULE_PERMISSION_EXTERNAL_NOT_ALLOWED = (
         "module_permission.external_not_allowed",
         "This permission cannot be granted to external collaborators.",

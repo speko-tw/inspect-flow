@@ -58,6 +58,7 @@ export function InvitationPanel({
   busy,
   error,
   errorNeedsConfirmation = false,
+  fallbackNeedsAdmin = false,
   onCheckStatus,
   onSend,
   onRevoke,
@@ -67,6 +68,8 @@ export function InvitationPanel({
   busy: boolean
   error?: string | null
   errorNeedsConfirmation?: boolean
+  /** 帳號已持有管理權而操作者不是系統管理員：隱藏改用臨時密碼。 */
+  fallbackNeedsAdmin?: boolean
   onCheckStatus?: () => Promise<void>
   onSend: () => Promise<void>
   onRevoke: () => Promise<void>
@@ -124,15 +127,22 @@ export function InvitationPanel({
         >
           撤銷邀請
         </button>
-        <button
-          className="btn btn-danger-outline"
-          disabled={busy || errorNeedsConfirmation}
-          onClick={() => setPending('fallback')}
-          type="button"
-        >
-          改用臨時密碼
-        </button>
+        {fallbackNeedsAdmin ? null : (
+          <button
+            className="btn btn-danger-outline"
+            disabled={busy || errorNeedsConfirmation}
+            onClick={() => setPending('fallback')}
+            type="button"
+          >
+            改用臨時密碼
+          </button>
+        )}
       </div>
+      {fallbackNeedsAdmin ? (
+        <p className="field-hint">
+          此帳號具有管理權，改用臨時密碼請找系統管理員。
+        </p>
+      ) : null}
       {pending === 'revoke' ? (
         <ConfirmBox
           busy={busy}
