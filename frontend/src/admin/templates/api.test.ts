@@ -5,9 +5,13 @@ import {
   deleteTemplateItem,
   getSystemTemplates,
   updateTemplateItem,
+  TemplateWriteTimeoutError,
 } from './api'
 
-afterEach(() => vi.unstubAllGlobals())
+afterEach(() => {
+  vi.useRealTimers()
+  vi.unstubAllGlobals()
+})
 
 describe('template API', () => {
   it('reads all system templates using cursor pagination', async () => {
@@ -70,4 +74,34 @@ describe('template API', () => {
     expect(fetchMock.mock.calls[0][1]?.body).toBe(JSON.stringify(item))
     expect(fetchMock.mock.calls[1][1]?.body).toBe(JSON.stringify(item))
   })
+})
+
+it('template writes use the deadline and do not retry after timeout', async () => {
+  vi.useFakeTimers()
+  const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+    void input
+    void init
+    return new Promise<Response>(() => undefined)
+  })
+  vi.stubGlobal('fetch', fetchMock)
+  const pending = createTemplateItem({
+    system_id: 'system-1',
+    sequence: 1,
+    title: '管路',
+    instruction: '',
+    inspection_points: [],
+  })
+  const rejected = expect(pending).rejects.toBeInstanceOf(
+    TemplateWriteTimeoutError,
+  )
+
+  await vi.advanceTimersByTimeAsync(30_000)
+  await rejected
+
+  expect(fetchMock).toHaveBeenCalledTimes(1)
+  expect(fetchMock.mock.calls[0][1]?.signal).toBeInstanceOf(AbortSignal)
+  expect((fetchMock.mock.calls[0][1]?.signal as AbortSignal).aborted).toBe(
+    true,
+  )
+  expect(vi.getTimerCount()).toBe(0)
 })

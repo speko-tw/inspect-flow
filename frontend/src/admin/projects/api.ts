@@ -4,6 +4,11 @@ import type { ProjectLifecycleState } from '../../projects/lifecycle'
 import { notifyProjectMembershipChanged } from '../../projects/membershipEvents'
 import { listAllPages, request, type Page } from '../api'
 import { CANDIDATE_PAGE_SIZE } from './candidatePageSize'
+import {
+  ADMIN_REQUEST_DEADLINE_MS,
+  withReadDeadline,
+  withRequestDeadline,
+} from '../requestDeadline'
 export { listMyProjects } from '../../projects/myProjects'
 export type { MyProject } from '../../projects/myProjects'
 
@@ -111,6 +116,56 @@ export interface CandidatePage {
   hasMore: boolean
 }
 
+/** 專案三種主要寫入共用 30 秒期限；逾時後需先核對結果。 */
+export const PROJECT_WRITE_TIMEOUT_MS = ADMIN_REQUEST_DEADLINE_MS
+
+/** 專案寫入超時只代表結果未知，不能推論伺服器沒有完成。 */
+export class ProjectWriteTimeoutError extends Error {
+  constructor() {
+    super('專案寫入逾時，結果尚未確認。')
+    this.name = 'ProjectWriteTimeoutError'
+  }
+}
+
+/** 專案讀取確認逾時；原寫入結果仍按各頁的不確定狀態處理。 */
+export class ProjectReadTimeoutError extends Error {
+  constructor() {
+    super('讀取確認逾時。')
+    this.name = 'ProjectReadTimeoutError'
+  }
+}
+
+/** 專案頁共用期限；逾時後忽略不支援 abort 的 fetch 晚到結果。 */
+export function requestProjectWrite<T>(
+  path: string,
+  init: RequestInit,
+): Promise<T> {
+  return withRequestDeadline(
+    (signal) => request<T>(path, { ...init, signal }),
+    () => new ProjectWriteTimeoutError(),
+    PROJECT_WRITE_TIMEOUT_MS,
+  )
+}
+
+/**
+ * 等待專案頁必要的讀取確認；期限到後忽略 fetch 不支援 abort 的晚到結果。
+ *
+ * @param read - 既有讀取請求。
+ * @param onTimeout - 可用時中止仍在執行的讀取。
+ * @returns 讀取結果，或期限到達時的明確錯誤。
+ */
+export function withProjectReadDeadline<T>(
+  read: Promise<T>,
+  onTimeout?: () => void,
+): Promise<T> {
+  return withReadDeadline(
+    read,
+    () => new ProjectReadTimeoutError(),
+    onTimeout,
+    PROJECT_WRITE_TIMEOUT_MS,
+  )
+}
+
 export const DUPLICATE_CODE_WARNING = 'project_code.duplicate'
 
 export function hasDuplicateCodeWarning(project: Project): boolean {
@@ -134,29 +189,35 @@ export function listProjectsPage(
   return request(`/projects?${params.toString()}`)
 }
 
-export function getProject(id: string): Promise<Project> {
-  return request(`/projects/${id}`)
+export function getProject(
+  id: string,
+  signal?: AbortSignal,
+): Promise<Project> {
+  return request(`/projects/${id}`, signal ? { signal } : undefined)
 }
 
 export function createProject(input: ProjectInput): Promise<Project> {
-  return request('/projects', {
+  return requestProjectWrite('/projects', {
     method: 'POST',
     body: JSON.stringify(input),
   })
 }
 
 /** DOM-R76：登記表中的本公司角色，依登記順序。 */
-export function listCompanyRoles(): Promise<CompanyRole[]> {
-  return request<{ items: CompanyRole[] }>('/project-company-roles').then(
-    (page) => page.items,
-  )
+export function listCompanyRoles(
+  signal?: AbortSignal,
+): Promise<CompanyRole[]> {
+  return request<{ items: CompanyRole[] }>(
+    '/project-company-roles',
+    signal ? { signal } : undefined,
+  ).then((page) => page.items)
 }
 
 export function updateProject(
   id: string,
   input: ProjectUpdateInput,
 ): Promise<Project> {
-  return request(`/projects/${id}`, {
+  return requestProjectWrite(`/projects/${id}`, {
     method: 'PATCH',
     body: JSON.stringify(input),
   })

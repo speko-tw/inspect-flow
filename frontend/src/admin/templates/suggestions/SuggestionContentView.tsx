@@ -1,9 +1,9 @@
 import { displayTitle, standardText, type SuggestionContent } from './content'
 
 /**
- * 唯讀呈現一版建議內容（TPL-R30、TPL-R32）：項目、項次、標準、實測
- * 欄位定義與照片需求。`idPrefix` 讓比較頁能用穩定項次識別跳轉到同一
- * 項次（TPL-AC36）；新增或刪除的缺側跳到項目內容本身。
+ * 唯讀呈現一版建議內容（TPL-R30、TPL-R32）：項目、檢查項目、標準、實測
+ * 欄位定義與照片需求。`idPrefix` 讓比較頁能用穩定檢查項目識別跳轉到同一
+ * 檢查項目（TPL-AC36）；新增或刪除的缺側跳到項目內容本身。
  */
 export function SuggestionContentView({
   content,
@@ -28,9 +28,9 @@ export function SuggestionContentView({
             tabIndex={idPrefix ? -1 : undefined}
           >
             <h5>
-              項次 {point.sequence}：{point.title.trim() || '（未填標題）'}
+              檢查項目 {point.sequence}：{point.title.trim() || '（未填標題）'}
             </h5>
-            <p>{point.instruction.trim() || '未填寫項次說明'}</p>
+            <p>{point.instruction.trim() || '未填寫檢查項目說明'}</p>
             <dl>
               <dt>檢查標準</dt>
               <dd>{standardText(point)}</dd>

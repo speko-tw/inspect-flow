@@ -159,8 +159,8 @@ export function PointGrid({
   onBlurValidate,
   onFocusError,
 }: PointGridProps) {
-  const itemTerm = sheetFormat ? '檢查項目' : '項次'
-  const pointTerm = sheetFormat ? '檢查項目' : '查核項次'
+  const itemTerm = '檢查項目'
+  const pointTerm = '檢查項目'
   const [savedMode] = useState<GridMode | null>(() => readGridMode())
   const [preferredMode, setPreferredMode] = useState<GridMode>(
     savedMode ?? (matchesTableMode() ? 'table' : 'strip'),
@@ -498,12 +498,12 @@ export function PointGrid({
     <section
       ref={gridRef}
       className="point-grid"
-      aria-label={sheetFormat ? '檢查項目表格' : '查核項次表格'}
+      aria-label="檢查項目表格"
       data-point-mode={mode}
     >
       <div className="point-grid__heading">
         <div className="point-grid__title">
-          <h2>{sheetFormat ? '檢查項目' : pointTerm}</h2>
+          <h2>{pointTerm}</h2>
           <span className="point-grid__count" aria-live="polite">
             已填 {count}／{MAX_INSPECTION_POINTS}
           </span>
@@ -564,7 +564,7 @@ export function PointGrid({
           onClick={addRow}
           disabled={atLimit}
         >
-          {sheetFormat ? '＋ 加一個項目' : '再填一個項次'}
+          {sheetFormat ? '＋ 加一個檢查項目' : '再填一個檢查項目'}
         </button>
         <button
           className="point-grid__paste-action"

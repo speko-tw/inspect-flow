@@ -7,7 +7,7 @@ import {
   within,
 } from '@testing-library/react'
 import { Route, Routes, useLocation, type InitialEntry } from 'react-router'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { CurrentUserProvider } from '../../../auth/useCurrentUser'
 import { HttpError } from '../../../http'
@@ -20,6 +20,10 @@ import {
   type SuggestionDetail,
   type SuggestionRevision,
 } from './api'
+import {
+  clearSuggestionWriteLock,
+  SuggestionWriteTimeoutError,
+} from './deadline'
 import {
   event,
   IDS,
@@ -34,6 +38,11 @@ import { SUGGESTION_BASE, type SuggestionMode } from './paths'
 import SuggestionEditPage from './SuggestionEditPage'
 
 vi.mock('./api')
+
+beforeEach(() => {
+  window.sessionStorage.clear()
+  clearSuggestionWriteLock(IDS.suggestion)
+})
 
 function Probe() {
   const location = useLocation()
@@ -103,7 +112,7 @@ function returnedCase(revised = false) {
   }
 }
 
-const titleInput = () => screen.getByLabelText(/查核項目名稱/)
+const titleInput = () => screen.getByLabelText(/檢查表名稱/)
 
 afterEach(() => {
   // 先卸載畫面，避免還在跑的效果在 mock 被重設後呼叫到空實作。
@@ -124,6 +133,12 @@ describe('TPL-R32 審核者修改待審內容', () => {
       ),
     )
     await screen.findByText(/目前已存第 1 版；本次修改另存新版本/)
+    const editor = screen.getByRole('form', { name: '檢查表編輯器' })
+    expect(editor.querySelector('.tpl-editor-footer')).toBeNull()
+    expect(
+      editor.querySelector('.tpl-editor-library-actions'),
+    ).toBeInTheDocument()
+    expect(editor.querySelector('fieldset')).toBeEnabled()
     fireEvent.change(titleInput(), { target: { value: '鋼筋綁紮通用版' } })
     fireEvent.click(screen.getByRole('button', { name: '儲存新版本' }))
     await screen.findByText('詳情頁')
@@ -198,10 +213,80 @@ describe('TPL-R32 審核者修改待審內容', () => {
     const summary = await screen.findByRole('alert')
     expect(summary).toHaveTextContent('尚有 1 處要修正')
     expect(
-      within(summary).getByRole('button', { name: '請填寫查核項目名稱' }),
+      within(summary).getByRole('button', { name: '請填寫檢查表名稱' }),
     ).toBeVisible()
     await waitFor(() => expect(titleInput()).toHaveFocus())
     expect(saveRevision).not.toHaveBeenCalled()
+  })
+
+  it('保存逾時保留草稿並在 fresh GET 前阻止第二次寫入', async () => {
+    const { detail, revisions } = pendingCase()
+    vi.mocked(saveRevision).mockRejectedValue(
+      new SuggestionWriteTimeoutError(),
+    )
+    renderEdit('review', WU.id, detail, revisions)
+    await screen.findByText(/目前已存第 1 版/)
+    fireEvent.change(titleInput(), { target: { value: '保留中的草稿' } })
+    fireEvent.click(screen.getByRole('button', { name: '儲存新版本' }))
+    const lock = await screen.findByRole('region', { name: '寫入結果核對' })
+    expect(lock).toHaveTextContent('保留目前草稿')
+    expect(titleInput()).toHaveValue('保留中的草稿')
+    const save = screen.getByRole('button', { name: '儲存新版本' })
+    expect(save).toBeDisabled()
+    fireEvent.click(save)
+    expect(saveRevision).toHaveBeenCalledTimes(1)
+    fireEvent.click(
+      within(lock).getByRole('button', { name: '重新讀取最新建議資料' }),
+    )
+    expect(
+      await screen.findByText('已重新讀取最新建議資料，請核對後再操作。'),
+    ).toBeVisible()
+    expect(titleInput()).toHaveValue('保留中的草稿')
+    expect(save).toBeEnabled()
+    expect(saveRevision).toHaveBeenCalledTimes(1)
+  })
+
+  it('核對後狀態已被處理時保留未存草稿供唯讀查看', async () => {
+    const { detail, revisions } = returnedCase()
+    vi.mocked(saveRevision).mockRejectedValue(
+      new SuggestionWriteTimeoutError(),
+    )
+    renderEdit('mine', LIN.id, detail, revisions)
+    await screen.findByText(/目前已存第 1 版/)
+    fireEvent.change(titleInput(), { target: { value: '仍要保留的草稿' } })
+    fireEvent.click(screen.getByRole('button', { name: '儲存新版本' }))
+    const lock = await screen.findByRole('region', { name: '寫入結果核對' })
+
+    const freshRevision = makeRevision(2, {
+      content: makeContent({ title: '伺服器已處理的版本' }),
+    })
+    const fresh = makeDetail({
+      status: 'APPROVED',
+      current_revision: freshRevision,
+      current_revision_id: freshRevision.id,
+      revision_no: freshRevision.revision_no,
+    })
+    vi.mocked(getSuggestion).mockResolvedValue(fresh)
+    vi.mocked(listRevisions).mockResolvedValue([freshRevision])
+    fireEvent.click(
+      within(lock).getByRole('button', { name: '重新讀取最新建議資料' }),
+    )
+
+    expect(
+      await screen.findByText(
+        '這件建議已由其他人處理；未儲存草稿保留在下方供查看與複製，目前不能再儲存。',
+      ),
+    ).toBeVisible()
+    const draftCopy = screen.getByRole('textbox', {
+      name: '未儲存草稿（唯讀，可複製）',
+    })
+    expect(draftCopy).toHaveAttribute('readonly')
+    const copyableText = (draftCopy as HTMLTextAreaElement).value
+    expect(copyableText).toContain('仍要保留的草稿')
+    expect(copyableText).toContain('檢查項目 1：鋼筋間距')
+    expect(copyableText).toContain('間距（number、mm）')
+    expect(screen.queryByRole('button', { name: '儲存新版本' })).toBeNull()
+    expect(saveRevision).toHaveBeenCalledTimes(1)
   })
 
   it('後端 422 把錯誤貼在對應欄位並保留草稿', async () => {
@@ -275,7 +360,7 @@ describe('TPL-R32 審核者修改待審內容', () => {
       target: { value: '3' },
     })
     fireEvent.click(screen.getAllByRole('button', { name: '下移欄位' })[0])
-    fireEvent.click(screen.getAllByRole('button', { name: '下移項次' })[0])
+    fireEvent.click(screen.getAllByRole('button', { name: '下移檢查項目' })[0])
     fireEvent.click(screen.getByRole('button', { name: '儲存新版本' }))
     await screen.findByText('詳情頁')
     const content = vi.mocked(saveRevision).mock.calls[0][1]
@@ -299,7 +384,7 @@ describe('TPL-R32 審核者修改待審內容', () => {
     ])
   })
 
-  it('「修改名稱」捷徑：焦點直達名稱、其他項次收合，之後可手動展開', async () => {
+  it('「修改名稱」捷徑：焦點直達名稱、其他檢查項目收合，之後可手動展開', async () => {
     const { detail, revisions } = pendingCase()
     renderEdit('review', WU.id, detail, revisions, '?rename=1&focus=title')
     await screen.findByText(/目前已存第 1 版/)
@@ -309,7 +394,7 @@ describe('TPL-R32 審核者修改待審內容', () => {
         0,
       ),
     )
-    const summary = screen.getAllByText(/項次 1：/)[0]
+    const summary = screen.getAllByText(/檢查項目 1：/)[0]
     fireEvent.click(summary)
     await waitFor(() =>
       expect(document.querySelectorAll('.tpl-point-card[open]')).toHaveLength(
@@ -426,7 +511,7 @@ describe('TPL-R36 提議人修改退回件', () => {
     fireEvent.click(screen.getByRole('button', { name: '儲存新版本' }))
     expect(
       await screen.findByText(
-        /已沒有來源專案的查核項目編輯權限，不能修改建議/,
+        /你已沒有來源專案的檢查表編輯權限，不能修改建議/,
       ),
     ).toBeVisible()
     expect(titleInput()).toHaveValue('想改的名稱')
@@ -439,7 +524,7 @@ describe('TPL-R36 提議人修改退回件', () => {
       await screen.findByRole('heading', { name: '目前不能修改這件建議' }),
     ).toBeVisible()
     expect(screen.getByRole('status')).toHaveTextContent('待審期間只能撤回')
-    expect(screen.queryByLabelText(/查核項目名稱/)).toBeNull()
+    expect(screen.queryByLabelText(/檢查表名稱/)).toBeNull()
   })
 
   it('不是提議人本人不能修改別人的退回件', async () => {
@@ -459,7 +544,7 @@ describe('TPL-R36 提議人修改退回件', () => {
   })
 })
 
-it('#1254 R1 審核建議貼上後項次存在且實際儲存新版', async () => {
+it('#1254 R1 審核建議貼上後檢查項目存在且實際儲存新版', async () => {
   const { detail, revisions } = pendingCase()
   vi.mocked(saveRevision).mockResolvedValue(saveResult(makeRevision(2)))
   renderEdit('review', WU.id, detail, revisions)
@@ -468,7 +553,7 @@ it('#1254 R1 審核建議貼上後項次存在且實際儲存新版', async () =
   fireEvent.change(within(dialog).getByLabelText('貼上表格資料內容'), {
     target: { value: '檢查項目\t檢查標準\t照片至少\nDEMO 新管路\t無漏水\t5' },
   })
-  fireEvent.click(within(dialog).getByRole('button', { name: '加入項次' }))
+  fireEvent.click(within(dialog).getByRole('button', { name: '加入檢查項目' }))
   expect(screen.getByDisplayValue('DEMO 新管路')).toBeInTheDocument()
   fireEvent.click(screen.getByRole('button', { name: '儲存新版本' }))
   await waitFor(() => expect(saveRevision).toHaveBeenCalled())

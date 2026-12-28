@@ -995,13 +995,13 @@ describe('admin user and company pages', () => {
       await within(navigation).findByRole('button', { name: '護欄' }),
     )
     expect(
-      await screen.findByRole('button', { name: '新增查核項目' }),
+      await screen.findByRole('button', { name: '新增檢查表' }),
     ).toBeInTheDocument()
     fireEvent.click(
       await within(navigation).findByRole('button', { name: '欄杆尺寸' }),
     )
     expect(
-      await screen.findByRole('button', { name: '編輯查核項目' }),
+      await screen.findByRole('button', { name: '編輯檢查表' }),
     ).toBeInTheDocument()
   })
 
@@ -2851,13 +2851,12 @@ describe('admin user and company pages', () => {
     })
     vi.stubGlobal('fetch', fetchMock)
     renderAdmin('/projects/project-1/checklists', false)
-    // 新清單：名稱是連到編輯頁的連結，沒有修改權時列內按鈕叫「查看」。
+    // 新清單：唯讀成員留在專案頁框內看無權限頁。
     expect(
       await screen.findByRole('button', { name: '查看' }),
     ).toBeInTheDocument()
     onEditor = true
     fireEvent.click(await screen.findByRole('link', { name: '混凝土表面' }))
-    // 檢查表編輯頁只給有編輯權的人；唯讀成員留在專案頁框內，看到無權限頁。
     expect(
       await screen.findByRole('heading', { name: '無權限' }),
     ).toBeInTheDocument()

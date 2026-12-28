@@ -26,7 +26,7 @@ type Side = 'before' | 'after'
 /**
  * 管理者比較相鄰兩版（TPL-R32、TPL-AC36）。差異由後端依穩定邏輯
  * 識別判定，前端只格式化呈現；非相鄰的兩版不提供選項，也不會送出請求。手機寬度預設收合
- * 兩份完整內容，先看差異摘要，再按「看前版／看後版」跳到同一項次。
+ * 兩份完整內容，先看差異摘要，再按「看前版／看後版」跳到同一檢查項目。
  */
 export default function SuggestionComparePage() {
   const { suggestionId = '' } = useParams()

@@ -11,6 +11,7 @@ import {
   Route,
   Routes,
   useLocation,
+  useNavigate,
   type InitialEntry,
 } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -35,6 +36,10 @@ import {
   type SuggestionDetail,
   type SuggestionRevision,
 } from './api'
+import {
+  clearSuggestionWriteLock,
+  SuggestionWriteTimeoutError,
+} from './deadline'
 import {
   makeContent,
   event,
@@ -152,6 +157,8 @@ function returned(revisedTo = 1) {
 }
 
 beforeEach(() => {
+  window.sessionStorage.clear()
+  clearSuggestionWriteLock(IDS.suggestion)
   vi.mocked(getPendingCount).mockResolvedValue({ pending_count: 2 })
   vi.mocked(listTemplateCategories).mockResolvedValue([
     { id: 'cat-building', name: '建築工程' },
@@ -266,13 +273,13 @@ describe('TPL-R31 重送條件（提議人）', () => {
     const summary = await screen.findByRole('alert')
     expect(summary).toHaveTextContent('此版尚未送審，請完成以下欄位')
     expect(
-      within(summary).getByRole('link', { name: '請填寫查核項目名稱' }),
+      within(summary).getByRole('link', { name: '請填寫檢查表名稱' }),
     ).toHaveAttribute(
       'href',
       `/settings/template-suggestions/${IDS.suggestion}/edit?focus=title`,
     )
     expect(
-      within(summary).getByRole('link', { name: '請填寫項次標題' }),
+      within(summary).getByRole('link', { name: '請填寫檢查項目標題' }),
     ).toBeVisible()
     expect(screen.queryByRole('group', { name: '確認重新送審' })).toBeNull()
     expect(submitSuggestion).not.toHaveBeenCalled()
@@ -307,7 +314,7 @@ describe('TPL-R31 重送條件（提議人）', () => {
       ).getByRole('button', { name: '確認重新送審' }),
     )
     expect(await screen.findByRole('alert')).toHaveTextContent(
-      '已沒有來源專案的查核項目編輯權限，不能重新送審',
+      '你已沒有來源專案的檢查表編輯權限，不能重新送審；仍可查看歷程或撤回。',
     )
     // 確認框關閉後，修改與重送入口停用，撤回仍在。
     fireEvent.click(screen.getByRole('button', { name: '取消' }))
@@ -495,7 +502,7 @@ describe('TPL-R33 管理者審核', () => {
     await chooseTarget()
     fireEvent.click(screen.getByRole('link', { name: '修改建議內容' }))
     await screen.findByText(/目前已存第 2 版/)
-    fireEvent.change(screen.getByLabelText(/查核項目名稱/), {
+    fireEvent.change(screen.getByLabelText(/檢查表名稱/), {
       target: { value: '修改後保留目標' },
     })
     const saved = makeRevision(3, {
@@ -516,14 +523,9 @@ describe('TPL-R33 管理者審核', () => {
     ).toBeGreaterThan(0)
   })
 
-  it.each([
-    { position: '上方', index: 0, dirty: false },
-    { position: '下方', index: 1, dirty: false },
-    { position: '上方', index: 0, dirty: true },
-    { position: '下方', index: 1, dirty: true },
-  ])(
-    '$position 取消修改保留目的地（未儲存變更：$dirty）',
-    async ({ index, dirty }) => {
+  it.each([false, true])(
+    '底列取消修改保留目的地（未儲存變更：$dirty）',
+    async (dirty) => {
       const latest = makeRevision(2)
       load(makeDetail({ current_revision: latest }), [makeRevision(1), latest])
       renderReviewFlow()
@@ -531,11 +533,11 @@ describe('TPL-R33 管理者審核', () => {
       fireEvent.click(screen.getByRole('link', { name: '修改建議內容' }))
       await screen.findByText(/目前已存第 2 版/)
       if (dirty) {
-        fireEvent.change(screen.getByLabelText(/查核項目名稱/), {
+        fireEvent.change(screen.getByLabelText(/檢查表名稱/), {
           target: { value: '取消時不應保存的草稿' },
         })
       }
-      fireEvent.click(screen.getAllByRole('link', { name: '取消修改' })[index])
+      fireEvent.click(screen.getByRole('link', { name: '取消修改' }))
       if (dirty) {
         fireEvent.click(
           within(
@@ -769,6 +771,130 @@ describe('TPL-R33 管理者審核', () => {
   })
 })
 
+describe('寫入逾時後先重讀才可再次操作', () => {
+  it.each(['resubmit', 'withdraw'] as const)(
+    '%s timeout 保留鎖；fresh GET 成功後只顯示核對訊息',
+    async (action) => {
+      const source = action === 'resubmit' ? returned(2) : null
+      const detail = source?.detail ?? makeDetail({ status: 'PENDING' })
+      load(detail, source?.revisions ?? [detail.current_revision])
+      if (action === 'resubmit') {
+        vi.mocked(submitSuggestion).mockRejectedValue(
+          new SuggestionWriteTimeoutError(),
+        )
+      } else {
+        vi.mocked(withdrawSuggestion).mockRejectedValue(
+          new SuggestionWriteTimeoutError(),
+        )
+      }
+      renderDetail('mine', LIN.id)
+      const triggerName = action === 'resubmit' ? '重新送審' : '撤回建議'
+      const confirmName = action === 'resubmit' ? '確認重新送審' : '確認撤回'
+      fireEvent.click(await screen.findByRole('button', { name: triggerName }))
+      fireEvent.click(await screen.findByRole('button', { name: confirmName }))
+      expect(
+        await screen.findByRole('region', { name: '寫入結果核對' }),
+      ).toBeVisible()
+      const lockedTrigger = screen.getByRole('button', { name: triggerName })
+      expect(lockedTrigger).toBeDisabled()
+      expect(
+        action === 'resubmit' ? submitSuggestion : withdrawSuggestion,
+      ).toHaveBeenCalledTimes(1)
+      fireEvent.click(
+        screen.getByRole('button', { name: '重新讀取最新建議資料' }),
+      )
+      expect(
+        await screen.findByText('已重新讀取最新建議資料，請核對後再操作。'),
+      ).toBeVisible()
+      expect(lockedTrigger).toBeEnabled()
+      expect(
+        action === 'resubmit' ? submitSuggestion : withdrawSuggestion,
+      ).toHaveBeenCalledTimes(1)
+    },
+  )
+})
+
+describe('詳情一般重讀的路由身分', () => {
+  it('A 的舊重讀晚回時不覆寫已切換的 B', async () => {
+    const first = makeDetail()
+    const lateRevision = makeRevision(2, {
+      content: makeContent({ title: '晚到的 A 內容' }),
+    })
+    const lateA = makeDetail({
+      status: 'WITHDRAWN',
+      current_revision: lateRevision,
+    })
+    const bRevision = makeRevision(1, {
+      content: makeContent({ title: 'B 的範本建議' }),
+    })
+    const detailB = makeDetail({
+      id: 'suggestion-b',
+      current_revision: bRevision,
+    })
+    let resolveLateA: (value: SuggestionDetail) => void = () => {}
+    const deferredA = new Promise<SuggestionDetail>((resolve) => {
+      resolveLateA = resolve
+    })
+    let readsA = 0
+    vi.mocked(getSuggestion).mockImplementation((id) => {
+      if (id === IDS.suggestion && readsA++ === 1) return deferredA
+      return Promise.resolve(id === 'suggestion-b' ? detailB : first)
+    })
+    vi.mocked(listRevisions).mockImplementation(async (id) =>
+      id === 'suggestion-b' ? [bRevision] : [first.current_revision],
+    )
+    vi.mocked(withdrawSuggestion).mockResolvedValue(first)
+
+    function SwitchToB() {
+      const navigate = useNavigate()
+      return (
+        <button
+          onClick={() => navigate(`${SUGGESTION_BASE.mine}/suggestion-b`)}
+        >
+          切到 B
+        </button>
+      )
+    }
+
+    render(
+      <CurrentUserProvider
+        value={{ user: currentUserFixture({ id: LIN.id }), clear: vi.fn() }}
+      >
+        <MemoryRouter
+          initialEntries={[`${SUGGESTION_BASE.mine}/${IDS.suggestion}`]}
+        >
+          <SwitchToB />
+          <Routes>
+            <Route
+              element={<SuggestionDetailPage mode="mine" />}
+              path={`${SUGGESTION_BASE.mine}/:suggestionId`}
+            />
+          </Routes>
+        </MemoryRouter>
+      </CurrentUserProvider>,
+    )
+
+    fireEvent.click(await screen.findByRole('button', { name: '撤回建議' }))
+    fireEvent.click(await screen.findByRole('button', { name: '確認撤回' }))
+    await waitFor(() => expect(getSuggestion).toHaveBeenCalledTimes(2))
+    fireEvent.click(screen.getByRole('button', { name: '切到 B' }))
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'B 的範本建議' }),
+    ).toBeVisible()
+
+    resolveLateA(lateA)
+    await waitFor(() =>
+      expect(
+        screen.getByRole('heading', { level: 1, name: 'B 的範本建議' }),
+      ).toBeVisible(),
+    )
+    expect(screen.queryByText('晚到的 A 內容')).toBeNull()
+    expect(
+      screen.queryByText('已撤回第 2 版建議，內容與歷程保留。'),
+    ).toBeNull()
+  })
+})
+
 describe('讀取失敗與權限', () => {
   it('404 顯示找不到、403 顯示無權限，不洩漏內容', async () => {
     vi.mocked(getSuggestion).mockRejectedValue(new HttpError(404))
@@ -859,4 +985,35 @@ describe('建議確認框焦點（#822）', () => {
       await waitFor(() => expect(screen.getByRole('status')).toHaveFocus())
     })
   }
+
+  it.each([{ action: actions[2] }, { action: actions[3] }])(
+    '$action timeout 後鎖住審核寫入，重新讀取前不重送',
+    async ({ action }) => {
+      const { box } = await openAction(action)
+      if (action[0] === 'approve') {
+        vi.mocked(approveSuggestion).mockRejectedValue(
+          new SuggestionWriteTimeoutError(),
+        )
+      } else {
+        vi.mocked(returnSuggestion).mockRejectedValue(
+          new SuggestionWriteTimeoutError(),
+        )
+      }
+      fireEvent.click(within(box).getByRole('button', { name: action[3] }))
+      await screen.findByRole('region', { name: '寫入結果核對' })
+      const trigger = screen.getByRole('button', { name: action[1] })
+      expect(trigger).toBeDisabled()
+      const write =
+        action[0] === 'approve' ? approveSuggestion : returnSuggestion
+      expect(write).toHaveBeenCalledTimes(1)
+      fireEvent.click(
+        screen.getByRole('button', { name: '重新讀取最新建議資料' }),
+      )
+      expect(
+        await screen.findByText('已重新讀取最新建議資料，請核對後再操作。'),
+      ).toBeVisible()
+      expect(trigger).toBeEnabled()
+      expect(write).toHaveBeenCalledTimes(1)
+    },
+  )
 })

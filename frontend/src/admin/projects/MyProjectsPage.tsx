@@ -6,7 +6,7 @@ import { Notice } from '../../ui/Notice'
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router'
 
-import { DataTable, EmptyState, Tag } from '../../components'
+import { DataTable, EmptyState, RowActions, Tag } from '../../components'
 import { projectDate } from './projectPresentation'
 import { managementErrorMessage } from '../api'
 import { ROUTES } from '../../routes'
@@ -125,7 +125,9 @@ export default function MyProjectsPage({
       )}
       {state.kind === 'ready' && state.projects.length > 0 && (
         <div>
-          <label className="project-archive-filter">
+          <label
+            className={`project-archive-filter${showArchived ? ' is-selected' : ''}`}
+          >
             <input
               type="checkbox"
               checked={showArchived}
@@ -154,10 +156,11 @@ export default function MyProjectsPage({
             {
               key: 'project',
               label: '專案',
+              card: 'title',
               render: (project) => (
                 <>
                   <Tag className="project-code">{project.project_code}</Tag>
-                  <h2>{project.name}</h2>
+                  <h2 data-audit-name>{project.name}</h2>
                   <ProjectLifecycleBadge state={project.lifecycle_state} />
                   <p>{project.site_location}</p>
                   {project.role_name && <p>我的角色：{project.role_name}</p>}
@@ -167,36 +170,45 @@ export default function MyProjectsPage({
             {
               key: 'dates',
               label: '預定日期',
+              fit: true,
+              card: 'note',
               render: (project) => (
                 <>
-                  <p>預定開工：{projectDate(project.planned_start_date)}</p>
-                  <p>
-                    預定完工：{projectDate(project.planned_completion_date)}
-                  </p>
+                  {project.planned_start_date && (
+                    <p>預定開工：{projectDate(project.planned_start_date)}</p>
+                  )}
+                  {project.planned_completion_date && (
+                    <p>
+                      預定完工：{projectDate(project.planned_completion_date)}
+                    </p>
+                  )}
                 </>
               ),
             },
             {
               key: 'actions',
               label: '操作',
+              card: 'action',
               render: (project) => (
-                <div className="card-actions project-card-actions">
-                  {project.has_office_access &&
-                    project.can_apply_templates &&
-                    (project.lifecycle_state ?? 'ACTIVE') === 'ACTIVE' && (
-                      <Link
-                        className="btn btn-secondary"
-                        to={projectTemplatePath(project.id)}
-                      >
-                        套用範本
-                      </Link>
-                    )}
-                  <Link
-                    className="btn btn-secondary"
-                    to={`/projects/${project.id}`}
-                  >
-                    開啟專案
-                  </Link>
+                <div className="project-list-action-row">
+                  <RowActions>
+                    {project.has_office_access &&
+                      project.can_apply_templates &&
+                      (project.lifecycle_state ?? 'ACTIVE') === 'ACTIVE' && (
+                        <Link
+                          className="btn btn-secondary"
+                          to={projectTemplatePath(project.id)}
+                        >
+                          套用範本
+                        </Link>
+                      )}
+                    <Link
+                      className="btn btn-secondary"
+                      to={`/projects/${project.id}`}
+                    >
+                      開啟專案
+                    </Link>
+                  </RowActions>
                 </div>
               ),
             },

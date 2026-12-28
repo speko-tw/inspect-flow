@@ -1,5 +1,29 @@
 import { listAllPages, request } from '../api'
+import { withRequestDeadline } from '../requestDeadline'
 import type { NumericCondition } from '../../ui/inspectionStandard'
+
+/** 範本寫入期限到達時代表結果未知，頁面必須先重新讀取核對。 */
+export class TemplateWriteTimeoutError extends Error {
+  constructor() {
+    super('範本寫入逾時，結果尚未確認。')
+    this.name = 'TemplateWriteTimeoutError'
+  }
+}
+
+/** 範本寫入結果確認的讀取期限錯誤，不代表原寫入失敗。 */
+export class TemplateReadTimeoutError extends Error {
+  constructor() {
+    super('讀取確認逾時。')
+    this.name = 'TemplateReadTimeoutError'
+  }
+}
+
+function templateWrite<T>(path: string, init: RequestInit): Promise<T> {
+  return withRequestDeadline(
+    (signal) => request<T>(path, { ...init, signal }),
+    () => new TemplateWriteTimeoutError(),
+  )
+}
 
 export interface TemplateCategory {
   id: string
@@ -77,7 +101,7 @@ export function listTemplateCategories(): Promise<TemplateCategory[]> {
 export function createTemplateCategory(
   name: string,
 ): Promise<TemplateCategory> {
-  return request('/template-categories', {
+  return templateWrite('/template-categories', {
     method: 'POST',
     body: JSON.stringify({ name }),
   })
@@ -87,14 +111,14 @@ export function renameTemplateCategory(
   id: string,
   name: string,
 ): Promise<TemplateCategory> {
-  return request(`/template-categories/${id}`, {
+  return templateWrite(`/template-categories/${id}`, {
     method: 'PATCH',
     body: JSON.stringify({ name }),
   })
 }
 
 export function deleteTemplateCategory(id: string): Promise<void> {
-  return request(`/template-categories/${id}`, { method: 'DELETE' })
+  return templateWrite(`/template-categories/${id}`, { method: 'DELETE' })
 }
 
 export function listTemplateSystems(
@@ -108,7 +132,7 @@ export function createTemplateSystem(
   name: string,
   code?: string | null,
 ): Promise<TemplateSystem> {
-  return request(`/template-categories/${categoryId}/systems`, {
+  return templateWrite(`/template-categories/${categoryId}/systems`, {
     method: 'POST',
     body: JSON.stringify({ name, code }),
   })
@@ -119,14 +143,14 @@ export function renameTemplateSystem(
   name: string,
   code?: string | null,
 ): Promise<TemplateSystem> {
-  return request(`/template-systems/${id}`, {
+  return templateWrite(`/template-systems/${id}`, {
     method: 'PATCH',
     body: JSON.stringify({ name, code }),
   })
 }
 
 export function deleteTemplateSystem(id: string): Promise<void> {
-  return request(`/template-systems/${id}`, { method: 'DELETE' })
+  return templateWrite(`/template-systems/${id}`, { method: 'DELETE' })
 }
 
 export function getSystemTemplates(
@@ -138,7 +162,7 @@ export function getSystemTemplates(
 }
 
 export function createTemplateItem(item: TemplateItem): Promise<TemplateItem> {
-  return request('/templates', {
+  return templateWrite('/templates', {
     method: 'POST',
     body: JSON.stringify(item),
   })
@@ -148,12 +172,12 @@ export function updateTemplateItem(
   id: string,
   item: TemplateItem,
 ): Promise<TemplateItem> {
-  return request(`/templates/${id}`, {
+  return templateWrite(`/templates/${id}`, {
     method: 'PUT',
     body: JSON.stringify(item),
   })
 }
 
 export function deleteTemplateItem(id: string): Promise<void> {
-  return request(`/templates/${id}`, { method: 'DELETE' })
+  return templateWrite(`/templates/${id}`, { method: 'DELETE' })
 }

@@ -96,7 +96,8 @@ describe('Dashboard 任務唯讀頁', () => {
     renderAt('/overview/projects/project-1/sheets')
     expect(
       screen.getByText(
-        '顯示任務、狀態、地點與建議指派。' + '照片與查核結果不在此權限範圍。',
+        '顯示查驗單、狀態、地點與建議指派。' +
+          '照片與查核結果不在此權限範圍。',
       ),
     ).toBeVisible()
 
@@ -132,13 +133,13 @@ describe('Dashboard 任務唯讀頁', () => {
     ).toBeInTheDocument()
     expect(screen.getAllByText('進行中').length).toBeGreaterThan(0)
     expect(
-      within(screen.getByRole('region', { name: '任務清單' })).getByText(
+      within(screen.getByRole('region', { name: '查驗單清單' })).getByText(
         'A 棟・二樓機房',
       ),
     ).toBeInTheDocument()
     expect(screen.getAllByText('陳建宏').length).toBeGreaterThan(0)
     expect(
-      screen.getAllByText('任務名稱：管線固定查核').length,
+      screen.getAllByText('查驗單名稱：管線固定查核').length,
     ).toBeGreaterThan(0)
     expect(screen.getByText('全部進度・唯讀')).toBeInTheDocument()
     expect(screen.getAllByText('唯讀')).toHaveLength(1)
@@ -188,7 +189,7 @@ describe('Dashboard 任務唯讀頁', () => {
     expect(
       container.querySelector('[data-active-pane="detail"]'),
     ).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: '返回任務清單' }))
+    fireEvent.click(screen.getByRole('button', { name: '返回查驗單清單' }))
     await waitFor(() =>
       expect(
         container.querySelector('[data-active-pane="list"]'),
@@ -201,7 +202,7 @@ describe('Dashboard 任務唯讀頁', () => {
     renderAt('/overview/projects/project-1/sheets')
 
     expect(
-      await screen.findByText('此專案目前沒有可查看的任務。'),
+      await screen.findByText('此專案目前沒有可查看的查驗單。'),
     ).toBeInTheDocument()
     expect(api.getDashboardTask).not.toHaveBeenCalled()
   })
@@ -274,7 +275,7 @@ it.each([
   if (notice.includes('請改派'))
     expect(screen.getByText(notice)).toHaveClass('field-error')
   fireEvent.click(screen.getByRole('link', { name: /二樓機房/ }))
-  const detail = await screen.findByRole('region', { name: '任務明細' })
+  const detail = await screen.findByRole('region', { name: '查驗單明細' })
   expect(within(detail).getByText(notice)).toBeVisible()
   if (notice.includes('請改派'))
     expect(within(detail).getByText(notice)).toHaveClass('field-error')

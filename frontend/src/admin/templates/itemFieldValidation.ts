@@ -3,7 +3,7 @@ import { boundField, rangeForm } from './templateEditorUtils'
 
 /**
  * 依 TPL-R13、TPL-R18 統一兩頁送出前的欄位檢查與錯誤文案。
- * 名稱唯一範圍由頁面覆核；專案以穩定項次識別維持增刪後的錯誤對應。
+ * 名稱唯一範圍由頁面覆核；專案以穩定檢查項目識別維持增刪後的錯誤對應。
  */
 export function validateItemFields(
   item: TemplateItem,
@@ -11,16 +11,16 @@ export function validateItemFields(
   { stablePointErrorKeys = false } = {},
 ): Record<string, string> {
   const result: Record<string, string> = {}
-  if (!item.title.trim()) result.title = '請填寫查核項目名稱'
+  if (!item.title.trim()) result.title = '請填寫檢查表名稱'
   if (item.inspection_points.length === 0) {
-    result.points = '請至少新增一個查核項次'
+    result.points = '請至少新增一個檢查項目'
   }
   item.inspection_points.forEach((point, pointIndex) => {
     const identity = stablePointErrorKeys
       ? (point.clientKey ?? point.id ?? pointIndex)
       : pointIndex
     const key = `point:${identity}`
-    if (!point.title.trim()) result[`${key}:title`] = '請填寫項次標題'
+    if (!point.title.trim()) result[`${key}:title`] = '請填寫檢查項目標題'
     point.measurement_fields.forEach((field, fieldIndex) => {
       const base = `${key}:field:${fieldIndex}`
       if (!field.name.trim()) {

@@ -1,4 +1,5 @@
 import { listAllPages, request } from '../../http'
+import { requestProjectWrite } from './api'
 
 /** DOM-R84：公司業務角色，與專案成員四角色分開。 */
 export const RELATED_COMPANY_ROLES = [
@@ -57,9 +58,13 @@ function checkedSet(data: CompanySet): CompanySet {
 }
 
 /** 讀取空設定也不建立公司關係或猜測業主名稱。 */
-export function getProjectCompanies(projectId: string): Promise<CompanySet> {
+export function getProjectCompanies(
+  projectId: string,
+  signal?: AbortSignal,
+): Promise<CompanySet> {
   return request<CompanySet>(
     `/projects/${encodeURIComponent(projectId)}/companies`,
+    signal ? { signal } : undefined,
   ).then(checkedSet)
 }
 
@@ -78,7 +83,7 @@ export function saveProjectCompanies(
   revision: number,
   items: Pick<CompanyRelation, 'role_key' | 'company_id'>[],
 ): Promise<CompanySet> {
-  return request<CompanySet>(
+  return requestProjectWrite<CompanySet>(
     `/projects/${encodeURIComponent(projectId)}/companies`,
     {
       method: 'PUT',
