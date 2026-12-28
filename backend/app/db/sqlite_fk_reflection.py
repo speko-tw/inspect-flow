@@ -1,7 +1,7 @@
 """修補 SQLite inline FK 反射遺漏，讓 Alembic 能正確比對。
 
 SQLAlchemy SQLite 反射會漏掉 inline FK 動作。adapter 只用同連線的
-PRAGMA 事實，在 Alembic 內建 FK comparator 執行前補齊。
+外鍵查詢事實，在 Alembic 內建 FK comparator 執行前補齊。
 """
 
 from __future__ import annotations
@@ -34,9 +34,10 @@ def _signature(
 def _pragma_foreign_keys(
     connection: Connection, schema: str | None, table_name: str
 ) -> dict[ForeignKeySignature, ForeignKeyActions]:
-    """從 SQLite PRAGMA 讀取並驗證 FK 完整特徵與動作。"""
+    """從 SQLite 外鍵查詢讀取並驗證 FK 完整特徵與動作。"""
     quote = connection.dialect.identifier_preparer.quote_identifier
     prefix = f"{quote(schema)}." if schema else ""
+    # db-dependency: sqlite
     sql = f"PRAGMA {prefix}foreign_key_list({quote(table_name)})"
     rows = [dict(row) for row in connection.exec_driver_sql(sql).mappings()]
     grouped: dict[int, list[dict[str, Any]]] = defaultdict(list)
@@ -44,6 +45,7 @@ def _pragma_foreign_keys(
         if not isinstance(row.get("id"), int) or not isinstance(
             row.get("seq"), int
         ):
+            # db-dependency: sqlite
             raise RuntimeError("SQLite PRAGMA returned an invalid FK id/seq")
         grouped[row["id"]].append(row)
 
@@ -51,11 +53,13 @@ def _pragma_foreign_keys(
     for fk_rows in grouped.values():
         fk_rows.sort(key=lambda row: row["seq"])
         if [row["seq"] for row in fk_rows] != list(range(len(fk_rows))):
+            # db-dependency: sqlite
             raise RuntimeError("SQLite PRAGMA returned non-contiguous FK seq")
         tables = {row.get("table") for row in fk_rows}
         deletes = {row.get("on_delete") for row in fk_rows}
         updates = {row.get("on_update") for row in fk_rows}
         if len(tables) != 1 or len(deletes) != 1 or len(updates) != 1:
+            # db-dependency: sqlite
             raise RuntimeError("SQLite PRAGMA returned inconsistent FK rows")
         referred_table = next(iter(tables))
         delete_action = next(iter(deletes))
@@ -65,9 +69,11 @@ def _pragma_foreign_keys(
             or not isinstance(delete_action, str)
             or not isinstance(update_action, str)
         ):
+            # db-dependency: sqlite
             raise RuntimeError("SQLite PRAGMA returned invalid FK actions")
         local_columns = [row.get("from") for row in fk_rows]
         if any(not isinstance(column, str) for column in local_columns):
+            # db-dependency: sqlite
             raise RuntimeError("SQLite PRAGMA returned invalid local columns")
         constrained = tuple(
             column for column in local_columns if isinstance(column, str)
@@ -80,6 +86,7 @@ def _pragma_foreign_keys(
                 column for column in referred_values if isinstance(column, str)
             )
         else:
+            # db-dependency: sqlite
             raise RuntimeError("SQLite PRAGMA returned partial target columns")
         signature = _signature(constrained, referred_table, referred)
         if signature in result:
@@ -206,6 +213,7 @@ def _apply_actions(
             desired = _normalize_action(_desired_action(action))
             if existing != desired:
                 raise RuntimeError(
+                    # db-dependency: sqlite
                     "Reflected SQLite FK action conflicts with PRAGMA"
                 )
 
@@ -220,6 +228,7 @@ def _apply_constraint_actions(
             desired = _normalize_action(_desired_action(action))
             if existing != desired:
                 raise RuntimeError(
+                    # db-dependency: sqlite
                     "Reflected SQLite FK action conflicts with PRAGMA"
                 )
 
@@ -250,7 +259,7 @@ def _compare_sqlite_foreign_keys(
     conn_table: Table | None,
     metadata_table: Table | None,
 ) -> PriorityDispatchResult:
-    """由 PRAGMA 補齊 FK 動作，保留內建比較器的差異檢查。"""
+    """由 SQLite 查詢補齊 FK 動作，保留內建比較器的差異檢查。"""
     if conn_table is None or metadata_table is None:
         return PriorityDispatchResult.CONTINUE
     connection = autogen_context.connection
@@ -277,7 +286,7 @@ def _compare_sqlite_foreign_keys(
             raise RuntimeError("Reflected SQLite FK signatures are ambiguous")
         table_by_signature[signature] = constraint
 
-    # REFERENCES parent 簡寫時，PRAGMA 會回傳 NULL 目標欄位。
+    # REFERENCES parent 簡寫時，外鍵查詢會回傳 NULL 目標欄位。
     # 僅在兩份反射唯一指向同一目標時解析。
     # 重複候選一律明確失敗。
     resolved_pragma: dict[ForeignKeySignature, ForeignKeyActions] = {}
@@ -304,6 +313,7 @@ def _compare_sqlite_foreign_keys(
         raise RuntimeError("SQLite FK cache and reflected table disagree")
     if set(pragma) != set(cache_by_signature):
         raise RuntimeError(
+            # db-dependency: sqlite
             "SQLite PRAGMA and reflected FK signatures disagree"
         )
 

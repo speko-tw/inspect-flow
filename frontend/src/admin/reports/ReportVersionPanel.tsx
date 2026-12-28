@@ -570,7 +570,7 @@ export function ReportVersionPanel({
             ? `${detail.numbering.send_no === 1 ? '這是' : '還是'}版次 ` +
               `${detail.numbering.letter}，` +
               `這會是第 ${detail.numbering.send_no} 次送出。` +
-              '送出前，業主看到的還是上一份。'
+              '送出前，現行的仍是上一份。'
             : '這是新版草稿，原核發版仍是現行版。'}
           {detail.revision_note && <p>要改的：{detail.revision_note}</p>}
         </Notice>
@@ -701,7 +701,7 @@ export function ReportVersionPanel({
             {detail.name ? '）。' : '。'}
           </p>
           <p>
-            核發後內容就固定了，業主還看不到，要再按「登記送出」。一般更正仍沿用同一版次；只有業主高層退回紙本重新進件，版次字母才會進位。
+            核發後內容就固定了，還要再按「登記送出」。一般更正仍沿用同一版次；只有業主高層退回紙本重新進件，版次字母才會進位。
           </p>
           {detail.template_name && (
             <p>

@@ -116,7 +116,7 @@
 
 .field-redesign .field-result-overviews h3 {
   margin: 0;
-  font-size: 1rem;
+  font-size: var(--font-size-body);
 }
 
 .field-redesign .field-result-overview {
@@ -477,7 +477,7 @@
 }
 
 .field-redesign .field-detail-hero.is-compact .field-detail-heading h1 {
-  font-size: 1.125rem;
+  font-size: var(--font-size-name);
 }
 
 .field-redesign .field-detail-compact-meta {
@@ -500,7 +500,7 @@
 
 .field-redesign .field-detail-heading h1 {
   margin: 0;
-  font-size: clamp(1.5rem, 3vw, 2rem);
+  font-size: var(--font-size-heading);
   line-height: 1.3;
   word-break: keep-all;
   overflow-wrap: anywhere;

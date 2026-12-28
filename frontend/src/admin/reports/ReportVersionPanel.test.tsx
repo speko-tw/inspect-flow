@@ -192,6 +192,7 @@ it.each(['DRAFT', 'GENERATING', 'PENDING_ISSUE', 'EXPIRED'])(
       revision_note: '修正照片說明',
     })
     expect(screen.getByText(/還是版次 A，這會是第 3 次送出/)).toBeVisible()
+    expect(screen.getByText(/送出前，現行的仍是上一份/)).toBeVisible()
     expect(screen.getByText('要改的：修正照片說明')).toBeVisible()
     expect(screen.queryByText('修訂說明：修正照片說明')).toBeNull()
   },
@@ -229,6 +230,9 @@ it.each([
   fireEvent.click(screen.getByRole('button', { name: '確認核發' }))
   expect(await screen.findByText(message)).toBeVisible()
   expect(screen.getByRole('heading', { name: '核發這份報告？' })).toBeVisible()
+  expect(
+    screen.getByText(/核發後內容就固定了，還要再按「登記送出」。/),
+  ).toBeVisible()
   expect(screen.getByRole('button', { name: '確認核發' })).toBeDisabled()
   fireEvent.click(screen.getByRole('button', { name: '重新載入' }))
   await waitFor(() =>
