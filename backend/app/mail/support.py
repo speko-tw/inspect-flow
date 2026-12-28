@@ -104,6 +104,10 @@ def lock_gate(db: Session) -> None:
     )
 
 
+def _image_scope(ip: str | None) -> str:
+    return f"support:image-bytes:{source_ip(ip)}"
+
+
 def check_limits(db: Session, limits: SupportSettings, ip: str | None) -> None:
     """SUP-R49：讀本文前先拒絕額滿來源；排程交易仍原子覆核與占額。"""
     timestamp = int(clock.utc_now().timestamp())
@@ -118,6 +122,14 @@ def check_limits(db: Session, limits: SupportSettings, ip: str | None) -> None:
         )
         if count is not None and count >= limit:
             raise SupportLimitError(window - timestamp % window)
+    # 圖片容量：已滿就不必再讀本文；剩餘量夠不夠由排程時原子覆核。
+    used = db.scalar(
+        select(MailRateSlot.count).where(
+            MailRateSlot.slot_key == f"{_image_scope(ip)}:{timestamp // 3600}"
+        )
+    )
+    if used is not None and used >= limits.ip_image_bytes_per_hour:
+        raise SupportLimitError(3600 - timestamp % 3600)
 
 
 def take_attempt(db: Session, limits: SupportSettings, ip: str | None) -> None:
@@ -265,6 +277,15 @@ def queue_report(
     used = db.scalar(select(func.sum(SupportContent.image_bytes))) or 0
     if used + image_bytes > limits.pending_limit:
         raise SupportCapacityError()
+    # 單一來源每小時的圖片容量；被拒時整筆交易回滾，不留占額。
+    if image_bytes and not _take(
+        db,
+        _image_scope(ip),
+        3600,
+        limits.ip_image_bytes_per_hour,
+        image_bytes,
+    ):
+        raise SupportLimitError(3600 - timestamp % 3600)
     retry = fields["retry"]
     receipt = (
         db.scalar(
