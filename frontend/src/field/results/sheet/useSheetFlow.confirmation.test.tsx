@@ -11,6 +11,8 @@ import {
 import { answerFrom } from './answer'
 import { point, resultFor, sheet } from './testFixtures'
 import { useSheetFlow } from './useSheetFlow'
+import { recoverAnswerInputs, rememberAnswerInputs } from './recovery'
+import { waitForFocus } from '../../../testing/focus'
 
 vi.mock('../../../auth/api', () => ({ fetchCurrentUser: vi.fn() }))
 let snapshot: FieldSheetDetail
@@ -277,4 +279,180 @@ it('不適用保留先前嚴重度與實測值，改回不符合不用重填', a
   const retained = result.current.answerFor(snapshot.points[0]!)
   expect(retained.measurements.length).toBe('10.5')
   expect(retained.severity).toBe('MINOR')
+})
+
+it.each(['重新載入', '另一台裝置'])(
+  '確認範圍：%s的完整外觀草稿不因整張暫存而升格',
+  async (origin) => {
+    if (origin === '重新載入') {
+      vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+        throw new Error('DEMO storage unavailable')
+      })
+      vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+        throw new Error('DEMO storage unavailable')
+      })
+    }
+    snapshot.points[0]!.draft = {
+      ...resultFor('1'),
+      version: 1,
+      saved_by: { id: 'other-person', name_zh: 'DEMO' },
+      updated_at: '2026-12-29T00:00:00Z',
+    }
+    const { result } = await setup()
+    await act(async () => {
+      await result.current.run(async () => {
+        await result.current.persistAll()
+      })
+    })
+    expect(resultsApi.put).not.toHaveBeenCalled()
+    expect(snapshot.points[0]!.draft?.measurements[0]?.value).toBe('1')
+    expect(result.current.unconfirmedPointIds()).toEqual(['point-1'])
+  },
+)
+
+it('確認範圍：第一項下一項不替第三項舊草稿做確認', async () => {
+  snapshot.points.push(
+    { ...structuredClone(point), point_id: 'point-2', sequence: 2 },
+    {
+      ...structuredClone(point),
+      point_id: 'point-3',
+      sequence: 3,
+      photo_count: 1,
+      draft: {
+        ...resultFor('1'),
+        point_id: 'point-3',
+        version: 1,
+        saved_by: { id: 'other-person', name_zh: 'DEMO' },
+        updated_at: '2026-12-29T00:00:00Z',
+      },
+    },
+  )
+  const { result } = await setup()
+  act(() => result.current.update('point-1', value(), 'confirm'))
+  await act(async () => {
+    await result.current.run(async () => {
+      await result.current.persistAll()
+    })
+  })
+  expect(vi.mocked(resultsApi.put).mock.calls.map((v) => v[1])).toEqual([
+    'point-1',
+  ])
+  expect(snapshot.points[2]!.draft?.measurements[0]?.value).toBe('1')
+})
+
+it('確認範圍：他人重存相同內容的新草稿版次仍須再看', async () => {
+  snapshot.points[0]!.draft = {
+    ...resultFor('10.5'),
+    version: 1,
+    saved_by: { id: 'person-1', name_zh: 'DEMO' },
+    updated_at: '2026-12-29T00:00:00Z',
+  }
+  const { result } = await setup()
+  act(() => result.current.confirmPoint('point-1'))
+  snapshot.points[0]!.draft!.version = 2
+  await act(async () => {
+    await result.current.reload()
+    await result.current.run(async () => {
+      await result.current.persistAll()
+    })
+  })
+  expect(resultsApi.put).not.toHaveBeenCalled()
+  expect(result.current.unconfirmedPointIds()).toEqual(['point-1'])
+})
+
+it('操作排隊：背景儲存中接受一次明確操作，完成後接著執行', async () => {
+  const { result } = await setup()
+  let release!: () => void
+  const gate = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  let background!: Promise<void>
+  act(() => {
+    background = result.current.run(async () => {
+      await gate
+    }, true)
+  })
+  const action = vi.fn(async () => {})
+  act(() => {
+    void result.current.run(action)
+    void result.current.run(action)
+  })
+  expect(action).not.toHaveBeenCalled()
+  await act(async () => {
+    release()
+    await background
+  })
+  await waitFor(() => expect(action).toHaveBeenCalledOnce())
+})
+
+it('操作排隊：背景日期檢查不搶走正在編輯的游標', async () => {
+  const { result } = await setup()
+  const date = host.querySelector('input')!
+  date.type = 'date'
+  vi.spyOn(
+    Object.getPrototypeOf(date.validity),
+    'badInput',
+    'get',
+  ).mockReturnValue(true)
+  const outside = document.createElement('input')
+  document.body.append(outside)
+  try {
+    act(() => {
+      outside.focus()
+      result.current.update('point-1', value())
+    })
+    await act(async () => {
+      await result.current.run(async () => {
+        await result.current.persist('point-1', true)
+      }, true)
+    })
+    await waitForFocus(outside)
+    expect(resultsApi.put).not.toHaveBeenCalled()
+  } finally {
+    outside.remove()
+  }
+})
+
+it.each(['COMPLETED', 'CANCELLED', 'PENDING'] as const)(
+  '保留值清理：載入%s不留下舊的免填輸入備份',
+  async (status) => {
+    rememberAnswerInputs('sheet-1', 'person-1', { 'point-1': value() })
+    snapshot.status = status
+    const { result } = await setup()
+    expect(result.current.sheet?.status).toBe(status)
+    expect(recoverAnswerInputs('sheet-1', 'person-1')).toEqual({})
+  },
+)
+
+it('操作排隊：相機或切背景的草稿儲存也允許後續明確操作', async () => {
+  const { result } = await setup()
+  let release!: () => void
+  const gate = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  const put = vi.mocked(draftsApi.put)
+  const accept = put.getMockImplementation()!
+  put.mockImplementationOnce(async (...args) => {
+    await gate
+    return accept(...args)
+  })
+  act(() => {
+    result.current.update('point-1', value('1'))
+    result.current.saveBeforeCapture()
+  })
+  try {
+    await waitFor(() => expect(put).toHaveBeenCalledOnce())
+    expect(result.current.foregroundSaving).toBe(false)
+    const action = vi.fn(async () => {})
+    act(() => {
+      void result.current.run(action)
+    })
+    await act(async () => {
+      release()
+      await gate
+    })
+    await waitFor(() => expect(action).toHaveBeenCalledOnce())
+  } finally {
+    release()
+  }
 })

@@ -187,9 +187,9 @@ export function SheetReview({
                               : undefined,
                           )
                         }}
-                        aria-label={`前往填寫：${point.title}`}
+                        aria-label={`${point.draft ? '前往確認' : '前往填寫'}：${point.title}`}
                       >
-                        去填
+                        {point.draft ? '去確認' : '去填'}
                       </Button>
                     ) : null}
                   </li>

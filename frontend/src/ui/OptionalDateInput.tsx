@@ -14,16 +14,14 @@ const INCOMPLETE = '日期還沒填完整，請補齊或清除。'
 /** 原生日期分段尚未組成值時，阻擋送出而不把舊值誤寫成空值。 */
 export function validateDateInputs(
   root: ParentNode | null = document,
+  focus = true,
 ): boolean {
   const invalid = Array.from(
     root?.querySelectorAll<HTMLInputElement>(
       'input[type="date"], input[type="datetime-local"]',
     ) ?? [],
-  ).find(
-    (input) =>
-      input.validity.badInput || input.dataset.incompleteDate === 'true',
-  )
-  invalid?.focus()
+  ).find((input) => input.validity.badInput)
+  if (focus) invalid?.focus()
   return !invalid
 }
 
@@ -38,6 +36,7 @@ export function OptionalDateInput({
   const host = useRef<HTMLSpanElement>(null)
   const lastValue = useRef(props.value)
   const forwardedEvent = useRef<Event | null>(null)
+  const forwardedValue = useRef(String(props.value ?? ''))
   const errorId = useId()
   const openOnClick = useRef(false)
   const empty = !display && !focused && !incomplete
@@ -52,14 +51,20 @@ export function OptionalDateInput({
     setDisplay(input.value)
     const invalid = input.validity.badInput
     mark(input, invalid)
-    if (!invalid && forwardedEvent.current !== event.nativeEvent) {
+    if (
+      !invalid &&
+      forwardedEvent.current !== event.nativeEvent &&
+      forwardedValue.current !== input.value
+    ) {
       forwardedEvent.current = event.nativeEvent
+      forwardedValue.current = input.value
       props.onChange?.(event as ChangeEvent<HTMLInputElement>)
     }
   }
   useEffect(() => {
     if (lastValue.current === props.value) return
     lastValue.current = props.value
+    forwardedValue.current = String(props.value ?? '')
     setDisplay(props.value ?? '')
     const input = host.current?.querySelector('input')
     if (input) mark(input, false)
@@ -99,11 +104,7 @@ export function OptionalDateInput({
         }}
         onBlur={(event) => {
           setFocused(false)
-          mark(
-            event.currentTarget,
-            event.currentTarget.validity.badInput ||
-              event.currentTarget.dataset.incompleteDate === 'true',
-          )
+          change(event)
           props.onBlur?.(event)
         }}
         onPointerDown={(event) => {

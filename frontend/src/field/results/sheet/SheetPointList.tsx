@@ -75,9 +75,9 @@ export function SheetPointList({
               <Button
                 disabled={disabled}
                 onClick={() => open(point.point_id)}
-                aria-label={`填寫：${point.title}`}
+                aria-label={`${point.draft ? '前往確認' : '填寫'}：${point.title}`}
               >
-                {point.result || point.draft ? '看這項' : '去填'}
+                {point.draft ? '去確認' : point.result ? '看這項' : '去填'}
               </Button>
             </div>
           </li>

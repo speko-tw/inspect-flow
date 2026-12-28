@@ -46,7 +46,7 @@ export function SheetPointSummary({ point }: { point: SheetPoint }) {
         </span>
         {point.draft && (
           <span className="sheet-draft-state">
-            答案已儲存，{draftNeeds ? `還要補：${draftNeeds}` : '還要補齊'}
+            草稿已暫存，{draftNeeds ? `還要補：${draftNeeds}` : '還沒確認'}
           </span>
         )}
         {value?.outcome &&
