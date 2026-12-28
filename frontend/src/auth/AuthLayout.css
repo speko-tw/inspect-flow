@@ -11,15 +11,7 @@
   margin: 0 0 var(--space-4);
   text-align: center;
 }
-.auth-card .auth-actions {
-  display: flex;
-  justify-content: flex-end;
-  align-items: center;
-  gap: var(--space-2);
-}
-.auth-card .auth-actions > button {
-  width: auto;
-}
+
 .auth-card .bottom-bar {
   margin-top: var(--space-3);
 }
@@ -27,15 +19,6 @@
 .auth-card form > .form-pattern-field {
   display: grid;
   gap: var(--space-2);
-}
-@media (max-width: 40rem) {
-  .auth-card .auth-actions > button {
-    flex: 1;
-    min-width: 0;
-  }
-  .auth-card .auth-actions > .btn-primary {
-    flex: 2;
-  }
 }
 
 /* 不再讓原生 fieldset 的外框把六欄擠成連續段落。 */

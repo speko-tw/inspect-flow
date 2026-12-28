@@ -93,7 +93,10 @@ export default function AppearanceSettings() {
                 ref={preference === value ? selectedRadio : undefined}
                 onChange={() => void choose(value)}
               />
-              <span aria-hidden="true" className="tpl-option-mark">
+              <span
+                aria-hidden="true"
+                className="tpl-option-mark appearance-check"
+              >
                 {preference === value ? '✓' : ''}
               </span>
               {APPEARANCE_LABELS[value]}

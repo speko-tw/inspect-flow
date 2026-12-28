@@ -470,7 +470,7 @@ export default function SetupPage() {
           ) : null}
         </div>
         {completed && <Link to="/login">前往登入頁</Link>}
-        <BottomBar desktopSticky>
+        <BottomBar desktopSticky className="auth-actions">
           <FormActionButton
             onClick={() => {
               setError('')
