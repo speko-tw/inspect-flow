@@ -7,7 +7,7 @@ import {
   within,
 } from '@testing-library/react'
 import { Route, Routes, useLocation, type InitialEntry } from 'react-router'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { CurrentUserProvider } from '../../../auth/useCurrentUser'
 import { HttpError } from '../../../http'
@@ -20,6 +20,10 @@ import {
   type SuggestionDetail,
   type SuggestionRevision,
 } from './api'
+import {
+  clearSuggestionWriteLock,
+  SuggestionWriteTimeoutError,
+} from './deadline'
 import {
   event,
   IDS,
@@ -34,6 +38,11 @@ import { SUGGESTION_BASE, type SuggestionMode } from './paths'
 import SuggestionEditPage from './SuggestionEditPage'
 
 vi.mock('./api')
+
+beforeEach(() => {
+  window.sessionStorage.clear()
+  clearSuggestionWriteLock(IDS.suggestion)
+})
 
 function Probe() {
   const location = useLocation()
@@ -125,8 +134,10 @@ describe('TPL-R32 審核者修改待審內容', () => {
     )
     await screen.findByText(/目前已存第 1 版；本次修改另存新版本/)
     const editor = screen.getByRole('form', { name: '檢查表編輯器' })
-    expect(editor.querySelector('.tpl-editor-footer')).toBeInTheDocument()
-    expect(editor.querySelector('.tpl-editor-library-actions')).toBeNull()
+    expect(editor.querySelector('.tpl-editor-footer')).toBeNull()
+    expect(
+      editor.querySelector('.tpl-editor-library-actions'),
+    ).toBeInTheDocument()
     expect(editor.querySelector('fieldset')).toBeEnabled()
     fireEvent.change(titleInput(), { target: { value: '鋼筋綁紮通用版' } })
     fireEvent.click(screen.getByRole('button', { name: '儲存新版本' }))
@@ -206,6 +217,33 @@ describe('TPL-R32 審核者修改待審內容', () => {
     ).toBeVisible()
     await waitFor(() => expect(titleInput()).toHaveFocus())
     expect(saveRevision).not.toHaveBeenCalled()
+  })
+
+  it('保存逾時保留草稿並在 fresh GET 前阻止第二次寫入', async () => {
+    const { detail, revisions } = pendingCase()
+    vi.mocked(saveRevision).mockRejectedValue(
+      new SuggestionWriteTimeoutError(),
+    )
+    renderEdit('review', WU.id, detail, revisions)
+    await screen.findByText(/目前已存第 1 版/)
+    fireEvent.change(titleInput(), { target: { value: '保留中的草稿' } })
+    fireEvent.click(screen.getByRole('button', { name: '儲存新版本' }))
+    const lock = await screen.findByRole('region', { name: '寫入結果核對' })
+    expect(lock).toHaveTextContent('保留目前草稿')
+    expect(titleInput()).toHaveValue('保留中的草稿')
+    const save = screen.getByRole('button', { name: '儲存新版本' })
+    expect(save).toBeDisabled()
+    fireEvent.click(save)
+    expect(saveRevision).toHaveBeenCalledTimes(1)
+    fireEvent.click(
+      within(lock).getByRole('button', { name: '重新讀取最新建議資料' }),
+    )
+    expect(
+      await screen.findByText('已重新讀取最新建議資料，請核對後再操作。'),
+    ).toBeVisible()
+    expect(titleInput()).toHaveValue('保留中的草稿')
+    expect(save).toBeEnabled()
+    expect(saveRevision).toHaveBeenCalledTimes(1)
   })
 
   it('後端 422 把錯誤貼在對應欄位並保留草稿', async () => {

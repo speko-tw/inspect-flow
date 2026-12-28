@@ -5,6 +5,7 @@ import { Link } from 'react-router'
 import { ConfirmBox } from '../../../ui/ConfirmBox'
 import { revealElement } from '../../../ui/reveal'
 import { createSuggestion, listMySuggestions } from './api'
+import { SuggestionWriteTimeoutError } from './deadline'
 import { PENDING_WARNING } from './format'
 import { suggestionErrorMessage } from './messages'
 import { projectSuggestionsPath, type SuggestionNavState } from './paths'
@@ -32,6 +33,16 @@ export function ProposeSuggestion({
   const [duplicate, setDuplicate] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
+  const [writeBusy, setWriteBusy] = useState(false)
+  const lockKey = `template-suggestion-create:${projectId}:${itemId}`
+  const [writeUncertain, setWriteUncertain] = useState(() => {
+    try {
+      return window.sessionStorage.getItem(lockKey) === 'uncertain'
+    } catch {
+      return false
+    }
+  })
+  const writeUncertainRef = useRef(writeUncertain)
   const trigger = useRef<HTMLButtonElement>(null)
   const noticeRef = useRef<HTMLParagraphElement>(null)
 
@@ -59,12 +70,29 @@ export function ProposeSuggestion({
   }
 
   async function confirm() {
+    if (writeUncertainRef.current || writeBusy) return
     setError('')
+    setWriteBusy(true)
     try {
       await createSuggestion(projectId, itemId)
     } catch (caught) {
-      setError(suggestionErrorMessage(caught, 'propose'))
+      if (caught instanceof SuggestionWriteTimeoutError) {
+        writeUncertainRef.current = true
+        setWriteUncertain(true)
+        try {
+          window.sessionStorage.setItem(lockKey, 'uncertain')
+        } catch {
+          // 儲存空間不可用時仍保留這個已掛載確認框的寫入鎖。
+        }
+        setError(
+          '提出結果還不確定；請到我的範本建議查看，不能安全地再次提出。',
+        )
+      } else {
+        setError(suggestionErrorMessage(caught, 'propose'))
+      }
       return
+    } finally {
+      setWriteBusy(false)
     }
     setOpen(false)
     setNotice(`「${itemTitle}」已送審。可由「我的範本建議」查看結果。`)
@@ -79,6 +107,7 @@ export function ProposeSuggestion({
       <button
         aria-label={`建議「${itemTitle}」加入範本庫`}
         className="btn btn-sm"
+        disabled={writeUncertain || writeBusy}
         onClick={() => void start()}
         ref={trigger}
         type="button"
@@ -101,8 +130,24 @@ export function ProposeSuggestion({
           </Link>
         </p>
       )}
+      {writeUncertain && !open && (
+        <Notice variant="info" className="suggestion-write-uncertain">
+          提出結果還不確定，請先查看清單；查無項目不能證明這次沒有成功。
+          <Link
+            state={{ origin: 'project' } satisfies SuggestionNavState}
+            to={projectSuggestionsPath(projectId)}
+          >
+            查看我的範本建議
+          </Link>
+        </Notice>
+      )}
       {open && (
         <ConfirmBox
+          busy={writeBusy}
+          confirmDisabled={writeUncertain}
+          confirmDisabledReason={
+            writeUncertain ? '提出結果還不確定，請先查看清單。' : undefined
+          }
           confirmLabel="確認提出"
           headingLevel={3}
           onCancel={() => {

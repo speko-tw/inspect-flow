@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { useNavigate, type To } from 'react-router'
 
 import type { HttpFieldError } from '../../../http'
+import { Notice } from '../../../ui/Notice'
 import { ConfirmBox } from '../../../ui/ConfirmBox'
 import { fieldErrorMessage, mapFieldErrors } from '../../../ui/fieldErrors'
 import { useUnsavedNavigationGuard } from '../../../ui/navigation'
@@ -23,7 +24,12 @@ import {
 /** 儲存結果：成功時由編輯器放行離頁並導向；失敗時把訊息留在編輯頁。 */
 export type SaveOutcome =
   | { ok: true; to: To; state?: unknown }
-  | { ok: false; message?: string; fields?: HttpFieldError[] }
+  | {
+      ok: false
+      message?: string
+      fields?: HttpFieldError[]
+      writeLocked?: boolean
+    }
 
 type FocusRequest = { id: number; key: string }
 
@@ -49,6 +55,11 @@ export function SuggestionContentEditor({
   cancelHref,
   cancelState,
   onSave,
+  writeLocked,
+  verificationBusy,
+  verificationMessage,
+  verificationError,
+  onVerifyWrite,
 }: {
   content: SuggestionContent
   revisionNo: number
@@ -68,6 +79,11 @@ export function SuggestionContentEditor({
     content: SuggestionContent,
     submitAfter: boolean,
   ) => Promise<SaveOutcome>
+  writeLocked: boolean
+  verificationBusy: boolean
+  verificationMessage: string
+  verificationError: string
+  onVerifyWrite: () => Promise<boolean>
 }) {
   const navigate = useNavigate()
   const initial = useMemo(() => toEditorItem(content), [content])
@@ -168,6 +184,7 @@ export function SuggestionContentEditor({
   }
 
   async function run(submitAfter: boolean): Promise<number[] | null> {
+    if (writeLocked || busy) return null
     setRequestError('')
     setServerErrors({})
     if (strict || submitAfter) {
@@ -192,6 +209,10 @@ export function SuggestionContentEditor({
         guard.allowNavigation(() =>
           navigate(outcome.to, { state: outcome.state }),
         )
+        return null
+      }
+      if (outcome.writeLocked) {
+        setRequestError(outcome.message ?? '儲存結果還不確定，請先重新讀取。')
         return null
       }
       if (outcome.fields?.length) {
@@ -272,6 +293,7 @@ export function SuggestionContentEditor({
         cancelHref={cancelHref}
         cancelState={cancelState}
         cancelLabel="取消修改"
+        actionsLayout="bottom-bar"
         clearPointServerErrors={(index) => {
           const key = points[index]?.clientKey
           if (!key) return
@@ -292,6 +314,7 @@ export function SuggestionContentEditor({
         mode="edit-item"
         photoDraft={photoDraft}
         readOnly={busy}
+        saveDisabled={writeLocked}
         removePoint={(index) => {
           setPoints((current) =>
             current.filter((_point, position) => position !== index),
@@ -368,6 +391,30 @@ export function SuggestionContentEditor({
           )
         }
       />
+      {writeLocked && (
+        <section aria-label="寫入結果核對" className="suggestion-write-lock">
+          <Notice variant="info">
+            儲存結果還不確定，保留目前草稿；請讀取最新建議後核對。
+          </Notice>
+          {verificationError && (
+            <Notice variant="error">{verificationError}</Notice>
+          )}
+          <button
+            disabled={verificationBusy}
+            onClick={() => {
+              void onVerifyWrite().then((verified) => {
+                if (verified) setRequestError('')
+              })
+            }}
+            type="button"
+          >
+            {verificationBusy ? '正在重新讀取…' : '重新讀取最新建議資料'}
+          </button>
+        </section>
+      )}
+      {!writeLocked && verificationMessage && (
+        <Notice variant="info">{verificationMessage}</Notice>
+      )}
       {requestError && (
         <p
           className="field-error"
@@ -388,7 +435,7 @@ export function SuggestionContentEditor({
           <button
             aria-describedby="suggestion-resubmit-hint"
             className="btn-primary"
-            disabled={busy || resubmitDisabled}
+            disabled={busy || writeLocked || resubmitDisabled}
             onClick={() => void run(true)}
             type="button"
           >

@@ -15,6 +15,7 @@ import {
   listMySuggestions,
   type SuggestionSummary,
 } from './api'
+import { SuggestionWriteTimeoutError } from './deadline'
 import { IDS, makeSummary } from './fixtures'
 import { ProjectSuggestionLink } from './ProjectSuggestionLink'
 import { ProposeSuggestion } from './ProposeSuggestion'
@@ -28,6 +29,7 @@ function page(items: SuggestionSummary[], total = items.length) {
 }
 
 beforeEach(() => {
+  window.sessionStorage.clear()
   vi.mocked(listMySuggestions).mockResolvedValue(page([]))
 })
 afterEach(() => {
@@ -193,6 +195,40 @@ describe('TPL-AC42 提出建議的事前確認', () => {
     await screen.findByRole('group', { name: '確認提出建議' })
     await waitFor(() => expect(listMySuggestions).toHaveBeenCalled())
     expect(screen.queryByText(/同一來源項目已有/)).toBeNull()
+  })
+
+  it('提出逾時後保留鎖，清單查閱不能解鎖或再次送出', async () => {
+    window.sessionStorage.clear()
+    vi.mocked(createSuggestion).mockRejectedValue(
+      new SuggestionWriteTimeoutError(),
+    )
+    renderPropose()
+    const trigger = screen.getByRole('button', {
+      name: /建議.*加入範本庫/,
+    })
+    fireEvent.click(trigger)
+    fireEvent.click(await screen.findByRole('button', { name: '確認提出' }))
+    expect(
+      await screen.findByText(/提出結果還不確定；請到我的範本建議查看/),
+    ).toBeVisible()
+    expect(screen.queryByRole('status')).toBeNull()
+    expect(screen.queryByRole('link', { name: '查看我的範本建議' })).toBeNull()
+    expect(createSuggestion).toHaveBeenCalledTimes(1)
+    fireEvent.click(screen.getByRole('button', { name: '取消' }))
+    expect(trigger).toBeDisabled()
+    expect(
+      screen.getByRole('link', { name: '查看我的範本建議' }),
+    ).toHaveAttribute(
+      'href',
+      `/settings/template-suggestions?project=${IDS.project}`,
+    )
+    cleanup()
+    renderPropose()
+    expect(
+      screen.getByRole('button', { name: /建議.*加入範本庫/ }),
+    ).toBeDisabled()
+    expect(createSuggestion).toHaveBeenCalledTimes(1)
+    window.sessionStorage.clear()
   })
 
   it('失權時錯誤就近顯示在確認框內，確認框保持開啟', async () => {

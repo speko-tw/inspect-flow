@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useParams, useSearchParams } from 'react-router'
 
 import AccessDeniedPage from '../../../components/layout/AccessDeniedPage'
@@ -10,8 +10,18 @@ import {
   getSuggestion,
   listRevisions,
   saveRevision,
+  SUGGESTIONS_CHANGED,
   type SuggestionDetail,
 } from './api'
+import {
+  clearSuggestionWriteLock,
+  getSuggestionWriteLock,
+  setSuggestionWriteLock,
+  SuggestionReadTimeoutError,
+  SuggestionWriteTimeoutError,
+  type SuggestionWriteLockKind,
+  withSuggestionReadDeadline,
+} from './deadline'
 import { type SuggestionContent } from './content'
 import { suggestionErrorMessage } from './messages'
 import {
@@ -46,6 +56,34 @@ export default function SuggestionEditPage({
   const [error, setError] = useState('')
   const [denied, setDenied] = useState(false)
   const [notFound, setNotFound] = useState(false)
+  const [writeState, setWriteState] = useState(() => ({
+    suggestionId,
+    writeLock: getSuggestionWriteLock(suggestionId),
+    verificationMessage: '',
+    verificationError: '',
+  }))
+  const writeLock =
+    writeState.suggestionId === suggestionId
+      ? writeState.writeLock
+      : getSuggestionWriteLock(suggestionId)
+  const verificationMessage =
+    writeState.suggestionId === suggestionId
+      ? writeState.verificationMessage
+      : ''
+  const verificationError =
+    writeState.suggestionId === suggestionId
+      ? writeState.verificationError
+      : ''
+  const currentSuggestionId = useRef(suggestionId)
+  useLayoutEffect(() => {
+    currentSuggestionId.current = suggestionId
+  }, [suggestionId])
+  const writeLockRef = useRef<{
+    suggestionId: string
+    kind: SuggestionWriteLockKind
+  } | null>(null)
+  const [verificationBusy, setVerificationBusy] = useState(false)
+  const verificationBusyRef = useRef(false)
 
   useEffect(() => {
     let active = true
@@ -77,6 +115,87 @@ export default function SuggestionEditPage({
       active = false
     }
   }, [suggestionId])
+
+  function lockWrite(kind: SuggestionWriteLockKind): void {
+    setSuggestionWriteLock(suggestionId, kind)
+    writeLockRef.current = { suggestionId, kind }
+    setWriteState({
+      suggestionId,
+      writeLock: kind,
+      verificationMessage: '',
+      verificationError: '',
+    })
+  }
+
+  function unlockWrite(): void {
+    clearSuggestionWriteLock(suggestionId)
+    if (writeLockRef.current?.suggestionId === suggestionId) {
+      writeLockRef.current = null
+    }
+    setWriteState({
+      suggestionId,
+      writeLock: null,
+      verificationMessage: '',
+      verificationError: '',
+    })
+  }
+
+  async function verifyWrite(): Promise<boolean> {
+    const activeLock =
+      writeLockRef.current?.suggestionId === suggestionId
+        ? writeLockRef.current.kind
+        : getSuggestionWriteLock(suggestionId)
+    if (!activeLock || verificationBusyRef.current) return false
+    verificationBusyRef.current = true
+    setVerificationBusy(true)
+    setWriteState({
+      suggestionId,
+      writeLock: activeLock,
+      verificationMessage: '',
+      verificationError: '',
+    })
+    try {
+      const history = listRevisions(suggestionId)
+      const verifiedId = suggestionId
+      const [fresh, revisions] = await withSuggestionReadDeadline(
+        Promise.all([getSuggestion(verifiedId, history), history]),
+      )
+      if (currentSuggestionId.current !== verifiedId) return false
+      setSuggestion(fresh)
+      setReturnedNo(
+        revisions.reduce(
+          (max, revision) =>
+            revision.events.some((event) => event.status === 'RETURNED')
+              ? Math.max(max, revision.revision_no)
+              : max,
+          0,
+        ),
+      )
+      unlockWrite()
+      setWriteState({
+        suggestionId,
+        writeLock: null,
+        verificationMessage: '已重新讀取最新建議資料，請核對後再操作。',
+        verificationError: '',
+      })
+      window.dispatchEvent(new Event(SUGGESTIONS_CHANGED))
+      return true
+    } catch (caught) {
+      setWriteState({
+        suggestionId,
+        writeLock: getSuggestionWriteLock(suggestionId),
+        verificationMessage: '',
+        verificationError:
+          caught instanceof SuggestionReadTimeoutError
+            ? '重新讀取逾時，尚未核對；寫入鎖仍保留。'
+            : '重新讀取失敗，尚未核對；寫入鎖仍保留。',
+      })
+      return false
+    } finally {
+      verificationBusyRef.current = false
+      setVerificationBusy(false)
+    }
+  }
 
   const content = suggestion?.current_revision.content
   // 編輯器只在第一次載入時取草稿；保存後重新導向，不原地換內容。
@@ -136,6 +255,27 @@ export default function SuggestionEditPage({
     next: SuggestionContent,
     submitAfter: boolean,
   ): Promise<SaveOutcome> {
+    const activeLock =
+      writeLockRef.current?.suggestionId === suggestionId
+        ? writeLockRef.current.kind
+        : getSuggestionWriteLock(suggestionId)
+    if (activeLock) {
+      return {
+        ok: false,
+        message: '儲存結果尚未核對，請先重新讀取最新建議資料。',
+        writeLocked: true,
+      }
+    }
+    setWriteState((currentState) =>
+      currentState.suggestionId === suggestionId
+        ? { ...currentState, verificationMessage: '', verificationError: '' }
+        : {
+            suggestionId,
+            writeLock: getSuggestionWriteLock(suggestionId),
+            verificationMessage: '',
+            verificationError: '',
+          },
+    )
     try {
       const saved = await saveRevision(suggestion!.id, next, {
         expected_revision_id: current.id,
@@ -165,6 +305,14 @@ export default function SuggestionEditPage({
         } satisfies SuggestionNavState,
       }
     } catch (caught) {
+      if (caught instanceof SuggestionWriteTimeoutError) {
+        lockWrite('unknown')
+        return {
+          ok: false,
+          message: '儲存結果還不確定，保留目前草稿；請重新讀取後核對。',
+          writeLocked: true,
+        }
+      }
       const action = mode === 'review' ? 'review' : 'revise'
       if (caught instanceof HttpError && caught.fields?.length) {
         return { ok: false, fields: caught.fields }
@@ -191,6 +339,11 @@ export default function SuggestionEditPage({
         focusKey={searchParams.get('focus')}
         nameOnly={rename}
         onSave={save}
+        writeLocked={Boolean(writeLock)}
+        verificationBusy={verificationBusy}
+        verificationMessage={verificationMessage}
+        verificationError={verificationError}
+        onVerifyWrite={verifyWrite}
         resubmitHint={
           revisedAfterReturn ? null : '請先修改退回內容，才能重新送審。'
         }

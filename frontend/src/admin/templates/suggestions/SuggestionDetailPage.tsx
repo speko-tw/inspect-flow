@@ -1,5 +1,11 @@
 import { Notice } from '../../../ui/Notice'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react'
 import { Link, useLocation, useParams } from 'react-router'
 
 import AccessDeniedPage from '../../../components/layout/AccessDeniedPage'
@@ -12,6 +18,7 @@ import { revealElement } from '../../../ui/reveal'
 import {
   getPendingCount,
   getSuggestion,
+  SUGGESTIONS_CHANGED,
   listRevisions,
   submitSuggestion,
   withdrawSuggestion,
@@ -19,6 +26,15 @@ import {
   type SuggestionDetail,
   type SuggestionRevision,
 } from './api'
+import {
+  clearSuggestionWriteLock,
+  getSuggestionWriteLock,
+  setSuggestionWriteLock,
+  SuggestionReadTimeoutError,
+  SuggestionWriteTimeoutError,
+  type SuggestionWriteLockKind,
+  withSuggestionReadDeadline,
+} from './deadline'
 import { completenessErrors, displayTitle } from './content'
 import { formatTime, PENDING_WARNING } from './format'
 import { suggestionErrorMessage } from './messages'
@@ -33,6 +49,12 @@ import { SuggestionStatusBadge } from './SuggestionStatusBadge'
 import './Suggestions.css'
 
 type Pending = 'resubmit' | 'withdraw' | null
+
+type SuggestionVerificationState = {
+  suggestionId: string
+  writeLock: SuggestionWriteLockKind | null
+  error: string
+}
 
 /** 修訂旁的「（某人修改）」標記：最新版不是提議人保存時顯示。 */
 function editedBy(
@@ -71,6 +93,30 @@ export default function SuggestionDetailPage({
   const [pending, setPending] = useState<Pending>(null)
   const [confirmError, setConfirmError] = useState('')
   const [busy, setBusy] = useState(false)
+  const [verificationState, setVerificationState] =
+    useState<SuggestionVerificationState>(() => ({
+      suggestionId,
+      writeLock: getSuggestionWriteLock(suggestionId),
+      error: '',
+    }))
+  const writeLock =
+    verificationState.suggestionId === suggestionId
+      ? verificationState.writeLock
+      : getSuggestionWriteLock(suggestionId)
+  const verificationError =
+    verificationState.suggestionId === suggestionId
+      ? verificationState.error
+      : ''
+  const currentSuggestionId = useRef(suggestionId)
+  useLayoutEffect(() => {
+    currentSuggestionId.current = suggestionId
+  }, [suggestionId])
+  const writeLockRef = useRef<{
+    suggestionId: string
+    kind: SuggestionWriteLockKind
+  } | null>(null)
+  const [verifyingWrite, setVerifyingWrite] = useState(false)
+  const verifyingWriteRef = useRef(false)
   const [sourceLost, setSourceLost] = useState(false)
   const [missing, setMissing] = useState<Record<string, string> | null>(null)
   const [pendingCount, setPendingCount] = useState<number | null>(null)
@@ -101,9 +147,59 @@ export default function SuggestionDetailPage({
   )
 
   async function reload() {
-    const result = await fetchAll()
+    const result = await withSuggestionReadDeadline(fetchAll())
     apply(result)
     return { detail: result[0], list: result[1] }
+  }
+
+  function lockWrite(kind: SuggestionWriteLockKind, message: string): void {
+    setSuggestionWriteLock(suggestionId, kind)
+    writeLockRef.current = { suggestionId, kind }
+    setVerificationState({ suggestionId, writeLock: kind, error: message })
+    setPending(null)
+  }
+
+  function unlockWrite(): void {
+    clearSuggestionWriteLock(suggestionId)
+    if (writeLockRef.current?.suggestionId === suggestionId) {
+      writeLockRef.current = null
+    }
+    setVerificationState({ suggestionId, writeLock: null, error: '' })
+  }
+
+  async function verifyLockedWrite(): Promise<void> {
+    const activeLock =
+      writeLockRef.current?.suggestionId === suggestionId
+        ? writeLockRef.current.kind
+        : getSuggestionWriteLock(suggestionId)
+    if (!activeLock || verifyingWriteRef.current) return
+    verifyingWriteRef.current = true
+    setVerifyingWrite(true)
+    setVerificationState({ suggestionId, writeLock: activeLock, error: '' })
+    try {
+      const verifiedId = suggestionId
+      const result = await withSuggestionReadDeadline(fetchAll())
+      if (currentSuggestionId.current !== verifiedId) return
+      apply(result)
+      unlockWrite()
+      refreshPendingCount()
+      window.dispatchEvent(new Event(SUGGESTIONS_CHANGED))
+      setPending(null)
+      setConfirmError('')
+      setNotice('已重新讀取最新建議資料，請核對後再操作。')
+    } catch (caught) {
+      setVerificationState({
+        suggestionId,
+        writeLock: getSuggestionWriteLock(suggestionId),
+        error:
+          caught instanceof SuggestionReadTimeoutError
+            ? '重新讀取逾時，尚未核對；寫入鎖仍保留。'
+            : '重新讀取失敗，尚未核對；寫入鎖仍保留。',
+      })
+    } finally {
+      verifyingWriteRef.current = false
+      setVerifyingWrite(false)
+    }
   }
 
   useEffect(() => {
@@ -182,30 +278,65 @@ export default function SuggestionDetailPage({
   }, [autoReady])
 
   async function runAction(action: 'resubmit' | 'withdraw') {
-    if (!suggestion) return
+    const activeLock =
+      writeLockRef.current?.suggestionId === suggestionId
+        ? writeLockRef.current.kind
+        : getSuggestionWriteLock(suggestionId)
+    if (!suggestion || activeLock) return
     setBusy(true)
     setConfirmError('')
+    setVerificationState({ suggestionId, writeLock, error: '' })
+    let writeSucceeded = false
     try {
       if (action === 'resubmit') {
         await submitSuggestion(suggestion.id, expected())
       } else {
         await withdrawSuggestion(suggestion.id, expected())
       }
-      const { detail } = await reload()
+      writeSucceeded = true
+      setSuggestionWriteLock(suggestion.id, 'known')
+      writeLockRef.current = { suggestionId, kind: 'known' }
+      setVerificationState({ suggestionId, writeLock: 'known', error: '' })
       setPending(null)
+      const { detail } = await reload()
+      unlockWrite()
       focusNotice.current = true
       setNotice(
         action === 'resubmit'
           ? `第 ${detail.current_revision.revision_no} 版已重新送審。`
           : `已撤回第 ${detail.current_revision.revision_no} 版建議，內容與歷程保留。`,
       )
+      refreshPendingCount()
     } catch (caught) {
+      if (writeSucceeded) {
+        lockWrite(
+          'known',
+          caught instanceof SuggestionReadTimeoutError
+            ? '寫入已成功回應，但重新讀取逾時；請重新讀取後核對。'
+            : '寫入已成功回應，但重新讀取失敗；請重新讀取後核對。',
+        )
+        return
+      }
+      if (caught instanceof SuggestionWriteTimeoutError) {
+        lockWrite(
+          'unknown',
+          '寫入結果還不確定；請重新讀取這件建議，核對後再操作。',
+        )
+        return
+      }
       if (action === 'resubmit' && isForbidden(caught)) setSourceLost(true)
       if (
         caught instanceof HttpError &&
         caught.code === 'template_suggestion.changed'
       ) {
-        await reload().catch(() => undefined)
+        try {
+          await reload()
+        } catch {
+          lockWrite(
+            'refresh',
+            '這件建議已變更，但重新讀取失敗；請先重新讀取後再操作。',
+          )
+        }
       }
       setConfirmError(
         suggestionErrorMessage(
@@ -293,6 +424,25 @@ export default function SuggestionDetailPage({
           </p>
         )}
       </div>
+      {writeLock && (
+        <section aria-label="寫入結果核對" className="suggestion-write-lock">
+          <Notice variant="info">
+            {writeLock === 'known'
+              ? '寫入已成功回應，但尚未讀取最新資料。'
+              : writeLock === 'refresh'
+                ? '這件建議已變更，但尚未讀取最新資料。'
+                : '寫入結果還不確定，尚未核對。'}{' '}
+            {verificationError || '請先重新讀取後核對，再進行下一項操作。'}
+          </Notice>
+          <button
+            disabled={verifyingWrite}
+            onClick={() => void verifyLockedWrite()}
+            type="button"
+          >
+            {verifyingWrite ? '正在重新讀取…' : '重新讀取最新建議資料'}
+          </button>
+        </section>
+      )}
       {error && <p role="alert">{error}</p>}
       {suggestion.latest_return && (
         <p className="notice-info">
@@ -381,7 +531,9 @@ export default function SuggestionDetailPage({
                 !revisedAfterReturn ? 'suggestion-resubmit-hint' : undefined
               }
               className="btn-primary"
-              disabled={sourceLost || !revisedAfterReturn || busy}
+              disabled={
+                sourceLost || !revisedAfterReturn || busy || Boolean(writeLock)
+              }
               onClick={startResubmit}
               type="button"
             >
@@ -449,7 +601,9 @@ export default function SuggestionDetailPage({
             setNotice(message)
             refreshPendingCount()
           }}
+          onWriteLock={lockWrite}
           passState={passState}
+          writeLocked={Boolean(writeLock)}
           suggestion={suggestion}
         />
       )}
@@ -458,7 +612,7 @@ export default function SuggestionDetailPage({
           <div className="suggestion-actions">
             <button
               className="btn-danger-outline"
-              disabled={busy}
+              disabled={busy || Boolean(writeLock)}
               onClick={() => {
                 setConfirmError('')
                 setPending('withdraw')

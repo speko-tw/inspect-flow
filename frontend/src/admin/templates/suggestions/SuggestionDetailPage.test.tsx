@@ -36,6 +36,10 @@ import {
   type SuggestionRevision,
 } from './api'
 import {
+  clearSuggestionWriteLock,
+  SuggestionWriteTimeoutError,
+} from './deadline'
+import {
   makeContent,
   event,
   IDS,
@@ -152,6 +156,8 @@ function returned(revisedTo = 1) {
 }
 
 beforeEach(() => {
+  window.sessionStorage.clear()
+  clearSuggestionWriteLock(IDS.suggestion)
   vi.mocked(getPendingCount).mockResolvedValue({ pending_count: 2 })
   vi.mocked(listTemplateCategories).mockResolvedValue([
     { id: 'cat-building', name: '建築工程' },
@@ -516,14 +522,9 @@ describe('TPL-R33 管理者審核', () => {
     ).toBeGreaterThan(0)
   })
 
-  it.each([
-    { position: '上方', index: 0, dirty: false },
-    { position: '下方', index: 1, dirty: false },
-    { position: '上方', index: 0, dirty: true },
-    { position: '下方', index: 1, dirty: true },
-  ])(
-    '$position 取消修改保留目的地（未儲存變更：$dirty）',
-    async ({ index, dirty }) => {
+  it.each([false, true])(
+    '底列取消修改保留目的地（未儲存變更：$dirty）',
+    async (dirty) => {
       const latest = makeRevision(2)
       load(makeDetail({ current_revision: latest }), [makeRevision(1), latest])
       renderReviewFlow()
@@ -535,7 +536,7 @@ describe('TPL-R33 管理者審核', () => {
           target: { value: '取消時不應保存的草稿' },
         })
       }
-      fireEvent.click(screen.getAllByRole('link', { name: '取消修改' })[index])
+      fireEvent.click(screen.getByRole('link', { name: '取消修改' }))
       if (dirty) {
         fireEvent.click(
           within(
@@ -769,6 +770,49 @@ describe('TPL-R33 管理者審核', () => {
   })
 })
 
+describe('寫入逾時後先重讀才可再次操作', () => {
+  it.each(['resubmit', 'withdraw'] as const)(
+    '%s timeout 保留鎖；fresh GET 成功後只顯示核對訊息',
+    async (action) => {
+      const source = action === 'resubmit' ? returned(2) : null
+      const detail = source?.detail ?? makeDetail({ status: 'PENDING' })
+      load(detail, source?.revisions ?? [detail.current_revision])
+      if (action === 'resubmit') {
+        vi.mocked(submitSuggestion).mockRejectedValue(
+          new SuggestionWriteTimeoutError(),
+        )
+      } else {
+        vi.mocked(withdrawSuggestion).mockRejectedValue(
+          new SuggestionWriteTimeoutError(),
+        )
+      }
+      renderDetail('mine', LIN.id)
+      const triggerName = action === 'resubmit' ? '重新送審' : '撤回建議'
+      const confirmName = action === 'resubmit' ? '確認重新送審' : '確認撤回'
+      fireEvent.click(await screen.findByRole('button', { name: triggerName }))
+      fireEvent.click(await screen.findByRole('button', { name: confirmName }))
+      expect(
+        await screen.findByRole('region', { name: '寫入結果核對' }),
+      ).toBeVisible()
+      const lockedTrigger = screen.getByRole('button', { name: triggerName })
+      expect(lockedTrigger).toBeDisabled()
+      expect(
+        action === 'resubmit' ? submitSuggestion : withdrawSuggestion,
+      ).toHaveBeenCalledTimes(1)
+      fireEvent.click(
+        screen.getByRole('button', { name: '重新讀取最新建議資料' }),
+      )
+      expect(
+        await screen.findByText('已重新讀取最新建議資料，請核對後再操作。'),
+      ).toBeVisible()
+      expect(lockedTrigger).toBeEnabled()
+      expect(
+        action === 'resubmit' ? submitSuggestion : withdrawSuggestion,
+      ).toHaveBeenCalledTimes(1)
+    },
+  )
+})
+
 describe('讀取失敗與權限', () => {
   it('404 顯示找不到、403 顯示無權限，不洩漏內容', async () => {
     vi.mocked(getSuggestion).mockRejectedValue(new HttpError(404))
@@ -859,4 +903,35 @@ describe('建議確認框焦點（#822）', () => {
       await waitFor(() => expect(screen.getByRole('status')).toHaveFocus())
     })
   }
+
+  it.each([{ action: actions[2] }, { action: actions[3] }])(
+    '$action timeout 後鎖住審核寫入，重新讀取前不重送',
+    async ({ action }) => {
+      const { box } = await openAction(action)
+      if (action[0] === 'approve') {
+        vi.mocked(approveSuggestion).mockRejectedValue(
+          new SuggestionWriteTimeoutError(),
+        )
+      } else {
+        vi.mocked(returnSuggestion).mockRejectedValue(
+          new SuggestionWriteTimeoutError(),
+        )
+      }
+      fireEvent.click(within(box).getByRole('button', { name: action[3] }))
+      await screen.findByRole('region', { name: '寫入結果核對' })
+      const trigger = screen.getByRole('button', { name: action[1] })
+      expect(trigger).toBeDisabled()
+      const write =
+        action[0] === 'approve' ? approveSuggestion : returnSuggestion
+      expect(write).toHaveBeenCalledTimes(1)
+      fireEvent.click(
+        screen.getByRole('button', { name: '重新讀取最新建議資料' }),
+      )
+      expect(
+        await screen.findByText('已重新讀取最新建議資料，請核對後再操作。'),
+      ).toBeVisible()
+      expect(trigger).toBeEnabled()
+      expect(write).toHaveBeenCalledTimes(1)
+    },
+  )
 })
