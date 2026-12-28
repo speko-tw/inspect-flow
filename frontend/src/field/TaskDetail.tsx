@@ -34,6 +34,7 @@ export default function TaskDetail({ taskId }: { taskId: string }) {
   const [details, setDetails] = useState<SheetDetail | null>(null)
   const [failure, setFailure] = useState<number | 'network' | null>(null)
   const [retry, setRetry] = useState(0)
+  const [refreshVersion, setRefreshVersion] = useState(0)
   const loadedTaskId = useRef('')
   const [refreshProblem, setRefreshProblem] = useState('')
   const refreshWaiters = useRef<
@@ -99,6 +100,7 @@ export default function TaskDetail({ taskId }: { taskId: string }) {
         clearTimeout(timer)
         loadedTaskId.current = taskId
         setTask(detail)
+        setRefreshVersion((version) => version + 1)
         setDetails(metadata)
         setFailure(null)
         setRefreshProblem('')
@@ -204,6 +206,7 @@ export default function TaskDetail({ taskId }: { taskId: string }) {
             </>
           )}
           <SheetDetailTabs
+            refreshVersion={refreshVersion}
             sheet={task}
             metadata={details}
             onChanged={refreshAfterChange}

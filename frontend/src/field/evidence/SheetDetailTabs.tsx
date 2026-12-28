@@ -31,10 +31,13 @@ export function SheetDetailTabs({
   sheet,
   metadata,
   onChanged,
+  refreshVersion,
 }: {
   sheet: FieldSheetDetail
   metadata: SheetDetail | null
   onChanged: () => void | Promise<void>
+  /** 外框成功重讀的版本；供處置頁清除過期警示。 */
+  refreshVersion?: number
 }) {
   const { user } = useCurrentUser()
   const location = useLocation()
@@ -217,6 +220,7 @@ export function SheetDetailTabs({
         )}
         {tab === 'deficiencies' && (
           <DeficienciesTab
+            refreshVersion={refreshVersion}
             sheet={sheet}
             userId={user.id}
             initialPhotos={initialPhotos}

@@ -33,6 +33,8 @@ export interface DeficienciesTabProps {
   photoQueue?: DeficiencyPhotoQueue
   /** 登記成功後通知單頁更新缺失統計。 */
   onChanged?: () => void | Promise<void>
+  /** 單頁成功重讀才更新；失敗不會提前清除處置警示。 */
+  refreshVersion?: number
   /** 單頁想自己處理「新增另一處缺失」時才傳；沒傳就用共用的對話框（SHT-R74）。 */
   onAddPlace?: () => void
   /** 從頁首「處理缺失」進來：載入後捲到第一筆還沒改善的缺失。 */
@@ -64,6 +66,7 @@ function TabContent({
   initialPhotosStatus,
   photoQueue,
   onChanged,
+  refreshVersion = 0,
   onAddPlace,
   revealFirstOpen,
 }: DeficienciesTabProps) {
@@ -83,6 +86,14 @@ function TabContent({
     setNoticeText(text)
     setNoticeVariant(variant)
   }
+  // #1305：重讀成功後恢復已登記結果，不靠物件 identity 猜測成功。
+  const savedRefreshWarning = useRef('')
+  useEffect(() => {
+    if (!savedRefreshWarning.current) return
+    setNoticeText(savedRefreshWarning.current)
+    setNoticeVariant('success')
+    savedRefreshWarning.current = ''
+  }, [refreshVersion])
   const [adding, setAdding] = useState(false)
   // 已寫入但回應讀不懂：重讀清單核對，讀完才把提示改成「已重新讀取」。
   const rereading = useRef(false)
@@ -241,6 +252,7 @@ function TabContent({
                   .length > 1
               }
               onRegister={() => {
+                savedRefreshWarning.current = ''
                 setNotice('')
                 setSelected(item.id)
               }}
@@ -309,6 +321,7 @@ function TabContent({
               await onChanged?.()
               setNotice(`已登記：${STATE_LABELS[record.state]}`)
             } catch {
+              savedRefreshWarning.current = `已登記：${STATE_LABELS[record.state]}`
               setNotice(
                 '處理已登記，但最新狀態尚未讀到，請重新載入。',
                 'warning',
