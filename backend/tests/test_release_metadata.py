@@ -876,8 +876,7 @@ def test_m1_m2_row_changes_match_0_8_override_and_removed_tables() -> None:
     )["0.8.0"]
     current = module.table_names(ROOT)
     previous = sorted(
-        (set(current) - {"support_gate"})
-        | {row["table"] for row in changes}
+        (set(current) - {"support_gate"}) | {row["table"] for row in changes}
     )
     tables = module.compare_tables(previous, current, overrides, changes)
 
