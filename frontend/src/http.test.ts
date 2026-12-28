@@ -10,6 +10,7 @@ import {
   GENERIC_FAILURE_MESSAGE,
   HttpError,
   HttpTimeoutError,
+  RequestTimeoutError,
   httpErrorMessage,
   isForbidden,
   isNotFound,
@@ -234,6 +235,7 @@ describe('request 的逾時（寫入結果不明）', () => {
       await vi.advanceTimersByTimeAsync(30_000)
       const caught = await pending
       expect(caught).toBeInstanceOf(HttpTimeoutError)
+      expect(caught).toBeInstanceOf(RequestTimeoutError)
       expect((caught as HttpTimeoutError).uncertain).toBe(true)
     } finally {
       vi.useRealTimers()
@@ -250,6 +252,7 @@ describe('request 的逾時（寫入結果不明）', () => {
       await vi.advanceTimersByTimeAsync(1000)
       const caught = await pending
       expect(caught).toBeInstanceOf(HttpTimeoutError)
+      expect(caught).toBeInstanceOf(RequestTimeoutError)
       expect((caught as HttpTimeoutError).uncertain).toBe(false)
     } finally {
       vi.useRealTimers()
@@ -294,6 +297,7 @@ describe('request 的逾時（寫入結果不明）', () => {
         await vi.advanceTimersByTimeAsync(30_000)
         const caught = await pending
         expect(caught).toBeInstanceOf(HttpTimeoutError)
+        expect(caught).toBeInstanceOf(RequestTimeoutError)
         expect((caught as HttpTimeoutError).uncertain).toBe(true)
       } finally {
         vi.useRealTimers()

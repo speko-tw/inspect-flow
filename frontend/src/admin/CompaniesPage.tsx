@@ -9,10 +9,11 @@ import { Link, useLocation, useMatch, useNavigate } from 'react-router'
 import AccessDeniedPage from '../components/layout/AccessDeniedPage'
 import RouteNotFound from '../RouteNotFound'
 import { BackLink } from '../layout/BackLink'
-import { isForbidden, isNotFound } from '../http'
+import { isForbidden, isNotFound, RequestTimeoutError } from '../http'
 import { isResourceId } from '../resourceId'
 
 import { useCurrentUser } from '../auth/useCurrentUser'
+import { BottomBar } from '../components/BottomBar'
 import { Button } from '../components/Button'
 import { StatusBadge } from '../ui/Badge'
 import { ConfirmBox } from '../ui/ConfirmBox'
@@ -264,6 +265,13 @@ function CompanyScreen({
   }, [nameError])
 
   function fail(caught: unknown) {
+    if (caught instanceof RequestTimeoutError && mode === 'new') {
+      setFormError((previous) => ({
+        message: '還不確定公司是否已新增，請先回公司清單重新確認。',
+        request: (previous?.request ?? 0) + 1,
+      }))
+      return
+    }
     if (isForbidden(caught)) {
       setForbidden(true)
       return
@@ -599,10 +607,16 @@ function CompanyScreen({
                     <span className="visually-hidden">選取</span>
                   </th>
                   <th scope="col">公司名稱</th>
-                  <th scope="col">統一編號</th>
+                  <th className="company-count" scope="col">
+                    統一編號
+                  </th>
                   <th scope="col">承接工項</th>
-                  <th scope="col">旗下人員</th>
-                  <th scope="col">聯絡窗口</th>
+                  <th className="company-count" scope="col">
+                    旗下人員
+                  </th>
+                  <th className="company-count" scope="col">
+                    聯絡窗口
+                  </th>
                   <th scope="col">狀態</th>
                   <th scope="col">操作</th>
                 </tr>
@@ -610,7 +624,7 @@ function CompanyScreen({
               <tbody>
                 {listCompanies.map((company) => {
                   return (
-                    <tr key={company.id}>
+                    <tr className="company-list-card-row" key={company.id}>
                       <td data-label="選取">
                         <label className="company-select-control">
                           <input
@@ -641,16 +655,42 @@ function CompanyScreen({
                           {company.name}
                           {company.deleted_at ? '（已刪除）' : ''}
                         </Link>
-                        <span className="company-list-full-name">
-                          {company.report_name || '—'}
-                        </span>
+                        {company.report_name && (
+                          <span className="company-list-full-name">
+                            {company.report_name}
+                          </span>
+                        )}
                       </th>
-                      <td data-label="統一編號">{company.tax_id || '—'}</td>
+                      <td className="companies-mobile-summary-cell">
+                        {(company.tax_id || company.work_scope?.trim()) && (
+                          <span className="companies-mobile-summary">
+                            {[
+                              company.tax_id
+                                ? `統一編號 ${company.tax_id}`
+                                : null,
+                              company.work_scope?.trim() || null,
+                            ]
+                              .filter(Boolean)
+                              .join(' · ')}
+                          </span>
+                        )}
+                        <span className="companies-mobile-counts">
+                          旗下人員 {company.people_count} · 聯絡窗口{' '}
+                          {company.contact_count}
+                        </span>
+                      </td>
+                      <td className="company-count" data-label="統一編號">
+                        {company.tax_id || '—'}
+                      </td>
                       <td data-label="承接工項">
                         {company.work_scope || '—'}
                       </td>
-                      <td data-label="旗下人員">{company.people_count}</td>
-                      <td data-label="聯絡窗口">{company.contact_count}</td>
+                      <td className="company-count" data-label="旗下人員">
+                        {company.people_count}
+                      </td>
+                      <td className="company-count" data-label="聯絡窗口">
+                        {company.contact_count}
+                      </td>
                       <td data-label="狀態">
                         {company.deleted_at ? (
                           '已刪除'
@@ -663,7 +703,7 @@ function CompanyScreen({
                       </td>
                       <td data-label="操作">
                         <Link
-                          className="btn btn-emphasis"
+                          className="btn btn-secondary"
                           aria-label={`查看公司 ${company.name}`}
                           to={detailPath(company.id)}
                         >
@@ -832,7 +872,7 @@ function CompanyScreen({
                     </p>
                   </div>
                   <Button
-                    variant={company.is_active ? 'danger' : 'secondary'}
+                    variant={company.is_active ? 'danger' : 'primary'}
                     disabled={
                       saving || sectionEditing || Boolean(deactivating)
                     }
@@ -946,14 +986,14 @@ function CompanyScreen({
               {nameError}
             </p>
           )}
-          <div className="named-row-actions">
+          <BottomBar aria-label="公司表單操作" desktopSticky>
             <Link replace className="btn" to={listPath}>
               取消
             </Link>
             <FormSubmitButton className="btn-primary" disabled={saving}>
               新增公司
             </FormSubmitButton>
-          </div>
+          </BottomBar>
           <FormError focusRequest={formError?.request} tabIndex={-1}>
             {formError?.message}
           </FormError>

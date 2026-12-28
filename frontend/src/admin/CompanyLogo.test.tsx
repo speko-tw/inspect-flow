@@ -1,8 +1,16 @@
-import { render, screen, waitFor, within } from '@testing-library/react'
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, it, vi } from 'vitest'
 import { CompanyLogo } from './CompanyLogo'
 import { stubRoutes } from './companyTestFixtures'
+import { WRITE_TIMEOUT_MS } from './api'
 
 const profile = (hasLogo: boolean) =>
   Response.json({
@@ -18,6 +26,7 @@ const profile = (hasLogo: boolean) =>
   })
 
 afterEach(() => {
+  vi.useRealTimers()
   vi.unstubAllGlobals()
 })
 
@@ -77,4 +86,30 @@ it('上傳成功用 multipart 送出，更新預覽，選檔期間回報未儲�
   expect(await screen.findByText('Logo 已儲存。')).toBeVisible()
   expect(await screen.findByRole('img', { name: '公司 Logo' })).toBeVisible()
   await waitFor(() => expect(onDirty).toHaveBeenLastCalledWith(false))
+})
+
+it('Logo 上傳逾時只送一次並提示結果仍不確定', async () => {
+  const fetcher = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+    if (String(input).endsWith('/report-profile')) {
+      return Promise.resolve(profile(false))
+    }
+    return new Promise<Response>((_resolve, reject) => {
+      init?.signal?.addEventListener('abort', () =>
+        reject(new DOMException('已中止', 'AbortError')),
+      )
+    })
+  })
+  vi.stubGlobal('fetch', fetcher)
+  render(<CompanyLogo companyId="demo" onDirty={vi.fn()} />)
+  const input = await screen.findByLabelText(/選擇 Logo/)
+  const file = new File(['png'], 'demo.png', { type: 'image/png' })
+  fireEvent.change(input, { target: { files: [file] } })
+  vi.useFakeTimers()
+  fireEvent.click(screen.getByRole('button', { name: '上傳 Logo' }))
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(WRITE_TIMEOUT_MS + 1)
+  })
+  expect(screen.queryByText(/還不確定有沒有存到/)).toBeVisible()
+  expect(fetcher).toHaveBeenCalledTimes(2)
+  expect(fetcher.mock.calls[1]?.[1]?.method).toBe('PUT')
 })

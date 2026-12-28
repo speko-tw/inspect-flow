@@ -41,9 +41,9 @@
 }
 
 .users-secondary-filters select {
+  min-width: 12rem;
   min-height: 44px;
   margin-inline-start: var(--space-2);
-  padding-inline: var(--space-3);
 }
 
 .users-secondary-filters label {
@@ -84,10 +84,24 @@
   margin: 0;
 }
 
+.users-row-view {
+  white-space: nowrap;
+}
+
+.users-account-table th,
+.users-account-table td {
+  vertical-align: middle;
+}
+
 .users-account-name-link {
   display: inline-flex;
   align-items: center;
   min-height: 44px;
+}
+
+.users-mobile-company,
+.users-mobile-management {
+  display: none;
 }
 
 .users-page button,
@@ -162,7 +176,7 @@
 
 .person-detail-facts dt {
   color: var(--color-text-secondary);
-  font-size: 0.875rem;
+  font-size: var(--font-size-small);
 }
 
 .person-detail-facts dd {
@@ -172,7 +186,7 @@
 
 .person-detail-facts a {
   display: inline-flex;
-  align-items: center;
+  align-items: flex-start;
   min-height: 44px;
 }
 
@@ -210,7 +224,9 @@
 }
 
 .person-governance-grants legend {
-  margin-block-end: var(--space-2);
+  margin-block-end: 0;
+  margin-inline: 0;
+  padding-inline: 0;
   font-weight: 600;
 }
 
@@ -222,7 +238,7 @@
   row-gap: var(--space-1);
   align-items: start;
   min-height: 44px;
-  padding: var(--space-3);
+  padding: var(--space-2) var(--space-3) var(--space-3);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
 }
@@ -266,7 +282,6 @@
 
 .person-lifecycle-card h2 {
   margin: 0;
-  color: var(--color-status-danger);
 }
 
 .person-lifecycle-card > :not(h2) {
@@ -327,6 +342,236 @@
     width: 100%;
   }
 
+  .users-secondary-filters .users-no-projects-filter {
+    justify-content: flex-start;
+    gap: var(--space-2);
+    width: fit-content;
+    cursor: pointer;
+  }
+
+  .users-page .users-table-scroll:has(.users-account-table) {
+    max-width: 100%;
+    overflow: visible;
+  }
+
+  .users-page .users-account-table,
+  .users-page .users-account-table tbody {
+    display: block;
+    width: 100%;
+    min-width: 0;
+    margin: 0;
+    border: 0;
+    background: transparent;
+  }
+
+  .users-page .users-account-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+  }
+
+  .users-page .users-account-table tbody {
+    display: grid;
+    gap: var(--space-3);
+  }
+
+  .users-page .users-account-table tbody tr.users-mobile-card-row {
+    display: grid;
+    grid-template-columns: 44px minmax(0, 1fr) max-content;
+    align-items: center;
+    gap: var(--space-2);
+    min-width: 0;
+    margin: 0;
+    padding: var(--space-4);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-md);
+    background: var(--color-bg-surface);
+  }
+
+  .users-page
+    .users-table-scroll
+    .users-account-table
+    tbody
+    tr.users-mobile-card-row
+    > th,
+  .users-page
+    .users-table-scroll
+    .users-account-table
+    tbody
+    tr.users-mobile-card-row
+    > td {
+    display: block;
+    width: auto;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+  }
+
+  .users-page .users-mobile-card-row > td:first-child {
+    grid-column: 1;
+    grid-row: 1;
+  }
+
+  .users-page .users-mobile-card-row > th[scope='row'] {
+    grid-column: 2;
+    grid-row: 1;
+    overflow: hidden;
+    font-size: var(--font-size-name);
+    font-weight: 700;
+    white-space: nowrap;
+  }
+
+  .users-page .users-mobile-card-row > th[scope='row'] > .field-hint {
+    display: none;
+  }
+
+  .users-page
+    .users-mobile-card-row
+    > th[scope='row']
+    > .users-mobile-self-warning {
+    display: block;
+    margin-block: 0;
+    white-space: normal;
+  }
+
+  .users-page .users-mobile-card-row .users-account-name-link {
+    display: block;
+    min-width: 0;
+    min-height: 44px;
+    overflow: hidden;
+    color: var(--color-text-primary);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .users-page .users-mobile-card-row > td[data-label='狀態'] {
+    grid-column: 3;
+    grid-row: 1;
+    justify-self: end;
+    white-space: nowrap;
+  }
+
+  .users-page .users-mobile-card-row > td[data-label='狀態'] > .badge {
+    justify-self: start;
+  }
+
+  .users-page
+    .users-table-scroll
+    .users-account-table
+    tbody
+    tr.users-mobile-card-row
+    > td[data-label='帳號'],
+  .users-page
+    .users-table-scroll
+    .users-account-table
+    tbody
+    tr.users-mobile-card-row
+    > td[data-label='管理權']:not([data-has-management='true']) {
+    display: none;
+  }
+
+  .users-page .users-mobile-card-row > td[data-label='公司'] {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .users-page .users-mobile-company {
+    display: block;
+    overflow: hidden;
+    font-size: var(--font-size-body);
+    line-height: 1.25;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .users-page .users-mobile-card-row .users-company-shared {
+    display: none;
+  }
+
+  .users-page
+    .users-table-scroll
+    .users-account-table
+    tbody
+    tr.users-mobile-card-row
+    > td.users-mobile-empty-company {
+    display: none;
+  }
+
+  .users-page
+    .users-table-scroll
+    .users-account-table
+    tbody
+    tr.users-mobile-card-row
+    > td[data-label='管理權'][data-has-management='true'] {
+    display: flex;
+    grid-column: 1 / 3;
+    grid-row: 3;
+    align-items: center;
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+  }
+
+  .users-page
+    .users-mobile-card-row
+    td[data-label='管理權']
+    .user-management-badges {
+    flex-wrap: nowrap;
+    min-width: 0;
+    overflow: hidden;
+  }
+
+  .users-page
+    .users-mobile-card-row
+    td[data-label='管理權']
+    .user-management-badges
+    > span {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .users-page .users-desktop-company {
+    display: none;
+  }
+
+  .users-page .users-mobile-card-row td[data-label]::before {
+    content: none;
+    display: none;
+  }
+
+  .users-page
+    .users-table-scroll
+    .users-account-table
+    tbody
+    tr.users-mobile-card-row
+    > td.users-mobile-action {
+    display: flex;
+    grid-column: 3;
+    grid-row: 3;
+    align-items: center;
+    justify-self: end;
+    justify-content: flex-end;
+    height: 44px;
+    min-height: 44px;
+  }
+
+  .users-page .users-mobile-action .users-row-view {
+    display: inline-flex;
+    min-height: 44px;
+    align-items: center;
+  }
+
   .users-secondary-filters select {
     flex: 1;
     margin-inline-start: 0;
@@ -358,6 +603,20 @@
     flex-direction: column;
   }
 
+  /* 勾選框與標題同一列，「能做／不能做」整列寬度，不被擠成三行。 */
+  .person-governance-grant-copy {
+    display: contents;
+  }
+
+  .person-governance-grant-copy strong {
+    grid-column: 2;
+    grid-row: 1;
+  }
+
+  .person-governance-grant-copy span {
+    grid-column: 1 / -1;
+  }
+
   .person-lifecycle-row button,
   .person-lifecycle-card form button {
     width: 100%;
@@ -368,4 +627,231 @@
 .users-list-controls .users-list-search input,
 .users-list-controls .users-list-search button {
   min-height: calc(var(--touch-target) + 2 * var(--space-segment-inset));
+}
+
+/* RULES12：清單卡片延伸至 720px，避免 200% 放大時桌機表格互相擠壓。 */
+@media (max-width: 48rem) {
+  .users-page .users-table-scroll:has(.users-account-table) {
+    max-width: 100%;
+    overflow: visible;
+  }
+
+  .users-page .users-account-table,
+  .users-page .users-account-table tbody {
+    display: block;
+    width: 100%;
+    min-width: 0;
+    margin: 0;
+    border: 0;
+    background: transparent;
+  }
+
+  .users-page .users-account-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+  }
+
+  .users-page .users-account-table tbody {
+    display: grid;
+    gap: var(--space-3);
+  }
+
+  .users-page .users-account-table tbody tr.users-mobile-card-row {
+    display: grid;
+    grid-template-columns: 44px minmax(0, 1fr) max-content;
+    align-items: center;
+    gap: var(--space-2);
+    min-width: 0;
+    margin: 0;
+    padding: var(--space-4);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-md);
+    background: var(--color-bg-surface);
+  }
+
+  .users-page
+    .users-table-scroll
+    .users-account-table
+    tbody
+    tr.users-mobile-card-row
+    > th,
+  .users-page
+    .users-table-scroll
+    .users-account-table
+    tbody
+    tr.users-mobile-card-row
+    > td {
+    display: block;
+    width: auto;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+  }
+
+  .users-page .users-mobile-card-row > td:first-child {
+    grid-column: 1;
+    grid-row: 1;
+  }
+
+  .users-page .users-mobile-card-row > th[scope='row'] {
+    grid-column: 2;
+    grid-row: 1;
+    overflow: hidden;
+    font-size: var(--font-size-name);
+    font-weight: 700;
+    white-space: nowrap;
+  }
+
+  .users-page .users-mobile-card-row > th[scope='row'] > .field-hint {
+    display: none;
+  }
+
+  .users-page
+    .users-mobile-card-row
+    > th[scope='row']
+    > .users-mobile-self-warning {
+    display: block;
+    margin-block: 0;
+    white-space: normal;
+  }
+
+  .users-page .users-mobile-card-row .users-account-name-link {
+    display: block;
+    min-width: 0;
+    min-height: 44px;
+    overflow: hidden;
+    color: var(--color-text-primary);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .users-page .users-mobile-card-row > td[data-label='狀態'] {
+    grid-column: 3;
+    grid-row: 1;
+    justify-self: end;
+    white-space: nowrap;
+  }
+
+  .users-page
+    .users-table-scroll
+    .users-account-table
+    tbody
+    tr.users-mobile-card-row
+    > td[data-label='帳號'],
+  .users-page
+    .users-table-scroll
+    .users-account-table
+    tbody
+    tr.users-mobile-card-row
+    > td[data-label='管理權']:not([data-has-management='true']) {
+    display: none;
+  }
+
+  .users-page .users-mobile-card-row > td[data-label='公司'] {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .users-page .users-mobile-company {
+    display: block;
+    overflow: hidden;
+    font-size: var(--font-size-body);
+    line-height: 1.25;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .users-page .users-mobile-card-row .users-company-shared {
+    display: none;
+  }
+
+  .users-page
+    .users-table-scroll
+    .users-account-table
+    tbody
+    tr.users-mobile-card-row
+    > td.users-mobile-empty-company,
+  .users-page .users-mobile-card-row .users-desktop-company {
+    display: none;
+  }
+
+  .users-page
+    .users-mobile-card-row
+    > td[data-label='管理權'][data-has-management='true'] {
+    display: flex;
+    grid-column: 1 / 3;
+    grid-row: 3;
+    align-items: center;
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+  }
+
+  .users-page
+    .users-mobile-card-row
+    td[data-label='管理權']
+    .user-management-badges {
+    flex-wrap: nowrap;
+    min-width: 0;
+    overflow: hidden;
+  }
+
+  .users-page
+    .users-mobile-card-row
+    td[data-label='管理權']
+    .user-management-badges
+    > span {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .users-page .users-mobile-card-row td[data-label]::before {
+    content: none;
+    display: none;
+  }
+
+  .users-page
+    .users-table-scroll
+    .users-account-table
+    tbody
+    tr.users-mobile-card-row
+    > td.users-mobile-action {
+    display: flex;
+    grid-column: 3;
+    grid-row: 3;
+    align-items: center;
+    justify-self: end;
+    justify-content: flex-end;
+    height: 44px;
+    min-height: 44px;
+  }
+
+  .users-page .users-mobile-action .users-row-view {
+    display: inline-flex;
+    min-height: 44px;
+    align-items: center;
+  }
+}
+
+.email-override-status-actions {
+  margin-block-start: var(--space-2);
+}
+
+.email-override-form-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-6);
+  margin-block-start: var(--space-2);
 }

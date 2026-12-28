@@ -109,8 +109,16 @@ describe('邀請操作', () => {
 
   it('撤銷要先確認，取消不送出', async () => {
     const { onRevoke } = setup({ state: 'sent' })
-    fireEvent.click(screen.getByRole('button', { name: '撤銷邀請' }))
+    const trigger = screen.getByRole('button', { name: '撤銷邀請' })
+    expect(trigger).toHaveClass('btn-danger-outline')
+    fireEvent.click(trigger)
     expect(screen.getByText(/撤銷後，已寄出的連結立刻失效/)).toBeVisible()
+    expect(
+      screen.getByRole('group', { name: /撤銷 新同仁.*邀請/ }),
+    ).toHaveClass('confirm-box-danger')
+    expect(screen.getAllByRole('button', { name: '撤銷邀請' })[1]).toHaveClass(
+      'btn-danger',
+    )
     fireEvent.click(screen.getByRole('button', { name: '先不撤銷' }))
     expect(onRevoke).not.toHaveBeenCalled()
 
@@ -129,12 +137,19 @@ describe('邀請操作', () => {
     'revoked',
   ] as const)('%s：改用臨時密碼要先確認', async (state) => {
     const { onFallback } = setup({ state })
-    fireEvent.click(screen.getByRole('button', { name: '改用臨時密碼' }))
+    const trigger = screen.getByRole('button', { name: '改用臨時密碼' })
+    expect(trigger).toHaveClass('btn-danger-outline')
+    fireEvent.click(trigger)
     expect(onFallback).not.toHaveBeenCalled()
     expect(
       screen.getByText(/連結立刻失效.*只顯示一次.*第一次登入必須改/),
     ).toBeVisible()
-    fireEvent.click(screen.getAllByRole('button', { name: '改用臨時密碼' })[1])
+    expect(
+      screen.getByRole('group', { name: /改用臨時密碼給 新同仁/ }),
+    ).toHaveClass('confirm-box-danger')
+    const confirm = screen.getAllByRole('button', { name: '改用臨時密碼' })[1]
+    expect(confirm).toHaveClass('btn-danger')
+    fireEvent.click(confirm)
     await waitFor(() => expect(onFallback).toHaveBeenCalledTimes(1))
   })
 

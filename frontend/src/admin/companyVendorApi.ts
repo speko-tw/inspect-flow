@@ -1,6 +1,6 @@
 // 公司廠商基本資料與聯絡窗口 API（DOM-R48、R80、R85、R89、R91）。
 
-import { request } from './api'
+import { request, writeRequest } from './api'
 
 /** DOM-R80：報告用公司資料與 Logo 旗標（未填為 null）。 */
 export interface ReportProfile {
@@ -58,7 +58,7 @@ export function patchReportProfile(
   id: string,
   values: Partial<Omit<ReportProfile, 'has_logo'>>,
 ): Promise<ReportProfile> {
-  return request(`${company(id)}/report-profile`, {
+  return writeRequest(`${company(id)}/report-profile`, {
     method: 'PATCH',
     body: JSON.stringify(values),
   })
@@ -72,7 +72,7 @@ export function patchVendorProfile(
   id: string,
   values: Partial<VendorProfile>,
 ): Promise<VendorProfile> {
-  return request(`${company(id)}/vendor-profile`, {
+  return writeRequest(`${company(id)}/vendor-profile`, {
     method: 'PATCH',
     body: JSON.stringify(values),
   })
@@ -86,7 +86,7 @@ export function replaceContacts(
   id: string,
   items: ContactInput[],
 ): Promise<{ items: Contact[] }> {
-  return request(`${company(id)}/contacts`, {
+  return writeRequest(`${company(id)}/contacts`, {
     method: 'PUT',
     body: JSON.stringify({ items }),
   })

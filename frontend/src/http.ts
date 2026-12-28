@@ -104,6 +104,9 @@ interface CursorPage<T> {
   next_cursor: string | null
 }
 
+/** 共用同一逾時型別，讓人員／公司頁與報告頁都能辨認結果不明。 */
+export { HttpTimeoutError as RequestTimeoutError }
+
 /**
  * 送出同站 JSON 請求。成功回傳解析後的本文（204 回 `undefined`）；
  * 失敗拋出 `ErrorClass`，並盡力帶上 `error.code` 與 `error.details`。
@@ -235,6 +238,9 @@ export function listAllPages<T>(
 
 export const NETWORK_ERROR_MESSAGE = '無法連線到伺服器，請稍後再試。'
 export const SESSION_EXPIRED_MESSAGE = '登入狀態已失效，請重新登入。'
+/** 寫入逾時：不知道有沒有成功，也不會自動重送。 */
+export const UNSURE_SAVE_MESSAGE =
+  '還不確定有沒有存到。請先重新整理確認結果，再決定要不要再做一次；系統不會自動重送。'
 export const SESSION_EXPIRED_EVENT = 'inspectflow:session-expired'
 export const FORBIDDEN_MESSAGE = '你沒有權限執行這項操作。'
 export const SERVER_ERROR_MESSAGE = '伺服器暫時無法處理，請稍後再試。'
@@ -295,6 +301,7 @@ export function httpErrorMessage(
   error: unknown,
   options: ErrorMessageOptions = {},
 ): string {
+  if (error instanceof HttpTimeoutError) return UNSURE_SAVE_MESSAGE
   if (!(error instanceof HttpError)) return NETWORK_ERROR_MESSAGE
   if (error.code && options.codes?.[error.code]) {
     return options.codes[error.code]
