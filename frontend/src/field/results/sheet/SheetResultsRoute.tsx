@@ -8,7 +8,7 @@ import { BackLink } from '../../../layout/BackLink'
 import { SESSION_EXPIRED_EVENT } from '../../../http'
 import { ROUTES, routePath } from '../../../routes'
 import type { CompleteBody } from '../../../sheets'
-import { ConfirmBox } from '../../../ui/ConfirmBox'
+import { PortalConfirm } from '../../../ui/PortalConfirm'
 import { Notice } from '../../../ui/Notice'
 import {
   UnsavedLeaveBox,
@@ -40,6 +40,7 @@ import { SheetPointList } from './SheetPointList'
 import { SheetReview, sheetPrecheckGuidance } from './SheetReview'
 import { useSheetFlow, type SheetFlow } from './useSheetFlow'
 import { SheetFlowActions } from './SheetFlowActions'
+import { CompletionFields } from './CompletionFields'
 import { SheetConflict } from './SheetConflict'
 import { SheetPhotoSection } from './SheetPhotoSection'
 import './sheet-flow.css'
@@ -54,6 +55,7 @@ export default function SheetResultsRoute({ taskId }: { taskId: string }) {
       key={`${user.id}:${taskId}`}
       taskId={taskId}
       ownerId={user.id}
+      ownerName={user.name_zh ?? user.username ?? '目前登入者'}
     />
   )
 }
@@ -62,9 +64,11 @@ export default function SheetResultsRoute({ taskId }: { taskId: string }) {
 function OwnedSheetResults({
   taskId,
   ownerId,
+  ownerName,
 }: {
   taskId: string
   ownerId: string
+  ownerName: string
 }) {
   const flow = useSheetFlow(taskId, ownerId)
   const [cameraWasInterrupted] = useState(() => cameraWasRebuilt(taskId))
@@ -103,6 +107,7 @@ function OwnedSheetResults({
       taskId={taskId}
       flow={{ ...flow, sheet: flow.sheet }}
       cameraWasInterrupted={cameraWasInterrupted}
+      ownerName={ownerName}
     />
   )
 }
@@ -112,10 +117,12 @@ function SheetWork({
   taskId,
   flow,
   cameraWasInterrupted,
+  ownerName,
 }: {
   taskId: string
   flow: SheetFlow & { sheet: NonNullable<SheetFlow['sheet']> }
   cameraWasInterrupted: boolean
+  ownerName: string
 }) {
   const {
     sheet,
@@ -449,12 +456,24 @@ function SheetWork({
         )
     })
   }
+  function changeCompletion(next: CompleteBody) {
+    if (next.inspection_date !== completion.inspection_date)
+      dateTouched.current = true
+    setCompletion(next)
+  }
   function requestFinish() {
     if (flow.blockPendingComparison()) return
     if (!check?.ready || remaining(sheet) > 0) {
       finishPath()
       return
     }
+    if (validCompletion()) {
+      // 確認框顯示的日期就是送出的日期；跨午夜也不能悄悄換成另一天。
+      dateTouched.current = true
+      setConfirming(true)
+    }
+  }
+  function validCompletion() {
     const invalid: Record<string, string> = {}
     if (
       !completion.inspection_date ||
@@ -477,9 +496,10 @@ function SheetWork({
     }
     flow.setErrors(invalid)
     if (Object.keys(invalid).length) flow.setError('請檢查標示的欄位。')
-    else setConfirming(true)
+    return Object.keys(invalid).length === 0
   }
   function finish() {
+    if (!validCompletion()) return
     void flow.run(async () => {
       if (flow.blockPendingComparison()) {
         setConfirming(false)
@@ -512,15 +532,7 @@ function SheetWork({
         return
       }
       try {
-        await flow.complete(
-          taskId,
-          completionBody({
-            ...completion,
-            inspection_date: dateTouched.current
-              ? completion.inspection_date
-              : taiwanToday(),
-          }),
-        )
+        await flow.complete(taskId, completionBody(completion))
       } catch (cause) {
         setConfirming(false)
         throw cause
@@ -531,6 +543,7 @@ function SheetWork({
         navigate(back, {
           state: {
             restoreList: true,
+            sheetCompleted: { id: sheet.id, name: sheet.name },
             notice:
               `已完成查驗：${sheet.name}` +
               (latest.summary.fail_count > 0
@@ -770,11 +783,9 @@ function SheetWork({
             errors={errors}
             disabled={saving || confirming || !editable}
             value={completion}
-            onChange={(next) => {
-              if (next.inspection_date !== completion.inspection_date)
-                dateTouched.current = true
-              setCompletion(next)
-            }}
+            onChange={changeCompletion}
+            hideCompletionFields={confirming}
+            inspectorName={ownerName}
             open={safelyGoPoint}
             retry={() =>
               void flow.run(async () => {
@@ -784,7 +795,8 @@ function SheetWork({
           />
         )}
         {confirming && (
-          <ConfirmBox
+          <PortalConfirm
+            portalClassName="sheet-completion-dialog"
             title="確認完成這張查驗單？"
             confirmLabel="確認完成查驗"
             cancelLabel="取消"
@@ -792,13 +804,23 @@ function SheetWork({
             onCancel={() => setConfirming(false)}
             onConfirm={finish}
           >
+            <CompletionFields
+              sheetId={sheet.id}
+              value={completion}
+              onChange={changeCompletion}
+              errors={errors}
+              disabled={saving}
+              inspectorName={ownerName}
+            />
+            <p>照片 {sheet.photo_count} 張</p>
+            <p>不符合 {check?.summary.fail_count ?? 0} 項</p>
             <p>完成後判定與嚴重度不能直接改；其他修改會留下更正紀錄。</p>
             <p>
               {check?.summary.fail_count
                 ? `這張單有 ${check.summary.fail_count} 項不符合，完成後會標示「有缺失」。`
                 : '這張單沒有不符合項目。'}
             </p>
-          </ConfirmBox>
+          </PortalConfirm>
         )}
         {editable && (
           <SheetFlowActions

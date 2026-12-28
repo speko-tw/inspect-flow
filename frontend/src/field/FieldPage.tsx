@@ -43,6 +43,7 @@ import {
 } from './FieldPage.shared'
 import StartAction from './StartAction'
 import { SheetSaveNotice } from './results/sheet/SheetSaveNotice'
+import { NextSheetNotice } from './results/sheet/NextSheetNotice'
 import TaskDetail from './TaskDetail'
 import {
   useFailedUploads,
@@ -73,6 +74,7 @@ export default function FieldPage({ children }: { children?: ReactNode }) {
       />
       <main className={styles.page}>
         <SheetSaveNotice />
+        <NextSheetNotice />
         {!canAccessRoute(user, ROUTES.fieldTasks) ? (
           <AccessDeniedPage />
         ) : children ? (
@@ -336,7 +338,7 @@ function SheetList({ positions }: { positions: Map<string, Position> }) {
             )}
             <span>
               有 {counts.WAITING} 張{SHEET_STATUS_BADGES.PENDING.label}
-              ，點第一張開始填寫
+              {counts.WAITING > 0 ? '，點第一張開始填寫' : ''}
             </span>
           </p>
         )}

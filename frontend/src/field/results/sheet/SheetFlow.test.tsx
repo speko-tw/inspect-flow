@@ -5,6 +5,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from '@testing-library/react'
 import { StrictMode } from 'react'
 import { createMemoryRouter, RouterProvider } from 'react-router'
@@ -2063,4 +2064,100 @@ it('F26 最後一項填齊當下就顯示已填齊，不必離項；慢回應仍
   await act(async () => {
     gate.resolve()
   })
+})
+
+it('F34 確認框具名核對日期、檢查人、照片與不符合數，並可就地改日期', async () => {
+  snapshot.points.forEach((p) => {
+    p.result = { ...resultFor('10'), point_id: p.point_id }
+    p.photo_count = 1
+  })
+  snapshot.photo_count = 3
+  snapshot.progress.complete_count = 2
+  vi.mocked(resultsApi.completionCheck).mockResolvedValue({
+    ready: true,
+    problems: [],
+    summary: {
+      point_count: 2,
+      answered_count: 2,
+      pass_count: 2,
+      fail_count: 0,
+      na_count: 0,
+    },
+  })
+  const complete = vi
+    .spyOn(sheetsApi, 'complete')
+    .mockResolvedValue({} as never)
+  mount('/sheets/sheet-1/review')
+  fireEvent.change(await screen.findByLabelText(/實際檢查日/), {
+    target: { value: '2026-12-25' },
+  })
+  fireEvent.click(
+    screen.getByRole('button', { name: '完成查驗（還剩 0 項）' }),
+  )
+  const dialog = screen.getByRole('dialog', { name: '確認完成這張查驗單？' })
+  expect(within(dialog).getByLabelText(/實際檢查日/)).toHaveValue('2026-12-25')
+  expect(within(dialog).getByText(/檢查人：目前登入者/)).toBeVisible()
+  expect(within(dialog).getByText('照片 3 張')).toBeVisible()
+  expect(within(dialog).getByText('不符合 0 項')).toBeVisible()
+  fireEvent.change(within(dialog).getByLabelText(/實際檢查日/), {
+    target: { value: '2026-12-24' },
+  })
+  fireEvent.click(within(dialog).getByRole('button', { name: '確認完成查驗' }))
+  await waitFor(() =>
+    expect(complete).toHaveBeenCalledWith('sheet-1', {
+      inspection_date: '2026-12-24',
+      proxy_entry: false,
+    }),
+  )
+})
+
+it('F34 臺灣跨午夜時確認框日期不變，送出仍採用已確認的前一天', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(new Date('2026-12-26T15:59:59Z'))
+  try {
+    snapshot.points.forEach((p) => {
+      p.result = { ...resultFor('10'), point_id: p.point_id }
+      p.photo_count = 1
+    })
+    snapshot.progress.complete_count = 2
+    vi.mocked(resultsApi.completionCheck).mockResolvedValue({
+      ready: true,
+      problems: [],
+      summary: {
+        point_count: 2,
+        answered_count: 2,
+        pass_count: 2,
+        fail_count: 0,
+        na_count: 0,
+      },
+    })
+    const complete = vi
+      .spyOn(sheetsApi, 'complete')
+      .mockResolvedValue({} as never)
+    mount('/sheets/sheet-1/review')
+    expect(await screen.findByLabelText(/實際檢查日/)).toHaveValue(
+      '2026-12-26',
+    )
+    await screen.findByText('符合 2')
+    fireEvent.click(
+      screen.getByRole('button', { name: '完成查驗（還剩 0 項）' }),
+    )
+    const dialog = screen.getByRole('dialog', { name: '確認完成這張查驗單？' })
+    vi.setSystemTime(new Date('2026-12-26T16:00:01Z'))
+    fireEvent(window, new Event('focus'))
+    expect(within(dialog).getByLabelText(/實際檢查日/)).toHaveValue(
+      '2026-12-26',
+    )
+    fireEvent.click(
+      within(dialog).getByRole('button', { name: '確認完成查驗' }),
+    )
+    await waitFor(() =>
+      expect(complete).toHaveBeenCalledWith('sheet-1', {
+        inspection_date: '2026-12-26',
+        proxy_entry: false,
+      }),
+    )
+  } finally {
+    vi.useRealTimers()
+  }
 })

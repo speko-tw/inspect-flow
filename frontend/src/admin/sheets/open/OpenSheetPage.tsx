@@ -292,6 +292,7 @@ function OpenSheetForm({
   if (result)
     return (
       <OpenResult
+        assignees={data.assignees}
         result={result}
         projectId={projectId}
         onRepeat={(id) => {

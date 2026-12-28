@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Link, useLocation, useNavigate, useParams } from 'react-router'
+import { useLocation, useNavigate, useParams } from 'react-router'
 import {
   BottomBar,
   Button,
@@ -20,6 +20,7 @@ import { useProjectLifecycleState } from '../../projectHome/ProjectSectionShell'
 import { canOpenSheet } from '../../projectHome/permissions'
 import { PickTemplate } from '../open/InlineChoices'
 import { SelectField } from '../open/OpenFields'
+import { ChecklistField } from '../open/ChecklistField'
 import { OpenResult } from '../open/OpenResult'
 import {
   DiscardConfirm,
@@ -29,7 +30,6 @@ import {
 import { SystemField, TypeField } from '../open/OpenSharedFields'
 import {
   emptyForm,
-  checklistTypeHint,
   selectChecklist,
   selectType,
   type OpenForm,
@@ -462,6 +462,7 @@ function OpenManyForm({
   if (result)
     return (
       <OpenResult
+        assignees={data.assignees}
         result={result}
         projectId={projectId}
         onRepeat={(id) =>
@@ -539,23 +540,6 @@ function OpenManyForm({
                   }}
                 />
               </div>
-              <div className={styles.headerActions}>
-                {canApplyTemplates && (
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    onClick={() => setDialog('template')}
-                  >
-                    從檢查表範本挑一份
-                  </Button>
-                )}
-                <Link
-                  className="btn btn-secondary"
-                  to={`/projects/${projectId}/checklists/new`}
-                >
-                  自己建立新的檢查表
-                </Link>
-              </div>
             </div>
             <div className={styles.settings}>
               <SystemField
@@ -567,37 +551,16 @@ function OpenManyForm({
                 change={changeShared}
                 hint="尚未選系統時依檢查表帶入"
               />
-              <SelectField
-                name="checklist_id"
-                label="檢查表"
-                required
-                value={shared.checklist_id}
+              <ChecklistField
+                form={shared}
+                items={data.checklists}
+                projectId={projectId}
                 error={sharedErrors.checklist_id}
-                hint={checklistTypeHint(shared, data.checklists)}
-                onChange={(id) => {
-                  setEnterOtherSystem(false)
-                  setShared(
-                    selectChecklist(
-                      shared,
-                      data.checklists.find((item) => item.id === id),
-                    ),
-                  )
-                }}
-              >
-                <option value="">選檢查表</option>
-                {data.checklists
-                  .filter(
-                    (item) =>
-                      item.id === shared.checklist_id ||
-                      item.inspection_type === shared.inspection_type ||
-                      item.inspection_type === null,
-                  )
-                  .map((item) => (
-                    <option key={item.id} value={item.id}>
-                      {item.title}
-                    </option>
-                  ))}
-              </SelectField>
+                change={changeShared}
+                onSystemChange={() => setEnterOtherSystem(false)}
+                canApplyTemplates={canApplyTemplates}
+                onTemplate={() => setDialog('template')}
+              />
               <div className={styles.cell}>
                 <span className={styles.settingLabel}>
                   位置

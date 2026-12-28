@@ -722,15 +722,19 @@ it('#1305：使用者先選系統再改類型，系統保留', async () => {
 
 it('#1305：每列下拉旁完整顯示沿用的檢查表名稱', async () => {
   const { user } = await open()
-  const shared = screen.getByRole('combobox', {
-    name: /^檢查表/,
-  }) as HTMLSelectElement
-  const option = Array.from(shared.options).find((item) => item.value)!
-  await user.selectOptions(shared, option.value)
+  await user.click(screen.getByRole('button', { name: '換一張' }))
+  const option = screen.getAllByRole('radio')[0] as HTMLInputElement
+  const title = option.closest('label')!.textContent!.replace('✓', '').trim()
+  await user.click(option)
+  await user.click(screen.getByRole('button', { name: '用這份' }))
   const row = screen.getByRole('combobox', { name: '第 1 列 檢查表' })
   const id = row.getAttribute('aria-describedby')
   expect(id).toBeTruthy()
-  expect(document.getElementById(id!)?.textContent).toContain(option.text)
+  const checklist = controls
+    .world()
+    .checklists.find((item) => item.id === option.value)!
+  expect(document.getElementById(id!)?.textContent).toContain(checklist.title)
+  expect(title).toContain(checklist.title)
 })
 
 it.each(['施工', '測試'])(
@@ -764,4 +768,21 @@ it('#1305：直接切類型沒有填值，不提示不適用欄位', async () =>
   await user.click(screen.getByRole('button', { name: '進料' }))
   await user.click(screen.getByRole('button', { name: '施工' }))
   expect(screen.queryByText(/不適用，已保留/)).toBeNull()
+})
+
+it('F15 目前選用的檢查表完整顯示，換一張才開選擇框', async () => {
+  const { user } = await open()
+  expect(screen.queryByRole('combobox', { name: '檢查表' })).toBeNull()
+  const chosen = screen.getByRole('group', { name: '檢查表（選一張，必填）' })
+  expect(chosen).toHaveTextContent(/目前選用/)
+  expect(chosen).toHaveTextContent(/個檢查項目/)
+  await user.click(within(chosen).getByRole('button', { name: '換一張' }))
+  const dialog = screen.getByRole('dialog', { name: '選擇檢查表' })
+  expect(dialog).toHaveAttribute('aria-modal', 'true')
+  expect(
+    within(dialog).getByRole('textbox', { name: '搜尋檢查表' }),
+  ).toBeVisible()
+  await user.click(within(dialog).getAllByRole('radio')[0])
+  await user.click(within(dialog).getByRole('button', { name: '用這份' }))
+  expect(screen.queryByRole('dialog')).toBeNull()
 })

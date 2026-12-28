@@ -569,3 +569,9 @@
   min-width: 44px;
   min-height: 44px;
 }
+
+/* 小手機的確認主動作保留完整詞，避免最後一個字單獨換行。 */
+.sheet-completion-dialog .confirm-box-actions > button {
+  padding-inline: var(--space-3);
+  white-space: nowrap;
+}

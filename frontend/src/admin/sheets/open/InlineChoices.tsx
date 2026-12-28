@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Button, Field, Input } from '../../../components'
-import { ConfirmBox } from '../../../ui/ConfirmBox'
+import { OpenDialog } from './OpenDialog'
+import { OPEN_TYPES } from './OpenSharedFields'
 import { Notice } from '../../../ui/Notice'
 import {
   checklistsApi,
@@ -41,7 +42,7 @@ export function NewZone({
     if (error && !busy) document.getElementById('new-zone-name')?.focus()
   }, [error, busy])
   return (
-    <ConfirmBox
+    <OpenDialog
       title="新增位置"
       role="dialog"
       asForm
@@ -85,7 +86,7 @@ export function NewZone({
           />
         </Field>
       </div>
-    </ConfirmBox>
+    </OpenDialog>
   )
 }
 
@@ -102,6 +103,8 @@ export function PickTemplate({
   onCancel: () => void
 }) {
   const [items, setItems] = useState<TemplateOption[]>([])
+  const [search, setSearch] = useState('')
+  const [filter, setFilter] = useState<string>(type)
   const [selected, setSelected] = useState('')
   const [appliedId, setAppliedId] = useState<string | null>(null)
   const [applying, setApplying] = useState(false)
@@ -115,7 +118,6 @@ export function PickTemplate({
       let cursor: string | null = null
       do {
         const page = await checklistsApi.templates(projectId, {
-          inspection_type: type,
           cursor,
         })
         items.push(...page.items.filter((item) => item.point_count > 0))
@@ -135,10 +137,12 @@ export function PickTemplate({
     }
   }, [projectId, type, retry])
   return (
-    <ConfirmBox
+    <OpenDialog
       title="從檢查表範本挑一份"
+      returnFocusId="open-checklist-change"
       role="dialog"
-      confirmLabel={appliedId ? '重新載入並選用' : '加入並選用'}
+      confirmLabel={appliedId ? '重新載入並選用' : '用這份'}
+      cancelLabel="關閉"
       busy={applying}
       confirmDisabled={!selected || loading}
       confirmDisabledReason="請先選一份檢查表範本。"
@@ -189,27 +193,70 @@ export function PickTemplate({
         </Notice>
       ) : null}
       {!loading && !items.length ? <p>目前沒有可用的檢查表範本。</p> : null}
-      <div className={`${styles.options} tpl-option-buttons`}>
-        {items.map((item) => (
-          <label className="tpl-radio-option" key={item.id}>
-            <input
-              type="radio"
-              disabled={applying || !!appliedId}
-              name="template"
-              value={item.id}
-              checked={selected === item.id}
-              onChange={() => setSelected(item.id)}
-            />
-            <span className="tpl-option-mark" aria-hidden="true">
-              ✓
-            </span>
-            <span className={styles.optionText}>
-              <ChoiceName className="card-name">{item.name}</ChoiceName>
-              <span className="meta-data">{item.point_count} 個檢查項目</span>
-            </span>
-          </label>
-        ))}
+      <div className={styles.stack}>
+        <Field id="template-search" label="搜尋範本">
+          <Input
+            value={search}
+            disabled={applying || !!appliedId}
+            onChange={(event) => {
+              setSearch(event.target.value)
+              setSelected('')
+            }}
+          />
+        </Field>
+        <Field id="template-type" label="範本類型">
+          <select
+            value={filter}
+            disabled={applying || !!appliedId}
+            onChange={(event) => {
+              setFilter(event.target.value)
+              setSelected('')
+            }}
+          >
+            <option value="">所有類型</option>
+            {OPEN_TYPES.map((entry) => (
+              <option key={entry.value} value={entry.value}>
+                {entry.label}
+              </option>
+            ))}
+          </select>
+        </Field>
       </div>
-    </ConfirmBox>
+      <div
+        className={`${styles.options} ${styles.pickerList} tpl-option-buttons`}
+      >
+        {items
+          .filter(
+            (item) =>
+              (!filter ||
+                !item.inspection_type ||
+                item.inspection_type === filter) &&
+              item.name
+                .toLocaleLowerCase()
+                .includes(search.trim().toLocaleLowerCase()),
+          )
+          .map((item) => (
+            <label className="tpl-radio-option" key={item.id}>
+              <input
+                type="radio"
+                disabled={applying || !!appliedId}
+                name="template"
+                value={item.id}
+                checked={selected === item.id}
+                onChange={() => setSelected(item.id)}
+              />
+              <span className="tpl-option-mark" aria-hidden="true">
+                ✓
+              </span>
+              <span className={styles.optionText}>
+                <ChoiceName className="card-name">{item.name}</ChoiceName>
+                <span className="meta-data">
+                  {item.point_count} 個檢查項目
+                </span>
+              </span>
+            </label>
+          ))}
+      </div>
+    </OpenDialog>
   )
 }

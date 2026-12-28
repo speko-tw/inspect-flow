@@ -834,3 +834,42 @@ it('查閱人員在全部清單看不到開始或繼續填寫', async () => {
     screen.queryByRole('button', { name: /開始填寫|繼續填寫/ }),
   ).not.toBeInTheDocument()
 })
+
+it('F33 完成後不受搜尋限制顯示下一張，張數採伺服器摘要而非載入列數', async () => {
+  const next = detail({
+    id: 'demo-next',
+    name: 'DEMO 下一張',
+    status: 'PENDING',
+  })
+  const all = listing([next])
+  const filtered = listing([])
+  filtered.header.counts = { WAITING: 0, INCOMPLETE: 0, DONE: 1 }
+  vi.mocked(fieldApi.list).mockImplementation(async (query) =>
+    query?.q ? filtered : all,
+  )
+  const { router } = mountField(<FieldPage />, '/sheets?q=DEMO 已完成')
+  await act(async () =>
+    router.navigate('/sheets?q=DEMO 已完成', {
+      state: { sheetCompleted: { id: 'demo-done', name: 'DEMO 已完成' } },
+    }),
+  )
+  expect(await screen.findByText('還有 7 張待查驗')).toBeVisible()
+  const link = screen.getByRole('link', { name: '開啟下一張：DEMO 下一張' })
+  expect(link).toHaveAttribute('href', '/sheets/demo-next')
+  expect(fieldApi.list).toHaveBeenCalledWith(
+    expect.objectContaining({
+      q: null,
+      floor: null,
+      view: 'WAITING',
+    }),
+  )
+})
+
+it('F33 零張待填時不再叫人點第一張', async () => {
+  const empty = listing([])
+  empty.header.counts = { WAITING: 0, INCOMPLETE: 0, DONE: 0 }
+  vi.mocked(fieldApi.list).mockResolvedValue(empty)
+  mountField(<FieldPage />)
+  await screen.findByRole('heading', { name: '我的查驗單' })
+  expect(screen.queryByText(/點第一張/)).toBeNull()
+})
