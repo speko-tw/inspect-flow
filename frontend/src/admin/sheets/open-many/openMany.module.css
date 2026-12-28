@@ -1,6 +1,6 @@
 /*
  * 一次開多張：只放排版。顏色、字級、圓角一律來自共用元件與 token。
- * 電腦是一列一張的表格；手機（40rem 以下）每列變成一張卡片。
+ * 電腦是一列一張的表格；欄位較窄時（64rem 以下）每列變成一張卡片。
  */
 .page {
   min-width: 0;
@@ -179,12 +179,12 @@
   grid-column: 1 / -1;
 }
 
-@media (min-width: 40.0625rem) {
+@media (min-width: 64.0625rem) {
   .head,
   .row {
     grid-template-columns:
-      2rem minmax(9rem, 1.6fr) minmax(8rem, 1.3fr) minmax(7rem, 1fr)
-      minmax(7rem, 1fr) minmax(12rem, 1.8fr) 5rem;
+      2rem minmax(0, 1.6fr) minmax(0, 1.3fr) minmax(0, 1fr)
+      minmax(0, 1fr) minmax(0, 1.8fr) 9rem;
     gap: var(--space-2);
     align-items: start;
   }
@@ -210,7 +210,7 @@
     white-space: nowrap;
   }
 }
-@media (max-width: 40rem) {
+@media (max-width: 64rem) {
   .header :global(.segmented-filter) {
     width: 100%;
   }
@@ -253,7 +253,7 @@
 .deleteCell {
   min-width: 0;
 }
-@media (max-width: 40rem) {
+@media (max-width: 64rem) {
   .settings {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -350,7 +350,7 @@
   min-width: 0;
   overflow-wrap: anywhere;
 }
-@media (max-width: 40rem) {
+@media (max-width: 64rem) {
   .qtyBlock {
     display: none;
   }
@@ -407,7 +407,7 @@
 .typeSlot {
   min-width: 0;
 }
-@media (max-width: 40rem) {
+@media (max-width: 64rem) {
   .typeSlot {
     flex: 1 0 100%;
   }
@@ -470,7 +470,7 @@
   text-decoration: underline;
   cursor: pointer;
 }
-@media (max-width: 40rem) {
+@media (max-width: 64rem) {
   .previewTable,
   .previewTable tbody,
   .previewTable tr,
@@ -539,7 +539,7 @@
 .expand .cellLabel {
   overflow-wrap: anywhere;
 }
-@media (min-width: 40.0625rem) {
+@media (min-width: 64.0625rem) {
   .row {
     align-items: stretch;
   }
@@ -554,7 +554,7 @@
     min-height: 48px;
   }
 }
-@media (max-width: 40rem) {
+@media (max-width: 64rem) {
   .row[data-collapsed] > .summary {
     align-self: stretch;
   }
@@ -579,7 +579,7 @@
 .paste {
   flex: 1 0 100%;
 }
-@media (max-width: 40rem) {
+@media (max-width: 64rem) {
   /* 收合的卡不放刪除鈕（高度會跟著摘要拉長）；展開後在標題右側固定 44px。 */
   .row[data-collapsed] > .deleteCell {
     display: none;
@@ -611,21 +611,21 @@
 .fullSetting {
   min-width: 0;
 }
-@media (max-width: 40rem) {
+@media (max-width: 64rem) {
   .fullSetting {
     grid-column: 1 / -1;
   }
 }
 
-/* F20：預設一張一列；數量與單位只在其他設定內展開。 */
+/* 預設一張一列；數量與單位只在其他設定內展開。 */
 .qtyBlock {
   display: none;
 }
 .row[data-more] > .qtyBlock {
   display: grid;
 }
-/* F21 只重分現有預覽欄寬，不碰 F10 貼上解析或視窗。 */
-@media (min-width: 40.0625rem) {
+/* 只重分現有預覽欄寬，不碰尚未核可的貼上解析或視窗。 */
+@media (min-width: 64.0625rem) {
   .previewTable {
     table-layout: fixed;
   }
@@ -647,5 +647,28 @@
   }
   .previewTable td {
     overflow-wrap: anywhere;
+  }
+}
+
+/* 電腦保留就地數量入口；手機沿用卡片的其他設定。 */
+.desktopQuantity {
+  display: none;
+}
+@media (min-width: 64.0625rem) {
+  .desktopQuantity {
+    display: inline-flex;
+    padding-inline: var(--space-1);
+  }
+}
+
+@media (min-width: 64.0625rem) {
+  /* 數量與刪除在同一列並排，不因加入數量入口而變成直排小鈕。 */
+  .row > .deleteCell {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--space-2);
+  }
+  .row > .deleteCell > button {
+    height: 48px;
   }
 }

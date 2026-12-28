@@ -609,7 +609,7 @@
   gap: 8px;
 }
 
-/* F12：次要列操作收進原生選單，主入口不與四顆操作搶同一欄。 */
+/* 次要列操作收進原生選單，主入口不與四顆操作搶同一欄。 */
 .checklist-row-menu {
   position: relative;
 }
@@ -628,4 +628,10 @@
 }
 .checklist-action-pair:has([data-action='移除']) {
   gap: var(--space-6);
+}
+
+/* 來源標籤保持完整，長來源名稱在旁邊換行。 */
+.checklist-source > span:first-child {
+  flex-shrink: 0;
+  white-space: nowrap;
 }

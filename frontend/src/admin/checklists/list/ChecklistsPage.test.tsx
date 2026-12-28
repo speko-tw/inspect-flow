@@ -6,6 +6,7 @@ import { MemoryRouter, Route, Routes } from 'react-router'
 import { setSheetsTransport, SheetsTimeoutError } from '../../../sheets'
 import { createMockSheets, PROJECT_ID } from '../../../sheets/mock'
 import { ProjectLifecycleContext } from '../../projectHome/ProjectSectionShell'
+import { waitForFocus } from '../../../testing/focus'
 import ChecklistsPage from './ChecklistsPage'
 import ChecklistLibraryPage from './ChecklistLibraryPage'
 
@@ -570,7 +571,7 @@ describe('重複按與寫入次數', () => {
   })
 })
 
-it('OF1 F13：剛儲存的表優先顯示，提供可直接返回的入口', async () => {
+it('剛儲存的表優先顯示，提供可直接返回的入口', async () => {
   const active = mock.controls
     .world()
     .checklists.filter((row) => row.is_active)
@@ -589,7 +590,7 @@ it('OF1 F13：剛儲存的表優先顯示，提供可直接返回的入口', asy
   expect(new Set(groups).size).toBe(groups.length)
   const first = within(table).getAllByRole('link')[0]
   expect(first).toHaveTextContent(saved.title)
-  expect(first.closest('tr')).toHaveFocus()
+  await waitForFocus(first.closest('tr')!)
   expect(
     screen.getByRole('link', { name: `查看剛儲存的「${saved.title}」` }),
   ).toHaveAttribute('href', expect.stringContaining(saved.id))

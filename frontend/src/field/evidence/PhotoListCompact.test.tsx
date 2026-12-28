@@ -8,7 +8,7 @@ vi.mock('./PhotoThumb', () => ({
     <button onClick={onOpen}>{alt}</button>
   ),
 }))
-it('OF1 F31：精簡縮圖保留說明與一步修改，展開可看完整辨識資訊', () => {
+it('精簡縮圖保留說明與一步修改，展開可看完整辨識資訊', () => {
   const modify = vi.fn()
   const item = photo({
     caption: 'DEMO 現場',

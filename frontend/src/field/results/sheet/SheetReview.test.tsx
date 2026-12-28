@@ -80,7 +80,7 @@ describe('完成前檢視的整列入口', () => {
   })
 })
 
-it('OF1 F35：完成前列出整張照片數', () => {
+it('完成前列出整張照片數', () => {
   render(
     <SheetReview
       sheet={{ ...sheet, photo_count: 7 }}

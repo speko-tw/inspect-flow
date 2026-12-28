@@ -1,7 +1,7 @@
 import type { Dispatch, SetStateAction } from 'react'
 import { Button, RowActions } from '../../../components'
 import type { Sheet, SheetStats } from '../../../sheets'
-import { useWideSheetLayout } from '../useWideSheetLayout'
+import { useWideSheetLayout } from '../../../ui/useWideSheetLayout'
 import { selectableKind } from '../sheetFacts'
 
 /** 批次操作說明與全選同列，草稿資訊依可見權限顯示。 */

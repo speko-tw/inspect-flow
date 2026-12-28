@@ -899,7 +899,7 @@ it('進行中的篩選與單身狀態一致，仍送既有 INCOMPLETE 查詢', a
   expect(screen.queryByRole('button', { name: '未完整，3 張' })).toBeNull()
 })
 
-it('OF1 F29/F30：引導自己選單，樓層篩選可收起', async () => {
+it('引導自己選單，樓層篩選可收起', async () => {
   const originalWidth = window.innerWidth
   Object.defineProperty(window, 'innerWidth', {
     configurable: true,

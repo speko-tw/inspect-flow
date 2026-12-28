@@ -326,6 +326,18 @@ const ManyRowItem = memo(function ManyRowItem({
         </div>
       </div>
       <div className={`${styles.cell} ${styles.deleteCell}`}>
+        {intake && (
+          <Button
+            type="button"
+            variant="secondary"
+            className={styles.desktopQuantity}
+            aria-label={`第 ${index + 1} 列 進貨數量與單位`}
+            aria-expanded={moreOpen}
+            onClick={() => onSet(row.id, { more: !row.more })}
+          >
+            數量 {moreOpen ? '▴' : '▾'}
+          </Button>
+        )}
         <Button
           type="button"
           variant="secondary"

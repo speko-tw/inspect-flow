@@ -504,7 +504,7 @@
   }
 }
 
-/* OF1 F5～F9：所有系統沿用同一欄寬，表頭背景裁在既有圓角內。 */
+/* 所有系統沿用同一欄寬，表頭背景裁在既有圓角內。 */
 @media (min-width: 40.0625rem) {
   .sheet-list .sheet-system > .data-table-container {
     overflow: hidden;

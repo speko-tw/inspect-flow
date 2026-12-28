@@ -1459,7 +1459,7 @@ it('清單總張數旁說明含幾張草稿，不改現有統計', async () => {
   )
 })
 
-it('OF1 F4/F25：全草稿不用零分母，下一步指向可派出的張數', async () => {
+it('全草稿不用零分母，下一步指向可派出的張數', async () => {
   const app = setup(undefined, 'manager', (mock) => {
     const world = mock.controls.world()
     world.sheets = world.sheets.filter((sheet) => sheet.status === 'DRAFT')
@@ -1472,7 +1472,7 @@ it('OF1 F4/F25：全草稿不用零分母，下一步指向可派出的張數', 
   app.restore()
 })
 
-it('OF1 F3/F24：混選分清派出與報告各處理哪些單', async () => {
+it('混選分清派出與報告各處理哪些單', async () => {
   const app = setup(undefined, 'manager')
   await screen.findAllByRole('table')
   fireEvent.click(screen.getByRole('button', { name: /^全選這/ }))
