@@ -1,3 +1,4 @@
+import { BottomBar } from '../components'
 // 接受邀請頁（#1212、AUT-R57、AUT-R62）：信中連結開啟的公開頁。
 //
 // 開頁只讀 fragment 裡的 token 並立刻從網址移除，不呼叫 API（防信件
@@ -89,7 +90,7 @@ export default function AcceptInvitationPage() {
       lead="請設定你自己的密碼。完成後帳號就會啟用，這個信箱也同時完成驗證；接著用帳號與這組密碼登入。"
     >
       <Form onSubmit={handleSubmit} noValidate>
-        <div>
+        <div className="form-pattern-field">
           <label htmlFor="accept-invitation-password">
             密碼 <RequiredMark />
           </label>
@@ -104,7 +105,7 @@ export default function AcceptInvitationPage() {
             onChange={(event) => setPassword(event.target.value)}
           />
         </div>
-        <div>
+        <div className="form-pattern-field">
           <label htmlFor="accept-invitation-confirm">
             再輸入一次密碼 <RequiredMark />
           </label>
@@ -133,9 +134,11 @@ export default function AcceptInvitationPage() {
             {error}
           </FormError>
         ) : null}
-        <FormSubmitButton className="btn-primary">
-          設定密碼並啟用帳號
-        </FormSubmitButton>
+        <BottomBar desktopSticky>
+          <FormSubmitButton className="btn-primary">
+            設定密碼並啟用帳號
+          </FormSubmitButton>
+        </BottomBar>
       </Form>
     </AuthLayout>
   )

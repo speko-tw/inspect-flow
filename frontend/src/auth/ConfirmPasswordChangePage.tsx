@@ -1,3 +1,4 @@
+import { BottomBar } from '../components'
 // 確認變更密碼（#1211、AUT-R59）。
 //
 // 需要登入且是原本發起變更的本人；設定新密碼後才生效，並登出其他裝置。
@@ -141,7 +142,11 @@ export default function ConfirmPasswordChangePage() {
             {problem.message}
           </FormError>
         ) : null}
-        <FormSubmitButton className="btn-primary">設定新密碼</FormSubmitButton>
+        <BottomBar desktopSticky>
+          <FormSubmitButton className="btn-primary">
+            設定新密碼
+          </FormSubmitButton>
+        </BottomBar>
       </Form>
       <AuthHelpLink from={ROUTES.confirmPasswordChange.path} />
     </AuthLayout>

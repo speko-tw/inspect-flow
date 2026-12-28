@@ -1,7 +1,7 @@
 import { useFeedbackReveal } from '../ui/useFeedbackReveal'
 import { useLayoutEffect, useRef, useState } from 'react'
 
-import { outageErrorMessage } from '../http'
+import { HttpTimeoutError, outageErrorMessage } from '../http'
 import { SettingsSuggestionsSection } from '../admin/templates/suggestions'
 import { FormGroup } from '../components'
 import { APPEARANCE_LABELS } from '../terms'
@@ -13,6 +13,7 @@ import './AppearanceSettings.css'
 export default function AppearanceSettings() {
   const { preference, savePreference } = useAppearance()
   const [busy, setBusy] = useState(false)
+  const [uncertain, setUncertain] = useState(false)
   const inFlight = useRef(false)
   const options = useRef<HTMLDivElement>(null)
   const selectedRadio = useRef<HTMLInputElement>(null)
@@ -21,7 +22,7 @@ export default function AppearanceSettings() {
   const feedbackRef = useRef<HTMLParagraphElement>(null)
   useFeedbackReveal({
     ref: feedbackRef,
-    variant: error ? 'error' : 'success',
+    variant: error ? (uncertain ? 'info' : 'error') : 'success',
     autoReveal: !busy && (!!error || saved),
   })
 
@@ -34,7 +35,7 @@ export default function AppearanceSettings() {
 
   async function choose(value: Appearance) {
     // 保存中忽略再次選擇；不 disabled 原生控制，避免鍵盤焦點消失。
-    if (inFlight.current) {
+    if (inFlight.current || uncertain) {
       selectedRadio.current?.focus()
       return
     }
@@ -48,11 +49,14 @@ export default function AppearanceSettings() {
       setSaved(true)
     } catch (caught) {
       // UDS-R40：維護中沒有儲存；上游中斷時可能沒完成。兩者都已回復畫面。
+      if (caught instanceof HttpTimeoutError) setUncertain(true)
       const outage = outageErrorMessage(caught)
       setError(
-        outage
-          ? `${outage}已回復原設定。`
-          : '外觀儲存失敗，已回復原設定。請再試一次。',
+        caught instanceof HttpTimeoutError
+          ? '還不確定外觀是否已儲存，畫面已回復。請重新整理核對後再選擇。'
+          : outage
+            ? `${outage}已回復原設定。`
+            : '外觀儲存失敗，已回復原設定。請再試一次。',
       )
     } finally {
       inFlight.current = false
@@ -73,22 +77,23 @@ export default function AppearanceSettings() {
         <div
           aria-label="選擇外觀"
           aria-busy={busy}
-          className="appearance-options"
+          className="appearance-options tpl-option-buttons"
           ref={options}
           role="radiogroup"
         >
           {(['system', 'light', 'dark'] as const).map((value) => (
-            <label key={value}>
+            <label key={value} className="tpl-radio-option">
               <input
                 type="radio"
                 aria-label={APPEARANCE_LABELS[value]}
                 name="appearance"
                 value={value}
                 checked={preference === value}
+                aria-disabled={busy || uncertain}
                 ref={preference === value ? selectedRadio : undefined}
                 onChange={() => void choose(value)}
               />
-              <span aria-hidden="true" className="appearance-check">
+              <span aria-hidden="true" className="tpl-option-mark">
                 {preference === value ? '✓' : ''}
               </span>
               {APPEARANCE_LABELS[value]}
@@ -97,14 +102,22 @@ export default function AppearanceSettings() {
         </div>
         <p
           ref={feedbackRef}
-          role={error ? 'alert' : feedback ? 'status' : undefined}
-          tabIndex={error ? -1 : undefined}
+          role={
+            error && !uncertain ? 'alert' : feedback ? 'status' : undefined
+          }
+          tabIndex={error && !uncertain ? -1 : undefined}
           aria-live="polite"
           aria-atomic="true"
           className={
             feedback
               ? `appearance-feedback notice-${
-                  error ? 'error' : saved ? 'success' : 'info'
+                  uncertain
+                    ? 'warning'
+                    : error
+                      ? 'error'
+                      : saved
+                        ? 'success'
+                        : 'info'
                 }`
               : 'appearance-feedback'
           }

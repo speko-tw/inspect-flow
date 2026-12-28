@@ -69,6 +69,7 @@ describe('AUT-R55 三態外觀', () => {
       expect(screen.getByLabelText(label)).toBeChecked()
       expect(localStorage.getItem(APPEARANCE_CACHE_KEY)).toBe(value)
       expect(fetchMock).toHaveBeenLastCalledWith('/api/v1/auth/me', {
+        signal: expect.any(AbortSignal),
         method: 'PATCH',
         credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json' },

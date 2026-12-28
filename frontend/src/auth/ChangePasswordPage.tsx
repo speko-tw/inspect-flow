@@ -38,7 +38,7 @@ import LogoutButton from './LogoutButton'
 import { isSafeRedirectPath } from './safeRedirect'
 import { useCurrentUser } from './useCurrentUser'
 import { FormErrorSummary, FormField, FormGroup } from '../components'
-import { outageErrorMessage } from '../http'
+import { HttpTimeoutError, outageErrorMessage } from '../http'
 import { Notice } from '../ui/Notice'
 import { Form, FormError, FormSubmitButton } from '../ui/Form'
 
@@ -101,6 +101,7 @@ export default function ChangePasswordPage() {
   const [confirmPassword, setConfirmPassword] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [success, setSuccess] = useState<string | null>(null)
+  const [uncertain, setUncertain] = useState(false)
   const forced = user.must_change_password && !success
   const currentLabel = forced ? '臨時密碼' : '目前密碼'
   const currentIncorrect = forced
@@ -112,13 +113,28 @@ export default function ChangePasswordPage() {
   const [errorAttempt, setErrorAttempt] = useState(0)
   const [serverError, setServerError] = useState(false)
   const [contactsDirty, setContactsDirty] = useState(false)
+  const [emailDirty, setEmailDirty] = useState(false)
+  const [mailPasswordDirty, setMailPasswordDirty] = useState(false)
+  const reportEmailDirty = useCallback(
+    (dirty: boolean) => setEmailDirty(dirty),
+    [],
+  )
+  const reportMailPasswordDirty = useCallback(
+    (dirty: boolean) => setMailPasswordDirty(dirty),
+    [],
+  )
   const reportContactsDirty = useCallback(
     (dirty: boolean) => setContactsDirty(dirty),
     [],
   )
   const leaveGuard = navigationGuard.useUnsavedNavigationGuard(
     Boolean(
-      currentPassword || newPassword || confirmPassword || contactsDirty,
+      currentPassword ||
+      newPassword ||
+      confirmPassword ||
+      contactsDirty ||
+      emailDirty ||
+      mailPasswordDirty,
     ),
   )
 
@@ -154,6 +170,7 @@ export default function ChangePasswordPage() {
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    if (uncertain) return
     setError(null)
     setSuccess(null)
     setServerError(false)
@@ -206,6 +223,14 @@ export default function ChangePasswordPage() {
         }),
       )
     } catch (caught) {
+      if (caught instanceof HttpTimeoutError) {
+        setUncertain(true)
+        setError(
+          '還不確定密碼是否已變更，請勿再次送出。請用新分頁確認登入狀態，或聯絡系統管理員核對。',
+        )
+        setErrorField('form')
+        return
+      }
       setServerError(true)
       const code = caught instanceof ApiError ? caught.code : undefined
       // UDS-R40：代理維護（未儲存）或上游中斷（可能未完成）。
@@ -237,6 +262,8 @@ export default function ChangePasswordPage() {
 
   return (
     <AuthLayout
+      wide={!forced}
+      embedded={!forced}
       back={
         forced ? undefined : (
           <BackLink to={target}>返回{landingLabel(target)}</BackLink>
@@ -265,7 +292,10 @@ export default function ChangePasswordPage() {
       {!forced && <OverdueMailSettings />}
       {!forced && user.is_admin && <MailTestSection />}
       {!forced && mailEnabled && ordinaryAccount && (
-        <AccountEmailSection simulated={simulated} />
+        <AccountEmailSection
+          simulated={simulated}
+          onDirtyChange={reportEmailDirty}
+        />
       )}
       {!forced && (
         <PersonalContactsSettings onDirtyChange={reportContactsDirty} />
@@ -275,7 +305,10 @@ export default function ChangePasswordPage() {
         // 旗標還沒回來前不先畫舊式表單，避免畫面在兩種流程之間閃動。
         <p>載入中…</p>
       ) : !forced && mailEnabled && ordinaryAccount ? (
-        <MailPasswordChange simulated={simulated} />
+        <MailPasswordChange
+          simulated={simulated}
+          onDirtyChange={reportMailPasswordDirty}
+        />
       ) : (
         <Form
           onSubmit={handleSubmit}
@@ -401,12 +434,18 @@ export default function ChangePasswordPage() {
             </label>
           </FormGroup>
           {errorField === 'form' && error !== null ? (
-            <FormError focusRequest={errorAttempt} tabIndex={-1}>
-              {error}
-            </FormError>
+            uncertain ? (
+              <Notice variant="warning">{error}</Notice>
+            ) : (
+              <FormError focusRequest={errorAttempt} tabIndex={-1}>
+                {error}
+              </FormError>
+            )
           ) : null}
           {success && !forced && <Notice>{success}</Notice>}
-          <FormSubmitButton className="btn-primary">變更密碼</FormSubmitButton>
+          <FormSubmitButton className="btn-primary" disabled={uncertain}>
+            變更密碼
+          </FormSubmitButton>
         </Form>
       )}
       <div className="settings-logout">
