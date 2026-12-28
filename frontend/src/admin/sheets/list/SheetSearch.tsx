@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useLocation, useNavigation } from 'react-router'
 
 /** 中文組字完整後才查詢，連續輸入共用一個延遲寫入。 */
 export default function SheetSearch({
@@ -15,15 +16,38 @@ export default function SheetSearch({
     setText(value)
   }
   const [composing, setComposing] = useState(false)
+  const location = useLocation()
+  const navigation = useNavigation()
+  const pendingPath = navigation.location?.pathname
   const latestSearch = useRef(onSearch)
+  const route = useRef({
+    pathname: location.pathname,
+    pendingPath: undefined as string | undefined,
+  })
+  useLayoutEffect(() => {
+    route.current = { pathname: location.pathname, pendingPath }
+  }, [location.pathname, pendingPath])
   useEffect(() => {
     latestSearch.current = onSearch
   }, [onSearch])
   useEffect(() => {
-    if (composing || text === value) return
-    const timer = window.setTimeout(() => latestSearch.current(text), 250)
+    if (
+      composing ||
+      text === value ||
+      (pendingPath && pendingPath !== location.pathname)
+    )
+      return
+    const originPath = location.pathname
+    const timer = window.setTimeout(() => {
+      if (
+        route.current.pathname !== originPath ||
+        (route.current.pendingPath && route.current.pendingPath !== originPath)
+      )
+        return
+      latestSearch.current(text)
+    }, 250)
     return () => window.clearTimeout(timer)
-  }, [text, value, composing])
+  }, [text, value, composing, location.pathname, pendingPath])
   return (
     <input
       type="search"
