@@ -40,6 +40,8 @@
 
 /* 不再讓原生 fieldset 的外框把六欄擠成連續段落。 */
 .personal-contacts-fields {
+  display: grid;
+  gap: var(--space-5);
   min-width: 0;
   margin: 0;
   padding: 0;

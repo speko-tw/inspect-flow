@@ -1,7 +1,7 @@
 import { HttpTimeoutError } from '../http'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Button } from '../components/Button'
-import { FormField, FormGroup, Input } from '../components'
+import { FormField, Input } from '../components'
 import { Notice } from '../ui/Notice'
 import {
   ApiError,
@@ -147,6 +147,8 @@ export function PersonalContactsSettings({
 
   return (
     <section className="personal-contacts-settings">
+      <h2 id="personal-contacts-heading">聯絡方式</h2>
+      <p className="text-note">只有本人與具有人員管理權的管理者可以查看。</p>
       {(loadError || uncertain) && (
         <>
           {loadError && (
@@ -168,48 +170,42 @@ export function PersonalContactsSettings({
       <form onSubmit={submit}>
         <fieldset
           className="personal-contacts-fields"
+          aria-labelledby="personal-contacts-heading"
           disabled={!loaded || busy || uncertain}
         >
-          <FormGroup
-            title="聯絡方式"
-            description="只有本人與具有人員管理權的管理者可以查看。"
-          >
-            {fields.map(([key, label]) => (
-              <FormField
-                key={key}
-                id={`personal-${key}`}
-                label={label}
-                error={fieldErrors[key]}
-              >
-                {(control) => (
-                  <Input
-                    {...control}
-                    value={values[key] ?? ''}
-                    maxLength={fieldMaxLengths[key]}
-                    onChange={(event) =>
-                      setValues((current) => ({
-                        ...current,
-                        [key]: event.target.value,
-                      }))
-                    }
-                  />
-                )}
-              </FormField>
-            ))}
-            {error && (
-              <Notice variant={uncertain ? 'warning' : 'error'}>
-                {error}
-              </Notice>
-            )}
-            {saved && <Notice variant="success">聯絡方式已儲存。</Notice>}
-            <Button
-              type="submit"
-              variant="primary"
-              disabled={!dirty || uncertain}
+          {fields.map(([key, label]) => (
+            <FormField
+              key={key}
+              id={`personal-${key}`}
+              label={label}
+              error={fieldErrors[key]}
             >
-              {busy ? '正在儲存…' : '儲存聯絡方式'}
-            </Button>
-          </FormGroup>
+              {(control) => (
+                <Input
+                  {...control}
+                  value={values[key] ?? ''}
+                  maxLength={fieldMaxLengths[key]}
+                  onChange={(event) =>
+                    setValues((current) => ({
+                      ...current,
+                      [key]: event.target.value,
+                    }))
+                  }
+                />
+              )}
+            </FormField>
+          ))}
+          {error && (
+            <Notice variant={uncertain ? 'warning' : 'error'}>{error}</Notice>
+          )}
+          {saved && <Notice variant="success">聯絡方式已儲存。</Notice>}
+          <Button
+            type="submit"
+            variant="primary"
+            disabled={!dirty || uncertain}
+          >
+            {busy ? '正在儲存…' : '儲存聯絡方式'}
+          </Button>
         </fieldset>
       </form>
     </section>
