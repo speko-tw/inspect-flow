@@ -205,7 +205,8 @@ def test_long_measurements_leave_break_opportunities(world):
     actual = table.rows[1].cells[3]
     assert "\u00a0MPa" not in actual.text
     assert "\nMPa" in actual.text
-    # 數值本身太長時必須保留可斷行位置，不把整格設成 nowrap。
-    assert "\u200b" in actual.text or "\n" in actual.text.split("：", 1)[
-        1
-    ].lstrip("\n")
+    # 只檢查數值段；單位前必有的換行不能充作數值內的斷點。
+    numeric, unit = actual.text.split("：", 1)[1].lstrip("\n").rsplit("\n", 1)
+    assert unit == "MPa"
+    assert "\u200b" in numeric
+    assert numeric.replace("\u200b", "") == "123456789012345678901234.5"
