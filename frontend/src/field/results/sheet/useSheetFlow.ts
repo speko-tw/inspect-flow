@@ -64,6 +64,8 @@ export function useSheetFlow(id: string, ownerId: string) {
   const retained = useRef(recoverAnswerInputs(id, ownerId))
   const confirmations = useRef<Record<string, Confirmation>>({})
   const composing = useRef(new Set<string>())
+  const composingTargets = useRef(new Map<string, Element>())
+  const editedThisVisit = useRef(new Set<string>())
   const [activity, setActivity] = useState(0)
   const sheetRef = useRef<FieldSheetDetail | null>(null)
   const request = useRef(0)
@@ -109,6 +111,7 @@ export function useSheetFlow(id: string, ownerId: string) {
       retained.current = {}
       rememberAnswerInputs(id, ownerId, {})
       confirmations.current = {}
+      editedThisVisit.current.clear()
     }
     next.points = next.points.toSorted((a, b) => a.sequence - b.sequence)
     sheetRef.current = next
@@ -206,20 +209,28 @@ export function useSheetFlow(id: string, ownerId: string) {
     }
   }
 
-  const confirmPoint = useCallback((pointId: string) => {
-    const row = sheetRef.current?.points.find(
-      (point) => point.point_id === pointId,
-    )
-    if (!row || composing.current.has(pointId)) return
-    confirmations.current[pointId] = {
-      body: JSON.stringify(
-        answerBody(editsRef.current[pointId]?.value ?? answerFrom(row)),
-      ),
-      resultRevision: row.result?.revision ?? null,
-      draftVersion: row.draft?.version ?? null,
-    }
-    setActivity((value) => value + 1)
-  }, [])
+  const confirmPoint = useCallback(
+    (pointId: string, allowUntouched = false) => {
+      const row = sheetRef.current?.points.find(
+        (point) => point.point_id === pointId,
+      )
+      if (!row || composing.current.has(pointId)) return
+      const value = editsRef.current[pointId]?.value ?? answerFrom(row)
+      if (
+        !allowUntouched &&
+        !editedThisVisit.current.has(pointId) &&
+        !isConfirmed(row, value)
+      )
+        return
+      confirmations.current[pointId] = {
+        body: JSON.stringify(answerBody(value)),
+        resultRevision: row.result?.revision ?? null,
+        draftVersion: row.draft?.version ?? null,
+      }
+      setActivity((value) => value + 1)
+    },
+    [],
+  )
 
   /** 確認只對本次看過的內容與伺服器版次有效，不沿用其他裝置的草稿。 */
   function isConfirmed(point: SheetPoint, value: SheetAnswer): boolean {
@@ -247,6 +258,8 @@ export function useSheetFlow(id: string, ownerId: string) {
 
   // 文字欄仍聚焦或組字中不能升格；離欄才確認當時輸入的那一版。
   useEffect(() => {
+    const activeCompositions = composing.current
+    const activeTargets = composingTargets.current
     const pointOf = (target: EventTarget | null) => {
       if (!(
         target instanceof HTMLInputElement ||
@@ -264,12 +277,18 @@ export function useSheetFlow(id: string, ownerId: string) {
     const focus = () => setActivity((value) => value + 1)
     const blur = (event: FocusEvent) => {
       const pointId = pointOf(event.target)
-      if (pointId) confirmPoint(pointId)
+      if (pointId) {
+        composing.current.delete(pointId)
+        composingTargets.current.delete(pointId)
+        confirmPoint(pointId)
+      }
     }
     const start = (event: CompositionEvent) => {
       const pointId = pointOf(event.target)
       if (pointId) {
         composing.current.add(pointId)
+        if (event.target instanceof Element)
+          composingTargets.current.set(pointId, event.target)
         delete confirmations.current[pointId]
         focus()
       }
@@ -278,14 +297,29 @@ export function useSheetFlow(id: string, ownerId: string) {
       const pointId = pointOf(event.target)
       if (pointId) {
         composing.current.delete(pointId)
+        composingTargets.current.delete(pointId)
         focus()
       }
     }
+    const observer = new MutationObserver(() => {
+      let removed = false
+      for (const [pointId, target] of composingTargets.current) {
+        if (target.isConnected) continue
+        composing.current.delete(pointId)
+        composingTargets.current.delete(pointId)
+        removed = true
+      }
+      if (removed) focus()
+    })
+    observer.observe(document, { childList: true, subtree: true })
     document.addEventListener('focusin', focus)
     document.addEventListener('focusout', blur)
     document.addEventListener('compositionstart', start)
     document.addEventListener('compositionend', end)
     return () => {
+      observer.disconnect()
+      activeCompositions.clear()
+      activeTargets.clear()
       document.removeEventListener('focusin', focus)
       document.removeEventListener('focusout', blur)
       document.removeEventListener('compositionstart', start)
@@ -296,6 +330,7 @@ export function useSheetFlow(id: string, ownerId: string) {
   function update(pointId: string, value: SheetAnswer, intent?: 'confirm') {
     const point = sheet?.points.find((p) => p.point_id === pointId)
     if (!point) return
+    editedThisVisit.current.add(pointId)
     if (!Object.hasOwn(draftBaseRevisions.current, pointId)) {
       const baseIsUnknown = Boolean(point.draft && point.result)
       rememberDraftBase(
@@ -323,7 +358,7 @@ export function useSheetFlow(id: string, ownerId: string) {
       [pointId]: { ...value, measurements: { ...value.measurements } },
     }
     rememberAnswerInputs(id, ownerId, retained.current)
-    if (intent === 'confirm')
+    if (intent === 'confirm' && !composing.current.has(pointId))
       confirmations.current[pointId] = {
         body: JSON.stringify(answerBody(value)),
         resultRevision: point.result?.revision ?? null,
