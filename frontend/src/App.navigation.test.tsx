@@ -1118,7 +1118,7 @@ describe('換帳號登入一律落在新帳號的首頁（#489）', () => {
     ...MEMBER,
     id: '6c1f0e0a-0000-4000-8000-00000000000c',
   }
-  const scopeAll = () => screen.getByRole('button', { name: '全部' })
+  const scopeAll = () => screen.getByRole('button', { name: '全部人員' })
 
   function fieldScopes(backend: Backend, after = 0) {
     return backend.fetchMock.mock.calls
@@ -1247,7 +1247,7 @@ describe('換帳號登入一律落在新帳號的首頁（#489）', () => {
     expect(
       await screen.findByRole('heading', { name: '全部查驗單' }),
     ).toBeVisible()
-    expect(screen.getByRole('button', { name: '全部' })).toHaveAttribute(
+    expect(screen.getByRole('button', { name: '全部人員' })).toHaveAttribute(
       'aria-pressed',
       'true',
     )

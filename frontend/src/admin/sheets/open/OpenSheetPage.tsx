@@ -1,3 +1,4 @@
+import { OptionalDateInput } from '../../../ui/OptionalDateInput'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import {
   Link,
@@ -292,6 +293,7 @@ function OpenSheetForm({
   if (result)
     return (
       <OpenResult
+        assignees={data.assignees}
         result={result}
         projectId={projectId}
         onRepeat={(id) => {
@@ -475,6 +477,7 @@ function OpenSheetForm({
               <SystemField
                 form={form}
                 systems={data.systems}
+                checklists={data.checklists}
                 error={errors.system}
                 enterOther={enterOtherSystem}
                 onEnterOther={setEnterOtherSystem}
@@ -514,7 +517,7 @@ function OpenSheetForm({
                     label="進場日（選填）"
                     error={errors.arrival_date}
                   >
-                    <Input
+                    <OptionalDateInput
                       type="date"
                       value={form.arrival_date ?? ''}
                       onChange={(event) =>

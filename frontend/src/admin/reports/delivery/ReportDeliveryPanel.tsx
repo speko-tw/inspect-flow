@@ -7,7 +7,7 @@ import { ReportEventDialog } from './ReportEventDialog'
 import type { DeliveryReport, EventInput } from './types'
 import './delivery.css'
 
-/** F3 將此卡放在檔案卡上方；由容器重讀後端結果更新狀態與徽章。 */
+/** 將此卡放在檔案卡上方；由容器重讀後端結果更新狀態與徽章。 */
 export function ReportDeliveryPanel({
   report,
   canManage,

@@ -12,7 +12,7 @@ import {
 
 const today = '2026-12-26'
 
-describe('F4 登記確認', () => {
+describe('登記確認', () => {
   it('登記使用 modal，背景不可互動；取消後還原背景與焦點', async () => {
     const { container } = render(
       <ReportDeliveryPanel
@@ -212,7 +212,7 @@ describe('F4 登記確認', () => {
   })
 })
 
-describe('F5 專案設定', () => {
+describe('專案設定', () => {
   it.each([
     [0, 100, 100],
     [100, 100, 101],

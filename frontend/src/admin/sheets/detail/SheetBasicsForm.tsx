@@ -1,3 +1,4 @@
+import { OptionalDateInput } from '../../../ui/OptionalDateInput'
 import type {
   BatchItem,
   SheetDetail,
@@ -138,7 +139,7 @@ export default function SheetBasicsForm({
               error={fieldErrors.due_date}
             >
               {(control) => (
-                <input
+                <OptionalDateInput
                   {...control}
                   type="date"
                   value={form.due_date ?? ''}
@@ -189,26 +190,29 @@ export default function SheetBasicsForm({
                 ['test_pressure', '測試壓力（選填）', 'text'],
               ]
             : []),
-        ].map(([key, label, type]) => (
-          <label key={key}>
-            {label}
-            <input
-              type={type}
-              id={`sheet-field-${key}`}
-              aria-invalid={Boolean(fieldErrors[key])}
-              aria-describedby={
-                fieldErrors[key] ? `sheet-error-${key}` : undefined
-              }
-              value={form[key] ?? ''}
-              onChange={(e) => setForm({ ...form, [key]: e.target.value })}
-            />
-            {fieldErrors[key] && (
-              <span className="field-error" id={`sheet-error-${key}`}>
-                {fieldErrors[key]}
-              </span>
-            )}
-          </label>
-        ))}
+        ].map(([key, label, type]) => {
+          const Control = type === 'date' ? OptionalDateInput : 'input'
+          return (
+            <label key={key}>
+              {label}
+              <Control
+                type={type}
+                id={`sheet-field-${key}`}
+                aria-invalid={Boolean(fieldErrors[key])}
+                aria-describedby={
+                  fieldErrors[key] ? `sheet-error-${key}` : undefined
+                }
+                value={form[key] ?? ''}
+                onChange={(e) => setForm({ ...form, [key]: e.target.value })}
+              />
+              {fieldErrors[key] && (
+                <span className="field-error" id={`sheet-error-${key}`}>
+                  {fieldErrors[key]}
+                </span>
+              )}
+            </label>
+          )
+        })}
         {sheet.intake && (
           <div className="sheet-quantity-row">
             {[
@@ -241,7 +245,7 @@ export default function SheetBasicsForm({
             error={fieldErrors.inspection_date}
           >
             {(control) => (
-              <input
+              <OptionalDateInput
                 {...control}
                 type="date"
                 value={form.inspection_date ?? ''}

@@ -1,3 +1,4 @@
+import { OptionalDateInput } from '../../ui/OptionalDateInput'
 import type { EditableField } from './api'
 
 /** 每份報告都要這樣印的欄位，改了只影響本報告，要全面更改得改專案資料。 */
@@ -23,6 +24,9 @@ export function ReportFieldInput({
   onRestore: () => void
 }) {
   const id = `field-${field.key}`
+  const Control = field.key.endsWith('.report.date')
+    ? OptionalDateInput
+    : 'input'
   const note = changed && PROJECT_LEVEL_KEYS.includes(field.key)
   return (
     <div className="report-field">
@@ -56,7 +60,7 @@ export function ReportFieldInput({
               <small className="report-field-where">{field.where}</small>
             )}
           </div>
-          <input
+          <Control
             id={id}
             type={field.key.endsWith('.report.date') ? 'date' : 'text'}
             maxLength={2000}

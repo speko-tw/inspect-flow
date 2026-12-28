@@ -186,9 +186,11 @@ const ManyRowItem = memo(function ManyRowItem({
       }}
     >
       <span className={styles.number}>
-        <span className={styles.cardTitle}>第 {index + 1} 張</span>
+        <span className={styles.cardTitle}>
+          {row.name.trim() ? `第 ${index + 1} 張` : '新增查驗單'}
+        </span>
         <span className={styles.numberOnly} aria-hidden="true">
-          {index + 1}
+          {row.name.trim() ? index + 1 : '新增'}
         </span>
       </span>
       <button

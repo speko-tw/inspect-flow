@@ -5,6 +5,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from '@testing-library/react'
 import { StrictMode } from 'react'
 import { createMemoryRouter, RouterProvider } from 'react-router'
@@ -134,6 +135,7 @@ function mount(
 
 beforeEach(() => {
   sessionStorage.clear()
+  localStorage.clear()
   clearCameraIntent('sheet-1')
   vi.spyOn(fieldLegacyApi, 'fetchFieldWorkflowPermissions').mockResolvedValue({
     viewer_permission_codes: [],
@@ -1548,10 +1550,8 @@ describe('FIELDFIX5 現場資料保全', () => {
         na_count: 0,
       },
     })
-    mount()
-    fireEvent.click(
-      await screen.findByRole('button', { name: '完成查驗（還剩 0 項）' }),
-    )
+    mount('/sheets/sheet-1/fill/point-2')
+    fireEvent.click(await screen.findByRole('button', { name: '完成查驗' }))
     expect(
       await screen.findByText(/結束早於開始，請核對日期與時間/),
     ).toBeVisible()
@@ -2039,4 +2039,165 @@ it('選用對方時刪草稿遇 409 current:null，不再開空白對照', async
   expect(put).not.toHaveBeenCalled()
   expect(screen.queryByRole('group', { name: '兩份填寫內容' })).toBeNull()
   expect(screen.queryByText('內容又變了，請再看一次並重新選擇。')).toBeNull()
+})
+
+it('最後一項填齊當下就顯示已填齊，不必離項；慢回應仍標示待儲存', async () => {
+  snapshot.points = [{ ...point, photo_count: 1 }]
+  snapshot.progress.point_count = 1
+  const gate = deferred()
+  vi.spyOn(resultsApi, 'put').mockImplementation(async () => {
+    await gate.promise
+    snapshot.points[0]!.result = resultFor('10')
+    snapshot.progress.complete_count = 1
+    return { data: resultFor('10'), created: true }
+  })
+  const router = mount('/sheets/sheet-1/fill/point-1')
+  fireEvent.change(await screen.findByRole('textbox', { name: /長度/ }), {
+    target: { value: '10' },
+  })
+  fireEvent.click(screen.getByRole('radio', { name: '符合' }))
+  expect(screen.getByText(/第 1／1 項/)).toHaveTextContent(/已填齊\s*1\s*項/)
+  expect(screen.getByRole('button', { name: '完成查驗' })).toHaveClass(
+    'btn-primary',
+  )
+  expect(screen.getByText(/輸入會先暫存/)).toBeVisible()
+  expect(router.state.location.pathname).toBe('/sheets/sheet-1/fill/point-1')
+  await act(async () => {
+    gate.resolve()
+  })
+})
+
+it('確認框具名核對日期、檢查人、照片與不符合數，並可就地改日期', async () => {
+  snapshot.points.forEach((p) => {
+    p.result = { ...resultFor('10'), point_id: p.point_id }
+    p.photo_count = 1
+  })
+  snapshot.photo_count = 3
+  snapshot.progress.complete_count = 2
+  vi.mocked(resultsApi.completionCheck).mockResolvedValue({
+    ready: true,
+    problems: [],
+    summary: {
+      point_count: 2,
+      answered_count: 2,
+      pass_count: 2,
+      fail_count: 0,
+      na_count: 0,
+    },
+  })
+  const complete = vi
+    .spyOn(sheetsApi, 'complete')
+    .mockResolvedValue({} as never)
+  mount('/sheets/sheet-1/review')
+  fireEvent.change(await screen.findByLabelText(/實際檢查日/), {
+    target: { value: '2026-12-25' },
+  })
+  fireEvent.click(
+    screen.getByRole('button', { name: '完成查驗（還剩 0 項）' }),
+  )
+  const dialog = screen.getByRole('dialog', { name: '確認完成這張查驗單？' })
+  expect(within(dialog).getByLabelText(/實際檢查日/)).toHaveValue('2026-12-25')
+  expect(within(dialog).getByText(/檢查人：目前登入者/)).toBeVisible()
+  expect(within(dialog).getByText('照片 3 張')).toBeVisible()
+  expect(within(dialog).getByText('不符合 0 項')).toBeVisible()
+  fireEvent.change(within(dialog).getByLabelText(/實際檢查日/), {
+    target: { value: '2026-12-24' },
+  })
+  fireEvent.click(within(dialog).getByRole('button', { name: '確認完成查驗' }))
+  await waitFor(() =>
+    expect(complete).toHaveBeenCalledWith('sheet-1', {
+      inspection_date: '2026-12-24',
+      proxy_entry: false,
+    }),
+  )
+})
+
+it('臺灣跨午夜時確認框日期不變，送出仍採用已確認的前一天', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(new Date('2026-12-26T15:59:59Z'))
+  try {
+    snapshot.points.forEach((p) => {
+      p.result = { ...resultFor('10'), point_id: p.point_id }
+      p.photo_count = 1
+    })
+    snapshot.progress.complete_count = 2
+    vi.mocked(resultsApi.completionCheck).mockResolvedValue({
+      ready: true,
+      problems: [],
+      summary: {
+        point_count: 2,
+        answered_count: 2,
+        pass_count: 2,
+        fail_count: 0,
+        na_count: 0,
+      },
+    })
+    const complete = vi
+      .spyOn(sheetsApi, 'complete')
+      .mockResolvedValue({} as never)
+    mount('/sheets/sheet-1/review')
+    expect(await screen.findByLabelText(/實際檢查日/)).toHaveValue(
+      '2026-12-26',
+    )
+    await screen.findByText('符合 2')
+    fireEvent.click(
+      screen.getByRole('button', { name: '完成查驗（還剩 0 項）' }),
+    )
+    const dialog = screen.getByRole('dialog', { name: '確認完成這張查驗單？' })
+    vi.setSystemTime(new Date('2026-12-26T16:00:01Z'))
+    fireEvent(window, new Event('focus'))
+    expect(within(dialog).getByLabelText(/實際檢查日/)).toHaveValue(
+      '2026-12-26',
+    )
+    fireEvent.click(
+      within(dialog).getByRole('button', { name: '確認完成查驗' }),
+    )
+    await waitFor(() =>
+      expect(complete).toHaveBeenCalledWith('sheet-1', {
+        inspection_date: '2026-12-26',
+        proxy_entry: false,
+      }),
+    )
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+it('最後確認時不符合數變動會更新並請使用者再看，不直接完成', async () => {
+  snapshot.points.forEach((p) => {
+    p.result = { ...resultFor('10'), point_id: p.point_id }
+    p.photo_count = 1
+  })
+  snapshot.progress.complete_count = 2
+  const base = {
+    ready: true,
+    problems: [],
+    summary: {
+      point_count: 2,
+      answered_count: 2,
+      pass_count: 2,
+      fail_count: 0,
+      na_count: 0,
+    },
+  }
+  vi.mocked(resultsApi.completionCheck).mockResolvedValue(base)
+  const complete = vi
+    .spyOn(sheetsApi, 'complete')
+    .mockResolvedValue({} as never)
+  mount('/sheets/sheet-1/review')
+  await screen.findByLabelText(/實際檢查日/)
+  await waitFor(() => expect(resultsApi.completionCheck).toHaveBeenCalled())
+  fireEvent.click(
+    screen.getByRole('button', { name: '完成查驗（還剩 0 項）' }),
+  )
+  const dialog = screen.getByRole('dialog', { name: '確認完成這張查驗單？' })
+  vi.mocked(resultsApi.completionCheck).mockResolvedValue({
+    ...base,
+    summary: { ...base.summary, pass_count: 1, fail_count: 1 },
+  })
+  fireEvent.click(within(dialog).getByRole('button', { name: '確認完成查驗' }))
+  await within(dialog).findByText('不符合 1 項')
+  expect(complete).not.toHaveBeenCalled()
+  fireEvent.click(within(dialog).getByRole('button', { name: '確認完成查驗' }))
+  await waitFor(() => expect(complete).toHaveBeenCalledOnce())
 })

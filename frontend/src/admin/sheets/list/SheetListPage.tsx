@@ -679,7 +679,11 @@ export default function SheetListPage({
       <StatusLine
         now={
           stats &&
-          `共 ${stats.total} 張，${stats.by_view.PENDING} 張${PENDING_LABEL}`
+          `共 ${stats.total} 張` +
+            (stats.by_view.DRAFT
+              ? `（含 ${stats.by_view.DRAFT} 張草稿）`
+              : '') +
+            `，${stats.by_view.PENDING} 張${PENDING_LABEL}`
         }
         next={nextInstruction}
       />
