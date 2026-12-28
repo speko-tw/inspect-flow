@@ -336,8 +336,12 @@ function SheetWork({
         })(),
     )
   }
-  function safelyGoPoint(nextId: string, path?: string) {
-    if (pointId) flow.confirmPoint(pointId)
+  function safelyGoPoint(
+    nextId: string,
+    path?: string,
+    confirmCurrent = false,
+  ) {
+    if (pointId) flow.confirmPoint(pointId, confirmCurrent)
     void flow.run(async () => {
       if (await flow.persistAll())
         guard.allowNavigation(() => goPoint(nextId, path))
@@ -428,7 +432,7 @@ function SheetWork({
     })
   }
   function finishPath() {
-    if (pointId) flow.confirmPoint(pointId)
+    if (pointId) flow.confirmPoint(pointId, true)
     void flow.run(async () => {
       if (!(await flow.persistAll())) return
       const latest = await reload()
@@ -742,7 +746,7 @@ function SheetWork({
                 capture={capture}
                 groupId={groupId}
                 editable={editable}
-                saving={saving}
+                saving={actionSaving}
                 lastPhoto={lastPhoto}
                 undoPhoto={undoPhoto}
                 setUndoPhoto={setUndoPhoto}
@@ -768,7 +772,8 @@ function SheetWork({
                         onClick={() => {
                           const previous =
                             sheet.points[sheet.points.indexOf(point) - 1]
-                          if (previous) safelyGoPoint(previous.point_id)
+                          if (previous)
+                            safelyGoPoint(previous.point_id, undefined, false)
                         }}
                       >
                         上一項
@@ -781,6 +786,8 @@ function SheetWork({
                               safelyGoPoint(
                                 sheet.points[sheet.points.indexOf(point) + 1]!
                                   .point_id,
+                                undefined,
+                                true,
                               )
                             }
                           >
@@ -892,7 +899,9 @@ function SheetWork({
             left={left}
             currentReady={currentReady}
             next={
-              nextPoint ? () => safelyGoPoint(nextPoint.point_id) : undefined
+              nextPoint
+                ? () => safelyGoPoint(nextPoint.point_id, undefined, true)
+                : undefined
             }
             review={review}
             saving={actionSaving}

@@ -137,6 +137,33 @@ it('組字中不寫正式結果，切走只暫存並保留尚未確認狀態', a
   )
 })
 
+it.each(['blur', 'remove'] as const)(
+  '組字中的輸入欄%s 後可再確認並送出',
+  async (exit) => {
+    const { result } = await setup()
+    const input = host.querySelector('input')!
+    act(() => {
+      input.focus()
+      fireEvent.compositionStart(input)
+      result.current.update('point-1', value())
+    })
+    if (exit === 'blur') fireEvent.focusOut(input)
+    else {
+      await act(async () => {
+        input.remove()
+        await new Promise((resolve) => setTimeout(resolve, 0))
+      })
+      act(() => result.current.confirmPoint('point-1', true))
+    }
+    await act(async () => {
+      await result.current.run(async () => {
+        await result.current.persistAll()
+      })
+    })
+    await waitFor(() => expect(resultsApi.put).toHaveBeenCalledOnce())
+  },
+)
+
 it('正式值改不適用不自動覆寫，明確儲存後再改回仍有原實測值', async () => {
   snapshot.points[0]!.result = resultFor('10.5')
   snapshot.progress.complete_count = 1
