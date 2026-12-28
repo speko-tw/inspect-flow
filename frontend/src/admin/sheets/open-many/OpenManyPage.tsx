@@ -29,6 +29,7 @@ import {
 import { SystemField, TypeField } from '../open/OpenSharedFields'
 import {
   emptyForm,
+  checklistTypeHint,
   selectChecklist,
   selectType,
   type OpenForm,
@@ -538,7 +539,6 @@ function OpenManyForm({
                     setRows(
                       rows.map((row) => ({
                         ...row,
-                        checklist_id: null,
                         tag: flips ? '' : row.tag,
                         new_batch: flips ? '' : row.new_batch,
                       })),
@@ -579,7 +579,7 @@ function OpenManyForm({
                 enterOther={enterOtherSystem}
                 onEnterOther={setEnterOtherSystem}
                 change={changeShared}
-                hint="預設跟著檢查表"
+                hint="尚未選系統時依檢查表帶入"
               />
               <SelectField
                 name="checklist_id"
@@ -587,6 +587,7 @@ function OpenManyForm({
                 required
                 value={shared.checklist_id}
                 error={sharedErrors.checklist_id}
+                hint={checklistTypeHint(shared, data.checklists)}
                 onChange={(id) => {
                   setEnterOtherSystem(false)
                   setShared(
@@ -601,6 +602,7 @@ function OpenManyForm({
                 {data.checklists
                   .filter(
                     (item) =>
+                      item.id === shared.checklist_id ||
                       item.inspection_type === shared.inspection_type ||
                       item.inspection_type === null,
                   )

@@ -1,3 +1,4 @@
+import { TYPE_LABELS } from '../sheetFacts'
 import type {
   ChecklistOut,
   InspectionType,
@@ -50,27 +51,29 @@ export function fromSheet(sheet: SheetDetail): OpenForm {
   }
 }
 
-/** 切類型仍保留其他輸入，只依最近使用排序選該類型的檢查表。 */
+/** R97：切類型不撤回既有選擇，只替尚未選表者帶入預設。 */
 export function selectType(
   form: OpenForm,
   type: InspectionType,
   checklists: ChecklistOut[],
 ): OpenForm {
-  const checklist = checklists.find((item) => item.inspection_type === type)
-  return selectChecklist(
-    {
-      ...form,
-      inspection_type: type,
-      checklist_id: '',
-      // R04：只補尚未輸入的施工預設，不覆蓋明確留空或選擇。
-      phase:
-        type === 'BUILD' && form.phase === undefined ? 'DURING' : form.phase,
-    },
-    checklist,
-  )
+  const next = {
+    ...form,
+    inspection_type: type,
+    phase:
+      type === 'BUILD' && form.phase === undefined
+        ? ('DURING' as const)
+        : form.phase,
+  }
+  return form.checklist_id
+    ? next
+    : selectChecklist(
+        next,
+        checklists.find((item) => item.inspection_type === type),
+      )
 }
 
-/** AC94：檢查表預設系統優先，其次用該檢查表上一張單的系統。 */
+/** AC94：只補未選的系統，手選值不隨檢查表預設改變。 */
 export function selectChecklist(
   form: OpenForm,
   checklist?: ChecklistOut,
@@ -78,9 +81,22 @@ export function selectChecklist(
   return {
     ...form,
     checklist_id: checklist?.id ?? '',
-    system: checklist?.default_system ??
-      checklist?.last_system ?? { name: '' },
+    system: form.system.name.trim()
+      ? form.system
+      : (checklist?.default_system ?? checklist?.last_system ?? { name: '' }),
   }
+}
+
+/** 類型不同仍顯示已選的表，由使用者決定是否改選。 */
+export function checklistTypeHint(
+  form: OpenForm,
+  checklists: ChecklistOut[],
+): string | undefined {
+  const selected = checklists.find((item) => item.id === form.checklist_id)
+  return selected?.inspection_type &&
+    selected.inspection_type !== form.inspection_type
+    ? `這份表是「${TYPE_LABELS[selected.inspection_type]}」，請確認類型。`
+    : undefined
 }
 
 /** 不送隱藏類型的資料，切換回來時仍保留使用者原輸入。 */

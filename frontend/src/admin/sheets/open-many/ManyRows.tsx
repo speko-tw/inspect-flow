@@ -13,7 +13,7 @@ import type {
   ZoneItem,
 } from '../../../sheets'
 import { Notice } from '../../../ui/Notice'
-import type { OpenForm } from '../open/openForm'
+import { checklistTypeHint, type OpenForm } from '../open/openForm'
 import type { Assignee } from '../open/useOpenSheet'
 import {
   type ManyRow,
@@ -104,6 +104,14 @@ const ManyRowItem = memo(function ManyRowItem({
     lists.zones.find((zone) => zone.id === id)?.name ?? ''
   const sharedChecklist = lists.checklists.find(
     (item) => item.id === shared.checklist_id,
+  )
+  const selectedChecklist = row.checklist_id
+    ? lists.checklists.find((item) => item.id === row.checklist_id)
+    : sharedChecklist
+  const checklistHintId = `many-checklist-${row.id}-hint`
+  const mismatch = checklistTypeHint(
+    { ...shared, checklist_id: row.checklist_id ?? shared.checklist_id },
+    lists.checklists,
   )
   const sharedAssignee = lists.assignees.find(
     (person) => person.id === shared.assignee_id,
@@ -275,18 +283,18 @@ const ManyRowItem = memo(function ManyRowItem({
             <span className={styles.cellLabel}>檢查表</span>
             <select
               aria-label={`第 ${index + 1} 列 檢查表`}
+              aria-describedby={checklistHintId}
               aria-invalid={invalid('checklist_id')}
               value={row.checklist_id ?? ''}
               onChange={(event) =>
                 onSet(row.id, { checklist_id: event.target.value || null })
               }
             >
-              <option value="">
-                沿用{sharedChecklist ? `（${sharedChecklist.title}）` : ''}
-              </option>
+              <option value="">沿用共用</option>
               {lists.checklists
                 .filter(
                   (item) =>
+                    item.id === row.checklist_id ||
                     item.inspection_type === shared.inspection_type ||
                     item.inspection_type === null,
                 )
@@ -296,6 +304,10 @@ const ManyRowItem = memo(function ManyRowItem({
                   </option>
                 ))}
             </select>
+            <span id={checklistHintId} className="meta-data">
+              {selectedChecklist?.title ?? '請先選檢查表'}
+              {mismatch && <span className="field-hint">{mismatch}</span>}
+            </span>
             {own.checklist_id && (
               <span className={styles.error}>{own.checklist_id}</span>
             )}

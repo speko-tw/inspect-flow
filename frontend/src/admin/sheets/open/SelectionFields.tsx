@@ -1,8 +1,9 @@
 import { useState } from 'react'
 import { Link } from 'react-router'
 import { Button, ChipFilter, Field, Input } from '../../../components'
+import { Notice } from '../../../ui/Notice'
 import { ChoiceName } from './OpenFields'
-import { selectChecklist, type OpenForm } from './openForm'
+import { checklistTypeHint, selectChecklist, type OpenForm } from './openForm'
 import type { useOpenSheet } from './useOpenSheet'
 import styles from './open.module.css'
 
@@ -46,6 +47,11 @@ export function ChecklistLocationFields({
       <div className={styles.stack}>
         {!matching && (
           <p className="field-hint">這個專案還沒有「{label}」的檢查表</p>
+        )}
+        {checklistTypeHint(form, data.checklists) && (
+          <Notice variant="info" autoReveal={false}>
+            {checklistTypeHint(form, data.checklists)}
+          </Notice>
         )}
         <fieldset
           className={styles.group}

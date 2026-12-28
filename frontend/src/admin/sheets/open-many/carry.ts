@@ -53,14 +53,13 @@ function mergeShared(
       checklist_id: carry.checklist_id,
       system: carry.system,
     }
-    // 類型一換，各列另選的檢查表回到沿用；批次與送貨單號的意思也變了。
+    // 保留親選檢查表；批次與送貨單號的欄位語意不同，仍須分開處理。
     rows = rows.map((row) => ({
       ...row,
-      checklist_id: null,
       tag: flips ? '' : row.tag,
       new_batch: flips ? '' : row.new_batch,
     }))
-    notes.push('類型已改，其他列另選的檢查表改回沿用。')
+    notes.push('類型已改，其他列的檢查表已保留，請確認類型。')
   }
   for (const key of SHARED_ONLY) {
     if (same(carry[key], shared[key])) continue

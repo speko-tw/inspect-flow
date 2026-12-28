@@ -700,3 +700,29 @@ describe('MANYFIX：複查必修六項', () => {
     )
   })
 })
+
+it('TR1：使用者先選系統再改類型，系統保留', async () => {
+  const { user } = await open()
+  const system = screen.getByRole('combobox', {
+    name: /^系統/,
+  }) as HTMLSelectElement
+  const option = Array.from(system.options).find(
+    (item) => item.value && item.value !== '__other',
+  )!
+  await user.selectOptions(system, option.value)
+  await user.click(screen.getByRole('button', { name: '測試' }))
+  expect(system).toHaveValue(option.value)
+})
+
+it('TR1：每列下拉旁完整顯示沿用的檢查表名稱', async () => {
+  const { user } = await open()
+  const shared = screen.getByRole('combobox', {
+    name: /^檢查表/,
+  }) as HTMLSelectElement
+  const option = Array.from(shared.options).find((item) => item.value)!
+  await user.selectOptions(shared, option.value)
+  const row = screen.getByRole('combobox', { name: '第 1 列 檢查表' })
+  const id = row.getAttribute('aria-describedby')
+  expect(id).toBeTruthy()
+  expect(document.getElementById(id!)?.textContent).toContain(option.text)
+})
