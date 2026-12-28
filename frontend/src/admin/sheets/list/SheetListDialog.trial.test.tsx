@@ -3,7 +3,7 @@ import { expect, it, vi } from 'vitest'
 import { createMockSheets } from '../../../sheets/mock'
 import SheetListDialog from './SheetListDialog'
 
-it('F23 派出框具名呈現本次處理的張數與每張單名', () => {
+it('派出框具名呈現本次處理的張數與每張單名', () => {
   const world = createMockSheets({ role: 'engineer' }).controls.world()
   const first = world.sheets.find((item) => item.status === 'DRAFT')!
   const items = [

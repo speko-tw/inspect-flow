@@ -1436,7 +1436,7 @@ it.each([false, true])(
   },
 )
 
-it('F1 清單總張數旁說明含幾張草稿，不改現有統計', async () => {
+it('清單總張數旁說明含幾張草稿，不改現有統計', async () => {
   const app = setup(undefined, 'engineer')
   const count = app.controls
     .world()

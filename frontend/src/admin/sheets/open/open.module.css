@@ -257,3 +257,29 @@
 .selectedChecklist p {
   margin: 0;
 }
+
+.resultChoice {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.resultCheck {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+}
+
+/* 每個範本選項依完整文字長高，不以清單上限反向壓縮列高。 */
+.pickerList {
+  grid-auto-rows: max-content;
+  align-content: start;
+}
+.pickerList :global(.tpl-radio-option) {
+  box-sizing: border-box;
+  height: auto;
+  min-height: 5rem;
+  padding: var(--space-3);
+  align-self: start;
+}

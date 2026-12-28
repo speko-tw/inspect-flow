@@ -4,7 +4,7 @@ import { expect, it } from 'vitest'
 import { BasicFields } from './OpenFields'
 import { emptyForm, openRow } from './openForm'
 
-it('F17 未填日期有明確空值提示，未操作與清空皆保留 null', () => {
+it('未填日期有明確空值提示，未操作與清空皆保留 null', () => {
   function Harness() {
     const [form, setForm] = useState(emptyForm)
     return (

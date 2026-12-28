@@ -79,7 +79,7 @@ const ready = () => ({
   measurements: { length: '10' },
 })
 
-describe('F32 填齊自動保存，不必離開最後一項', () => {
+describe('輸入確認後保存，不必離開最後一項', () => {
   it('照片先傳，最後填判定，留在原項即更新正式進度且只寫一次', async () => {
     snapshot.points[0]!.photo_count = 1
     const put = acceptWrites()
@@ -172,7 +172,7 @@ describe('F32 填齊自動保存，不必離開最後一項', () => {
   })
 })
 
-it('F32 自動寫入失敗保留輸入，不自動重送；明確重試才再寫一次', async () => {
+it('自動寫入失敗保留輸入，不自動重送；明確重試才再寫一次', async () => {
   snapshot.points[0]!.photo_count = 1
   const put = acceptWrites()
   put.mockRejectedValueOnce(new Error('DEMO connection unavailable'))
@@ -194,7 +194,7 @@ it('F32 自動寫入失敗保留輸入，不自動重送；明確重試才再寫
   expect(result.current.sheet?.progress.complete_count).toBe(1)
 })
 
-it('F32 慢回應期間輸入新的完整備註，舊回應後接續保存新一版，各版只寫一次', async () => {
+it('慢回應期間輸入新的完整備註，舊回應後接續保存新一版，各版只寫一次', async () => {
   snapshot.points[0]!.photo_count = 1
   let release!: () => void
   const gate = new Promise<void>((resolve) => {

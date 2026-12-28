@@ -2,14 +2,17 @@ import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
 import { afterEach, expect, it, vi } from 'vitest'
-import { sheetsApi } from '../../../sheets'
+import { sheetsApi, type SheetDetail } from '../../../sheets'
 import { createMockSheets } from '../../../sheets/mock'
 import { OpenResult } from './OpenResult'
 
 afterEach(() => vi.restoreAllMocks())
-it('F19 草稿完成頁可就地選人派出，保留再開與復原為次要', async () => {
+it('草稿完成頁可就地選人派出，保留再開與復原為次要', async () => {
   const world = createMockSheets({ role: 'engineer' }).controls.world()
-  const sheet = world.sheets.find((sheet) => sheet.status === 'DRAFT')!
+  const sheet: SheetDetail = {
+    ...world.sheets.find((sheet) => sheet.status === 'DRAFT')!,
+    allowed_actions: ['dispatch'],
+  }
   const dispatch = vi
     .spyOn(sheetsApi, 'dispatchBatch')
     .mockResolvedValue({ items: [] })

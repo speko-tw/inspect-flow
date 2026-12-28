@@ -1,3 +1,4 @@
+import { validateDateInputs } from '../../../ui/OptionalDateInput'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { matchPath, useLocation, useNavigate } from 'react-router'
 
@@ -464,6 +465,10 @@ function SheetWork({
     setCompletion(next)
   }
   function requestFinish() {
+    if (
+      !validateDateInputs(document.querySelector('.sheet-completion-inputs'))
+    )
+      return
     if (flow.blockPendingComparison()) return
     if (!check?.ready || remaining(sheet) > 0) {
       finishPath()
@@ -476,6 +481,10 @@ function SheetWork({
     }
   }
   function validCompletion() {
+    if (
+      !validateDateInputs(document.querySelector('.sheet-completion-inputs'))
+    )
+      return false
     const invalid: Record<string, string> = {}
     if (
       !completion.inspection_date ||
@@ -533,6 +542,10 @@ function SheetWork({
         if (first) guard.allowNavigation(() => goPoint(first.point_id))
         return
       }
+      if (check && latest.summary.fail_count !== check.summary.fail_count) {
+        flow.setNotice('不符合項目數已更新，請再確認一次完成資訊。')
+        return
+      }
       try {
         await flow.complete(taskId, completionBody(completion))
       } catch (cause) {
@@ -542,18 +555,25 @@ function SheetWork({
       setConfirming(false)
       // 完成成功是權威，GET 失敗也不能再次開放填寫。
       guard.allowNavigation(() =>
-        navigate(back, {
-          state: {
-            restoreList: true,
-            sheetCompleted: { id: sheet.id, name: sheet.name },
-            notice:
-              `已完成查驗：${sheet.name}` +
-              (latest.summary.fail_count > 0
-                ? `。有 ${latest.summary.fail_count} 項不符合，` +
-                  '已登記為缺失，請工程師處理。'
-                : ''),
+        navigate(
+          (() => {
+            const params = new URLSearchParams(returnSearch)
+            for (const key of ['q', 'floor', 'view']) params.delete(key)
+            return `${ROUTES.fieldTasks.path}${params.size ? `?${params}` : ''}`
+          })(),
+          {
+            state: {
+              restoreList: false,
+              sheetCompleted: { id: sheet.id, name: sheet.name },
+              notice:
+                `已完成查驗：${sheet.name}` +
+                (latest.summary.fail_count > 0
+                  ? `。有 ${latest.summary.fail_count} 項不符合，` +
+                    '已登記為缺失，請工程師處理。'
+                  : ''),
+            },
           },
-        }),
+        ),
       )
     })
   }
@@ -820,6 +840,11 @@ function SheetWork({
             />
             <p>照片 {sheet.photo_count} 張</p>
             <p>不符合 {check?.summary.fail_count ?? 0} 項</p>
+            {notice === '不符合項目數已更新，請再確認一次完成資訊。' && (
+              <Notice variant="warning" autoReveal={false}>
+                {notice}
+              </Notice>
+            )}
             <p>完成後判定與嚴重度不能直接改；其他修改會留下更正紀錄。</p>
             <p>
               {check?.summary.fail_count

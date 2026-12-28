@@ -5,7 +5,7 @@ import { PickTemplate } from './InlineChoices'
 
 afterEach(() => vi.restoreAllMocks())
 
-it('F14 範本選擇是 modal，背景 inert，搜尋、類型與選後確認皆可用', async () => {
+it('範本選擇是 modal，背景 inert，搜尋、類型與選後確認皆可用', async () => {
   vi.spyOn(checklistsApi, 'templates').mockResolvedValue({
     items: [
       {

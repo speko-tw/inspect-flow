@@ -1,3 +1,4 @@
+import { validateDateInputs } from '../../../ui/OptionalDateInput'
 import { useCallback, useEffect, useRef, useState } from 'react'
 
 import {
@@ -500,6 +501,10 @@ export function useSheetFlow(id: string, ownerId: string) {
     pointId: string,
     draftOnly = false,
   ): Promise<boolean> {
+    const host = Array.from(
+      document.querySelectorAll<HTMLElement>('[data-sheet-answer-point]'),
+    ).find((node) => node.dataset.sheetAnswerPoint === pointId)
+    if (!validateDateInputs(host ?? null)) return false
     if (blockPendingComparison(pointId)) return false
     const current = sheetRef.current
     const point = current?.points.find((p) => p.point_id === pointId)

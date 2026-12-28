@@ -575,3 +575,9 @@
   padding-inline: var(--space-3);
   white-space: nowrap;
 }
+
+@media (max-width: 40rem) {
+  .sheet-completion-dialog .confirm-box-actions {
+    grid-template-columns: minmax(5rem, 0.7fr) minmax(0, 1.3fr);
+  }
+}

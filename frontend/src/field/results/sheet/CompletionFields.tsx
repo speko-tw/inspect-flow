@@ -10,7 +10,7 @@ import { fieldAttributesFor, fieldErrorText } from '../fieldErrorText'
 import { EXTERNAL_CHOICE } from '../resultCopy'
 import { taiwanToday } from './answer'
 
-/** F34：檢視頁及既有最終確認共用同一份實際日期、檢查人輸入。 */
+/** 檢視頁及既有最終確認共用同一份實際日期、檢查人輸入。 */
 export function CompletionFields({
   sheetId,
   value,

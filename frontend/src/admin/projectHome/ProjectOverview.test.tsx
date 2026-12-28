@@ -303,14 +303,14 @@ it.each(
   },
 )
 
-it('F1 概況說明另外的草稿數，矩陣總張數算法不變', () => {
+it('概況說明另外的草稿數，矩陣總張數算法不變', () => {
   const summary = show({ draft_count: 5 })
   expect(screen.getByText('現在：').parentElement).toHaveTextContent(
     `共 ${summary.matrix!.totals.all.total} 張查驗單，另有 5 張草稿`,
   )
 })
 
-it('F2 可出報告數旁明示包含有缺失的單，數字與目的篩選不變', () => {
+it('可出報告數旁明示包含有缺失的單，數字與目的篩選不變', () => {
   const summary = show()
   const card = screen.getByRole('link', { name: /可出報告/ })
   expect(card).toHaveTextContent('含有缺失的單')

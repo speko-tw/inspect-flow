@@ -28,7 +28,7 @@ export type EventInput =
       reply_channel?: 'EMAIL' | 'MESSAGE' | 'PHONE' | 'IN_PERSON'
     }
 
-/** F4 只需要報告身分與登記資格；資格由容器依後端結果提供。 */
+/** 只需要報告身分與登記資格；資格由容器依後端結果提供。 */
 export type DeliveryReport = {
   id: string
   name: string
@@ -59,7 +59,7 @@ export type DeliveryReport = {
   paper_returned_on: string | null
 }
 
-/** 歷程頁可掛入作廢操作，原事件由 F1 歷程容器保留。 */
+/** 歷程頁可掛入作廢操作，原事件由歷程容器保留。 */
 export type DeliveryEvent = {
   id: string
   kind: EventKind

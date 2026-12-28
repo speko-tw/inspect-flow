@@ -44,6 +44,7 @@ export function NewZone({
   return (
     <OpenDialog
       title="新增位置"
+      successFocusId="open-locations"
       role="dialog"
       asForm
       noValidate

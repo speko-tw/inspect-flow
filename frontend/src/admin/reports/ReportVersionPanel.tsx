@@ -1,4 +1,7 @@
-import { OptionalDateInput } from '../../ui/OptionalDateInput'
+import {
+  OptionalDateInput,
+  validateDateInputs,
+} from '../../ui/OptionalDateInput'
 import { deliveryDeadline } from './delivery/ReportDeliverySection'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 
@@ -269,6 +272,13 @@ export function ReportVersionPanel({
   }
 
   async function perform(kind: 'issue' | 'revise') {
+    if (
+      !validateDateInputs(
+        document.getElementById(`previous-sent-${detail.id}`)?.parentElement ??
+          null,
+      )
+    )
+      return
     if (uncertain || archived || archiveRefused) return
     await guard.run(async () => {
       setBusy(true)
@@ -832,6 +842,7 @@ export function ReportVersionPanel({
                 <label>
                   送出日期
                   <OptionalDateInput
+                    id={`previous-sent-${detail.id}`}
                     type="date"
                     min={issuedTaipei}
                     max={todayTaipei}
