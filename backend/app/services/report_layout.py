@@ -166,7 +166,7 @@ def set_character_spacing(target, twentieths_of_point):
 
 
 def keep_measurement_words(paragraph):
-    """TR1 S-7：單位的英文字母不可逐字斷行，中文標籤仍可換行。"""
+    """#1305：單位的英文字母不可逐字斷行，中文標籤仍可換行。"""
     properties = paragraph._p.get_or_add_pPr()
     wrap = properties.find(qn("w:wordWrap"))
     if wrap is None:

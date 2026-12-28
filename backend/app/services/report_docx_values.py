@@ -185,6 +185,34 @@ def _outcome(result: Mapping[str, Any]) -> str:
     return value
 
 
+def _measurement_width(text: str) -> float:
+    """用保守字寬保留窄欄安全空間，實際排版仍由文書引擎決定。"""
+    return sum(
+        2.0
+        if not character.isascii()
+        else 1.7
+        if character in "mMwW@%&"
+        else 1.3
+        if character.isupper()
+        else 1.0
+        for character in text
+    )
+
+
+def _breakable_measurement(text: str, budget: float) -> str:
+    """#1305：超長數值或單位加入軟斷點，避免不可斷行片段溢出。"""
+    result = []
+    width = 0.0
+    for character in text:
+        next_width = _measurement_width(character)
+        if width and width + next_width > budget:
+            result.append("\u200b")
+            width = 0.0
+        result.append(character)
+        width += next_width
+    return "".join(result)
+
+
 def _measurements(
     point: Mapping[str, Any], result: Mapping[str, Any], *, format_v2=False
 ) -> str:
@@ -203,12 +231,19 @@ def _measurements(
                 # 窄欄先換行放完整值，避免標籤擠到時分中間斷字。
                 separator = "\n"
             unit = measurement.get("unit") or field.get("unit") or ""
-            # TR1 S-7：格式 2 的窄欄先把量測值放到新行，
+            # #1305：格式 2 的窄欄先把量測值放到新行，
             # 避免排版器為了填滿中文標籤後的餘寬，拆開數字或單位。
             if unit and format_v2:
                 separator = "\n"
-            # 一般空格會把數值與單位拆到不同列。
-            suffix = "\u00a0" + unit.replace(" ", "\u00a0") if unit else ""
+            # 短數值保持一組；長組先把單位放下一行，避免短單位被拆字。
+            # 數值本身超過欄寬時，以軟斷點保留完整內容，不縮字、不截斷。
+            budget = 14.0 if format_v2 else 10.0
+            value = str(value)
+            if unit and _measurement_width(value + " " + unit) > budget:
+                value = _breakable_measurement(value, budget)
+                suffix = "\n" + _breakable_measurement(unit, budget)
+            else:
+                suffix = "\u00a0" + unit.replace(" ", "\u00a0") if unit else ""
             values.append(f"{label}：{separator}{value}{suffix}")
     return "；".join(values)
 

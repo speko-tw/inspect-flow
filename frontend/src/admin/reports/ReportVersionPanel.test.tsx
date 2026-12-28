@@ -209,7 +209,7 @@ it.each(['ISSUED', 'SUPERSEDED'])('核發後移除新版更正橫幅：%s', (sta
   expect(screen.queryByText('要改的：修正照片說明')).toBeNull()
   expect(screen.getByText('修訂說明：修正照片說明')).toBeVisible()
 })
-it('TR1：有效預覽優先下載核對，核發維持可見可用次要操作', () => {
+it('#1305：有效預覽優先下載核對，核發維持可見可用次要操作', () => {
   show()
   expect(screen.getByRole('button', { name: '核發報告' })).toHaveClass(
     'btn-secondary',
@@ -1220,10 +1220,24 @@ it('核發等待提示告知文件約需一分鐘', () => {
   expect(screen.getByText(/正在產生文件，約需一分鐘/)).toBeVisible()
 })
 
-it('TR1：首次核發確認清楚區分核發與第一次登記送出', async () => {
+it('#1305：首次核發確認清楚區分核發與第一次登記送出', async () => {
   show({ ...detail, send_no: 1 } as api.ReportDetail)
   fireEvent.click(screen.getByRole('button', { name: '核發報告' }))
   expect(
     await screen.findByRole('group', { name: '核發這份報告？' }),
   ).toHaveTextContent('第一次登記送出才算第 1 次')
+})
+
+it('#1305：更正版核發確認的次數與橫幅一致，優先採用 numbering', () => {
+  show({
+    ...detail,
+    revision: 2,
+    send_no: 1,
+    numbering: { letter: 'A', send_no: 3, provisional: false },
+  })
+  expect(screen.getByText(/這會是第 3 次送出/)).toBeVisible()
+  fireEvent.click(screen.getByRole('button', { name: '核發報告' }))
+  const box = screen.getByRole('group', { name: '核發這份報告？' })
+  expect(box).toHaveTextContent('登記送出才算第 3 次')
+  expect(box).not.toHaveTextContent('登記送出才算第 1 次')
 })

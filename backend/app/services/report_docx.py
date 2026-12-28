@@ -1222,7 +1222,6 @@ def _render_builtin_report(
             ]
             cells = table.add_row().cells
             mark_cant_split(table.rows[-1])
-            keep_measurement_words(cells[3].paragraphs[0])
             set_row_min_height(table.rows[-1], CHECKLIST_ROW_MIN_CM)
             point_title = field_value(
                 "inspection_result.title",
@@ -1310,6 +1309,10 @@ def _render_builtin_report(
                     cell.paragraphs[0].alignment = WD_ALIGN_PARAGRAPH.CENTER
                 else:
                     cell.text = value or ""
+                if index == 3:
+                    # cell.text 會重建段落，必須在寫入之後設定。
+                    for paragraph in cell.paragraphs:
+                        keep_measurement_words(paragraph)
                 cell.vertical_alignment = WD_CELL_VERTICAL_ALIGNMENT.CENTER
                 set_cell_margins(
                     cell,

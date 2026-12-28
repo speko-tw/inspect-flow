@@ -704,8 +704,11 @@ export function ReportVersionPanel({
             {detail.name ? '）。' : '。'}
           </p>
           <p>
-            核發後內容就固定了，還要再按「登記送出」。第一次登記送出才算第 1
-            次。一般更正仍沿用同一版次；只有業主高層退回紙本重新進件，版次字母才會進位。
+            核發後內容就固定了，還要再按「登記送出」。
+            {(detail.numbering?.send_no ?? detail.send_no ?? 1) === 1
+              ? '第一次登記送出才算第 1 次。'
+              : `這次登記送出才算第 ${detail.numbering?.send_no ?? detail.send_no} 次。`}
+            一般更正仍沿用同一版次；只有業主高層退回紙本重新進件，版次字母才會進位。
           </p>
           {detail.template_name && (
             <p>

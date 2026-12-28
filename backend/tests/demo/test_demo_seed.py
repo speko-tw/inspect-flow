@@ -913,8 +913,8 @@ def test_complete_story_task_rejects_unknown_point_names(monkeypatch):
         seed.complete_story_task(Api(), Api(), "task", task)
 
 
-def test_trial_checklist_types_are_explicit_and_match_sheet_examples():
-    """TR1：進料、施工與測試可直接在開單類型下找到。"""
+def test_demo_checklist_types_are_explicit_and_match_sheet_examples():
+    """#1305：進料、施工與測試可直接在開單類型下找到。"""
     data = load_seed_data()
     types = {row["title"]: row["inspection_type"] for row in data["templates"]}
     for title, kind in types.items():
@@ -931,7 +931,7 @@ def test_trial_checklist_types_are_explicit_and_match_sheet_examples():
 
 
 def test_seed_template_payload_obeys_existing_api_contract():
-    """TR1：類型由專案檢查表流程設定，不送範本 API 未支援的欄位。"""
+    """#1305：類型由專案檢查表流程設定，不送範本 API 未支援的欄位。"""
     from uuid import UUID
 
     from app.template_structure import TemplateBody
@@ -951,7 +951,7 @@ def test_seed_template_payload_obeys_existing_api_contract():
 
 
 def test_seed_sets_type_for_checklists_without_example_tasks():
-    """TR1：未被示範單使用的表也可由進料或施工類型直接找到。"""
+    """#1305：未被示範單使用的表也可由進料或施工類型直接找到。"""
     seed = load_seed_module()
     data = load_seed_data()
     project = next(p for p in data["projects"] if p["key"] == "E")
