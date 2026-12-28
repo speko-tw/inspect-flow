@@ -629,11 +629,10 @@ function FaqList({ deployment, from }: FrameProps) {
         const items = faq.filter((item) => item.category === category)
         if (items.length === 0) return null
         return (
-          <Card className="support-surface">
+          <Card className="support-surface" key={category}>
             <section
               aria-labelledby={`faq-cat-${category}`}
               className="support-block"
-              key={category}
             >
               <h2 id={`faq-cat-${category}`}>{category}</h2>
               <ul className="manual-chapter__list">
