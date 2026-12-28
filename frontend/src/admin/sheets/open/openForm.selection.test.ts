@@ -3,7 +3,7 @@ import { createMockSheets } from '../../../sheets/mock'
 import { checklistsApi, setSheetsTransport } from '../../../sheets'
 import { emptyForm, selectChecklist, selectType } from './openForm'
 
-it('TR1：切類型保留已選檢查表與系統，不以預設覆蓋', async () => {
+it('#1305：切類型保留已選檢查表與系統，不以預設覆蓋', async () => {
   const mock = createMockSheets()
   const restore = setSheetsTransport(mock.transport)
   try {
@@ -23,7 +23,7 @@ it('TR1：切類型保留已選檢查表與系統，不以預設覆蓋', async (
   }
 })
 
-it('TR1：改選或清空檢查表都不清除已選系統', async () => {
+it('#1305：改選或清空檢查表都不清除已選系統', async () => {
   const mock = createMockSheets()
   const restore = setSheetsTransport(mock.transport)
   try {

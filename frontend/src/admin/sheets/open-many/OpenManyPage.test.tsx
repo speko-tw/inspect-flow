@@ -701,7 +701,7 @@ describe('MANYFIX：複查必修六項', () => {
   })
 })
 
-it('TR1：使用者先選系統再改類型，系統保留', async () => {
+it('#1305：使用者先選系統再改類型，系統保留', async () => {
   const { user } = await open()
   const system = screen.getByRole('combobox', {
     name: /^系統/,
@@ -714,7 +714,7 @@ it('TR1：使用者先選系統再改類型，系統保留', async () => {
   expect(system).toHaveValue(option.value)
 })
 
-it('TR1：每列下拉旁完整顯示沿用的檢查表名稱', async () => {
+it('#1305：每列下拉旁完整顯示沿用的檢查表名稱', async () => {
   const { user } = await open()
   const shared = screen.getByRole('combobox', {
     name: /^檢查表/,

@@ -4,7 +4,7 @@ import { startFromCarry } from './carry'
 import { blankRow } from './manyForm'
 import { EMPTY_PASTE } from './ManyPaste'
 
-it('TR1：跨單張切換類型也保留其餘列親選的檢查表', () => {
+it('#1305：跨單張切換類型也保留其餘列親選的檢查表', () => {
   const shared = { ...emptyForm(), checklist_id: 'DEMO-shared' }
   const result = startFromCarry({
     carry: { ...shared, inspection_type: 'TEST', name: 'DEMO-first' },

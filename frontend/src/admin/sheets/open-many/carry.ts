@@ -50,8 +50,6 @@ function mergeShared(
     shared = {
       ...shared,
       inspection_type: carry.inspection_type,
-      checklist_id: carry.checklist_id,
-      system: carry.system,
     }
     // 保留親選檢查表；批次與送貨單號的欄位語意不同，仍須分開處理。
     rows = rows.map((row) => ({

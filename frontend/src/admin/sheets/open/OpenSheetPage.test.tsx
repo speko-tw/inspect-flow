@@ -1177,7 +1177,7 @@ describe('單張開單（AC20～AC31、AC94）', () => {
   })
 })
 
-it('TR1：使用者先選系統再改類型，系統保留', async () => {
+it('#1305：使用者先選系統再改類型，系統保留', async () => {
   const { user } = await open()
   const system = screen.getByRole('combobox', {
     name: /^系統/,

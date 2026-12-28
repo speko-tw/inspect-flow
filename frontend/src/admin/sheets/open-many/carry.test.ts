@@ -178,3 +178,24 @@ describe.each(['INTAKE', 'BUILD', 'TEST'] as const)(
     })
   },
 )
+
+it.each([null, 'DEMO-X'])(
+  '#1305：首列另選 %s，切單張只改類型不改共用檢查表',
+  (own) => {
+    const draft = draftOf('BUILD')
+    draft.shared.checklist_id = 'DEMO-S'
+    draft.rows[0].checklist_id = own
+    draft.rows[1].checklist_id = null
+    const carry = rowForm(draft.shared, draft.rows[0])
+    const back = startFromCarry({
+      carry: { ...carry, inspection_type: 'TEST' },
+      draft,
+    })!
+    expect(back.shared.checklist_id).toBe('DEMO-S')
+    expect(back.shared.system).toEqual(draft.shared.system)
+    expect(back.rows[0].checklist_id).toBe(own)
+    expect(back.rows[1].checklist_id).toBeNull()
+    expect(rowForm(back.shared, back.rows[1]).checklist_id).toBe('DEMO-S')
+    expect(back.shared.inspection_type).toBe('TEST')
+  },
+)

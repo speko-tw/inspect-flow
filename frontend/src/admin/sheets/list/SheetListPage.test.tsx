@@ -1368,7 +1368,7 @@ describe('SheetListPage', () => {
 })
 
 it.each([false, true])(
-  'TR1：派出後讀回失敗=%s，完成提示等待清單',
+  '#1305：派出後讀回失敗=%s，完成提示等待清單',
   async (readFails) => {
     const app = setup()
     await screen.findAllByRole('table')
