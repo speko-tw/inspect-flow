@@ -49,7 +49,12 @@ export function NextSheetNotice() {
     }
   }, [completed?.id, key, search, retry])
   if (!completed || !/^\/sheets\/?$/.test(location.pathname)) return null
-  if (state?.key !== key) return <p role="status">正在確認下一張查驗單…</p>
+  if (state?.key !== key)
+    return (
+      <Notice variant="info" autoReveal={false}>
+        正在確認下一張查驗單…
+      </Notice>
+    )
   if (state.failed)
     return (
       <Notice variant="warning">
