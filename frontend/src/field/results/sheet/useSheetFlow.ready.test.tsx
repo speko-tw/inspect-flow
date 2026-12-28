@@ -2,7 +2,12 @@ import { act, renderHook, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fetchCurrentUser } from '../../../auth/api'
 import { currentUserFixture } from '../../../testing/contractFixtures'
-import { fieldApi, resultsApi, type FieldSheetDetail } from '../../../sheets'
+import {
+  draftsApi,
+  fieldApi,
+  resultsApi,
+  type FieldSheetDetail,
+} from '../../../sheets'
 import { answerFrom } from './answer'
 import { point, resultFor, sheet } from './testFixtures'
 import { useSheetFlow } from './useSheetFlow'
@@ -15,6 +20,7 @@ const pause = (ms = 700) =>
   })
 beforeEach(() => {
   sessionStorage.clear()
+  localStorage.clear()
   snapshot = structuredClone({ ...sheet, points: [{ ...point }] })
   vi.mocked(fetchCurrentUser).mockResolvedValue(
     currentUserFixture({ id: 'person-1' }),
@@ -25,6 +31,23 @@ beforeEach(() => {
   vi.spyOn(resultsApi, 'list').mockResolvedValue({
     items: [],
     has_defects: false,
+  })
+  vi.spyOn(draftsApi, 'put').mockImplementation(async (_id, pointId, body) => {
+    const row = snapshot.points.find((item) => item.point_id === pointId)!
+    const draft = {
+      point_id: pointId,
+      version: (row.draft?.version ?? 0) + 1,
+      outcome: body.outcome ?? null,
+      severity: body.severity ?? null,
+      comment: body.comment ?? null,
+      na_kind: body.na_kind ?? null,
+      na_reason: body.na_reason ?? null,
+      measurements: body.measurements ?? [],
+      saved_by: { id: 'person-1', name_zh: 'DEMO' },
+      updated_at: '2026-12-29T00:00:00Z',
+    }
+    row.draft = draft
+    return { data: draft, created: draft.version === 1 }
   })
 })
 afterEach(() => vi.restoreAllMocks())
@@ -61,7 +84,7 @@ describe('F32 填齊自動保存，不必離開最後一項', () => {
     snapshot.points[0]!.photo_count = 1
     const put = acceptWrites()
     const { result } = await setup()
-    act(() => result.current.update('point-1', ready()))
+    act(() => result.current.update('point-1', ready(), 'confirm'))
     await waitFor(() => expect(put).toHaveBeenCalledOnce(), { timeout: 2000 })
     await waitFor(() =>
       expect(result.current.sheet?.progress.complete_count).toBe(1),
@@ -73,7 +96,7 @@ describe('F32 填齊自動保存，不必離開最後一項', () => {
   it('判定先填，未成功的照片不算；照片完成重讀後自動保存', async () => {
     const put = acceptWrites()
     const { result } = await setup()
-    act(() => result.current.update('point-1', ready()))
+    act(() => result.current.update('point-1', ready(), 'confirm'))
     await pause()
     expect(put).not.toHaveBeenCalled()
     expect(result.current.sheet?.progress.complete_count).toBe(0)
@@ -109,6 +132,7 @@ describe('F32 填齊自動保存，不必離開最後一項', () => {
       act(() => result.current.update('point-1', { ...ready(), comment }))
       await pause(100)
     }
+    act(() => result.current.confirmPoint('point-1'))
     await waitFor(() => expect(put).toHaveBeenCalledOnce(), { timeout: 2000 })
     expect(put.mock.calls[0]?.[2].comment).toBe('DEMO')
   })
@@ -125,7 +149,7 @@ describe('F32 填齊自動保存，不必離開最後一項', () => {
       return accept(...args)
     })
     const { result } = await setup()
-    act(() => result.current.update('point-1', ready()))
+    act(() => result.current.update('point-1', ready(), 'confirm'))
     await waitFor(() => expect(put).toHaveBeenCalledOnce(), { timeout: 2000 })
     act(() =>
       result.current.update('point-1', {
@@ -153,7 +177,7 @@ it('F32 自動寫入失敗保留輸入，不自動重送；明確重試才再寫
   const put = acceptWrites()
   put.mockRejectedValueOnce(new Error('DEMO connection unavailable'))
   const { result } = await setup()
-  act(() => result.current.update('point-1', ready()))
+  act(() => result.current.update('point-1', ready(), 'confirm'))
   await waitFor(() => expect(result.current.error).toContain('無法儲存'), {
     timeout: 2000,
   })
@@ -184,11 +208,19 @@ it('F32 慢回應期間輸入新的完整備註，舊回應後接續保存新一
   })
   const { result } = await setup()
   act(() =>
-    result.current.update('point-1', { ...ready(), comment: 'DEMO A' }),
+    result.current.update(
+      'point-1',
+      { ...ready(), comment: 'DEMO A' },
+      'confirm',
+    ),
   )
   await waitFor(() => expect(put).toHaveBeenCalledOnce(), { timeout: 2000 })
   act(() =>
-    result.current.update('point-1', { ...ready(), comment: 'DEMO AB' }),
+    result.current.update(
+      'point-1',
+      { ...ready(), comment: 'DEMO AB' },
+      'confirm',
+    ),
   )
   await act(async () => {
     release()

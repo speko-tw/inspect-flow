@@ -8,7 +8,10 @@ import {
   rememberEdits,
 } from './recovery'
 
-beforeEach(() => sessionStorage.clear())
+beforeEach(() => {
+  sessionStorage.clear()
+  localStorage.clear()
+})
 it('同一分頁的不同帳號與查驗單不共用未存輸入', () => {
   const value = { ...answerFrom(point), comment: 'DEMO 未存輸入' }
   const edits = {

@@ -11,6 +11,7 @@ import {
   type FieldSheetDetail,
   type ResultGroup,
   type ResultOut,
+  type SheetPoint,
 } from '../../../sheets'
 import { revalidateFieldErrors } from '../../../ui/fieldErrors'
 import { fetchCurrentUser } from '../../../auth/api'
@@ -32,6 +33,8 @@ import {
 import type { SheetAnswer } from './answer'
 
 import {
+  recoverAnswerInputs,
+  rememberAnswerInputs,
   recoverDraftBaseRevisions,
   recoverEdits,
   rememberDraftBaseRevisions,
@@ -51,6 +54,10 @@ export function useSheetFlow(id: string, ownerId: string) {
     recoverDraftBaseRevisions(id, ownerId),
   )
   const editsRef = useRef<SheetEdits>(edits)
+  const retained = useRef(recoverAnswerInputs(id, ownerId))
+  const confirmations = useRef<Record<string, string>>({})
+  const composing = useRef(new Set<string>())
+  const [activity, setActivity] = useState(0)
   const sheetRef = useRef<FieldSheetDetail | null>(null)
   const request = useRef(0)
   const alive = useRef(true)
@@ -159,7 +166,90 @@ export function useSheetFlow(id: string, ownerId: string) {
     rememberDraftBaseRevisions(id, ownerId, next)
   }
 
-  function update(pointId: string, value: SheetAnswer) {
+  function answerFor(point: SheetPoint): SheetAnswer {
+    const value = answerFrom(point)
+    const previous = retained.current[point.point_id]
+    return {
+      ...value,
+      measurements:
+        value.outcome === 'NA'
+          ? { ...previous?.measurements, ...value.measurements }
+          : value.measurements,
+      severity:
+        value.outcome === 'FAIL'
+          ? value.severity
+          : (previous?.severity ?? value.severity),
+      na_kind:
+        value.outcome === 'NA'
+          ? value.na_kind
+          : (previous?.na_kind ?? value.na_kind),
+      na_reason:
+        value.outcome === 'NA'
+          ? value.na_reason
+          : (previous?.na_reason ?? value.na_reason),
+    }
+  }
+
+  const confirmPoint = useCallback((pointId: string) => {
+    const row = sheetRef.current?.points.find(
+      (point) => point.point_id === pointId,
+    )
+    if (!row || composing.current.has(pointId)) return
+    confirmations.current[pointId] = JSON.stringify(
+      answerBody(editsRef.current[pointId]?.value ?? answerFrom(row)),
+    )
+    setActivity((value) => value + 1)
+  }, [])
+
+  // 文字欄仍聚焦或組字中不能升格；離欄才確認當時輸入的那一版。
+  useEffect(() => {
+    const pointOf = (target: EventTarget | null) => {
+      if (!(
+        target instanceof HTMLInputElement ||
+        target instanceof HTMLTextAreaElement
+      ))
+        return undefined
+      if (
+        target instanceof HTMLInputElement &&
+        ['radio', 'checkbox', 'button', 'submit'].includes(target.type)
+      )
+        return undefined
+      return target.closest<HTMLElement>('[data-sheet-answer-point]')?.dataset
+        .sheetAnswerPoint
+    }
+    const focus = () => setActivity((value) => value + 1)
+    const blur = (event: FocusEvent) => {
+      const pointId = pointOf(event.target)
+      if (pointId) confirmPoint(pointId)
+    }
+    const start = (event: CompositionEvent) => {
+      const pointId = pointOf(event.target)
+      if (pointId) {
+        composing.current.add(pointId)
+        delete confirmations.current[pointId]
+        focus()
+      }
+    }
+    const end = (event: CompositionEvent) => {
+      const pointId = pointOf(event.target)
+      if (pointId) {
+        composing.current.delete(pointId)
+        focus()
+      }
+    }
+    document.addEventListener('focusin', focus)
+    document.addEventListener('focusout', blur)
+    document.addEventListener('compositionstart', start)
+    document.addEventListener('compositionend', end)
+    return () => {
+      document.removeEventListener('focusin', focus)
+      document.removeEventListener('focusout', blur)
+      document.removeEventListener('compositionstart', start)
+      document.removeEventListener('compositionend', end)
+    }
+  }, [confirmPoint])
+
+  function update(pointId: string, value: SheetAnswer, intent?: 'confirm') {
     const point = sheet?.points.find((p) => p.point_id === pointId)
     if (!point) return
     if (!Object.hasOwn(draftBaseRevisions.current, pointId)) {
@@ -184,6 +274,14 @@ export function useSheetFlow(id: string, ownerId: string) {
           : (point.draft?.version ?? null),
       },
     }
+    retained.current = {
+      ...retained.current,
+      [pointId]: { ...value, measurements: { ...value.measurements } },
+    }
+    rememberAnswerInputs(id, ownerId, retained.current)
+    if (intent === 'confirm')
+      confirmations.current[pointId] = JSON.stringify(answerBody(value))
+    else delete confirmations.current[pointId]
     const stored = replaceEdits(next)
     // 只清除已通過重驗的已知欄位；其他欄位與未知伺服器規則繼續保留。
     const local = answerErrors(point, value, sheetRef.current!)
@@ -273,12 +371,14 @@ export function useSheetFlow(id: string, ownerId: string) {
   }
 
   /** 每次操作共用同步鎖；React 尚未重繪前的連點也只會送一次。 */
-  async function run(action: () => Promise<void>) {
+  async function run(action: () => Promise<void>, background = false) {
     if (busy.current) return
     busy.current = true
     setSaving(true)
-    setError('')
-    setErrors({})
+    if (!background) {
+      setError('')
+      setErrors({})
+    }
     try {
       await action()
     } catch (cause) {
@@ -454,17 +554,28 @@ export function useSheetFlow(id: string, ownerId: string) {
     if (!edit && !promoteDraft) return true
     const value = edit?.value ?? answerFrom(point)
     const body = answerBody(value)
+    const generation = edit?.generation ?? 0
+    const canonicalBody = {
+      ...body,
+      measurements: value.outcome === 'NA' ? [] : body.measurements,
+    }
+    const restoredResult =
+      !draftOnly &&
+      point.result &&
+      JSON.stringify(canonicalBody) ===
+        JSON.stringify(answerBody(answerFrom({ ...point, draft: null })))
     const touched = Boolean(
       body.outcome || body.comment || body.measurements?.length,
     )
     // 清空已有草稿時也要刪伺服器副本，否則下次載入會帶回舊文字。
     if (
-      !promoteDraft &&
-      (!touched ||
-        JSON.stringify(body) === JSON.stringify(answerBody(edit!.baseline)))
+      restoredResult ||
+      (!promoteDraft &&
+        (!touched ||
+          JSON.stringify(body) === JSON.stringify(answerBody(edit!.baseline))))
     ) {
       let removedElsewhere = false
-      if (!touched && point.draft) {
+      if ((!touched || restoredResult) && point.draft) {
         await verifyOwner()
         removedElsewhere = await removeDraft(pointId, point.draft.version)
         const snapshot = sheetRef.current
@@ -480,7 +591,15 @@ export function useSheetFlow(id: string, ownerId: string) {
         }
       }
       const next = { ...editsRef.current }
-      delete next[pointId]
+      const latest = next[pointId]
+      if (!latest || latest.generation === generation) delete next[pointId]
+      else
+        next[pointId] = {
+          ...latest,
+          baseline: value,
+          resultRevision: point.result?.revision ?? null,
+          draftVersion: null,
+        }
       replaceEdits(next)
       if (
         !sheetRef.current?.points.find((row) => row.point_id === pointId)
@@ -495,14 +614,18 @@ export function useSheetFlow(id: string, ownerId: string) {
           return false
         }
       }
-      setNotice('')
-      return true
+      const changed = Boolean(editsRef.current[pointId])
+      setNotice(
+        changed
+          ? '剛才的內容已儲存；你後來的新輸入仍保留，請再確認一次。'
+          : '',
+      )
+      return !changed
     }
     await verifyOwner()
     const complete =
       !draftOnly &&
       Object.keys(answerErrors(point, value, current)).length === 0
-    const generation = edit?.generation ?? 0
     if (complete && point.draft && hasDraftBase && draftBase === 'unknown') {
       setDraftConflictPointId(pointId)
       return false
@@ -709,6 +832,7 @@ export function useSheetFlow(id: string, ownerId: string) {
 
   /** 相機必須由點擊同步開啟；保存獨立執行，失敗也不能擋拍照。 */
   function saveBeforeCapture() {
+    confirmations.current = {}
     if (Object.keys(editsRef.current).length === 0) return
     if (busy.current) {
       backgroundPending.current = true
@@ -765,13 +889,18 @@ export function useSheetFlow(id: string, ownerId: string) {
   }
 
   const autoAttempt = useRef<Record<string, string>>({})
-  const autoSave = useRef<(pointId: string, key: string) => void>(() => {})
+  const autoSave = useRef<
+    (pointId: string, key: string, draftOnly: boolean) => void
+  >(() => {})
   useEffect(() => {
-    autoSave.current = (pointId, key) => {
+    autoSave.current = (pointId, key, draftOnly) => {
       if (busy.current || autoAttempt.current[pointId] === key) return
       autoAttempt.current[pointId] = key
       void run(async () => {
-        await persist(pointId)
+        await persist(pointId, draftOnly)
+      }, true).finally(() => {
+        // 快速失敗可能把 saving 的 true/false 合成一輪，仍須接續其他項目。
+        if (alive.current) setActivity((value) => value + 1)
       })
     }
   })
@@ -779,38 +908,58 @@ export function useSheetFlow(id: string, ownerId: string) {
     if (
       !sheet ||
       saving ||
-      error ||
       conflict ||
-      draftConflictPointId ||
       sheet.status !== 'IN_PROGRESS' ||
       sheet.project_lifecycle_state !== 'ACTIVE' ||
       !sheet.allowed_actions.includes('fill')
     )
       return
-    const candidate = sheet.points.find((point) => {
-      const edit = edits[point.point_id]
-      return (
-        (edit || point.draft) &&
-        readyAnswer(point, edit?.value ?? answerFrom(point), sheet)
+    const active = document.activeElement
+    const typing =
+      active instanceof HTMLTextAreaElement ||
+      (active instanceof HTMLInputElement &&
+        !['radio', 'checkbox', 'button', 'submit'].includes(active.type))
+    const focused = typing
+      ? active.closest<HTMLElement>('[data-sheet-answer-point]')?.dataset
+          .sheetAnswerPoint
+      : undefined
+    for (const point of sheet.points) {
+      if (
+        point.point_id === draftConflictPointId ||
+        composing.current.has(point.point_id)
       )
-    })
-    if (!candidate) return
-    const edit = edits[candidate.point_id]
-    const key = JSON.stringify([
-      answerBody(edit?.value ?? answerFrom(candidate)),
-      edit?.generation,
-      edit?.resultRevision,
-      edit?.draftVersion,
-      candidate.result?.revision,
-      candidate.draft?.version,
-    ])
-    if (autoAttempt.current[candidate.point_id] === key) return
-    // 停筆後才送，沿用同步鎖與版本檢查；失敗保留輸入，不自動重送未知寫入。
-    const timer = setTimeout(() => {
-      autoSave.current(candidate.point_id, key)
-    }, 500)
-    return () => clearTimeout(timer)
-  }, [sheet, edits, saving, error, conflict, draftConflictPointId])
+        continue
+      const edit = edits[point.point_id]
+      const value = edit?.value ?? answerFrom(point)
+      const body = answerBody(value)
+      const confirmed =
+        confirmations.current[point.point_id] === JSON.stringify(body)
+      // 覆寫既有正式判定為不適用，必須由下一項／暫存／完成等明確操作送出。
+      const preserveResult =
+        value.outcome === 'NA' && point.result && point.result.outcome !== 'NA'
+      const draftOnly =
+        focused === point.point_id ||
+        !confirmed ||
+        Boolean(preserveResult) ||
+        !readyAnswer(point, value, sheet)
+      if (!edit && (!point.draft || draftOnly)) continue
+      const key = JSON.stringify([
+        body,
+        draftOnly,
+        edit?.generation,
+        edit?.resultRevision,
+        edit?.draftVersion,
+        point.result?.revision,
+        point.draft?.version,
+      ])
+      if (autoAttempt.current[point.point_id] === key) continue
+      const timer = setTimeout(
+        () => autoSave.current(point.point_id, key, draftOnly),
+        draftOnly ? 500 : 0,
+      )
+      return () => clearTimeout(timer)
+    }
+  }, [sheet, edits, saving, conflict, draftConflictPointId, activity])
 
   return {
     sheet,
@@ -831,6 +980,8 @@ export function useSheetFlow(id: string, ownerId: string) {
       (e) => JSON.stringify(e.value) !== JSON.stringify(e.baseline),
     ),
     update,
+    answerFor,
+    confirmPoint,
     failure,
     run,
     persist,
@@ -859,6 +1010,8 @@ export function useSheetFlow(id: string, ownerId: string) {
         const latest = await fieldApi.get(taskId).catch(() => null)
         if (latest?.status !== 'COMPLETED') throw cause
       }
+      retained.current = {}
+      rememberAnswerInputs(id, ownerId, {})
     },
   }
 }

@@ -18,7 +18,7 @@ export function SheetAnswerForm({
   point: SheetPoint
   value: SheetAnswer
   errors: Record<string, string>
-  onChange: (value: SheetAnswer) => void
+  onChange: (value: SheetAnswer, intent?: 'confirm') => void
   navigation?: ReactNode
 }) {
   const attributes = (path: string) => fieldAttributesFor(errors, path)
@@ -32,6 +32,7 @@ export function SheetAnswerForm({
   return (
     <div
       className="sheet-answer-form"
+      data-sheet-answer-point={point.point_id}
       data-error-path="/measurements"
       tabIndex={-1}
     >
@@ -90,10 +91,13 @@ export function SheetAnswerForm({
           value={value.outcome ?? undefined}
           error={fieldErrorText(errors, '/outcome')}
           onChange={(outcome) =>
-            onChange({
-              ...value,
-              outcome,
-            })
+            onChange(
+              {
+                ...value,
+                outcome,
+              },
+              'confirm',
+            )
           }
         />
       </div>
@@ -125,7 +129,7 @@ export function SheetAnswerForm({
                   name="severity"
                   value={severity}
                   checked={value.severity === severity}
-                  onChange={() => onChange({ ...value, severity })}
+                  onChange={() => onChange({ ...value, severity }, 'confirm')}
                 />
                 {label}
               </label>
@@ -154,7 +158,7 @@ export function SheetAnswerForm({
                 type="radio"
                 name="na-kind"
                 checked={value.na_kind === na_kind}
-                onChange={() => onChange({ ...value, na_kind })}
+                onChange={() => onChange({ ...value, na_kind }, 'confirm')}
               />
               {label}
             </label>

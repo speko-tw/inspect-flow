@@ -41,10 +41,13 @@ function draftBaseRevision(value: unknown) {
   return value === 'unknown' || revision(value)
 }
 
-/** sessionStorage 隨分頁隔離，原帳號重新載入才會恢復該單的輸入。 */
+/** 同分頁優先恢復；App 重開時只取原帳號、同一張單的未確認備份。 */
 export function recoverEdits(id: string, ownerId: string): SheetEdits {
   try {
-    const raw = sessionStorage.getItem(key(id, ownerId))
+    const storageKey = key(id, ownerId)
+    const raw =
+      sessionStorage.getItem(storageKey) ?? localStorage.getItem(storageKey)
+    if (raw) sessionStorage.setItem(storageKey, raw)
     if (!raw) return {}
     const rows: unknown = JSON.parse(raw)
     if (!rows || typeof rows !== 'object' || Array.isArray(rows)) return {}
@@ -76,10 +79,19 @@ export function rememberEdits(
   ownerId: string,
   edits: SheetEdits,
 ): boolean {
+  const storageKey = key(id, ownerId)
   try {
-    if (Object.keys(edits).length === 0)
-      sessionStorage.removeItem(key(id, ownerId))
-    else sessionStorage.setItem(key(id, ownerId), JSON.stringify(edits))
+    const previous = sessionStorage.getItem(storageKey)
+    if (Object.keys(edits).length === 0) {
+      sessionStorage.removeItem(storageKey)
+      // 另一分頁較新的備份不能被本頁確認動作刪掉。
+      if (localStorage.getItem(storageKey) === previous)
+        localStorage.removeItem(storageKey)
+    } else {
+      const raw = JSON.stringify(edits)
+      sessionStorage.setItem(storageKey, raw)
+      localStorage.setItem(storageKey, raw)
+    }
     return true
   } catch {
     return false
@@ -122,5 +134,45 @@ export function rememberDraftBaseRevisions(
     return true
   } catch {
     return false
+  }
+}
+
+/** 不適用免送實測值；切回原判定仍須保留使用者先前輸入。 */
+export type RetainedAnswers = Record<string, SheetAnswer>
+
+function measurementsKey(id: string, ownerId: string) {
+  return `inspectflow.field.measurements:${ownerId}:${id}`
+}
+
+/** 只讀原帳號、原查驗單的輸入，不將暫時免填的保留值冒充正式結果。 */
+export function recoverAnswerInputs(
+  id: string,
+  ownerId: string,
+): RetainedAnswers {
+  try {
+    const rows: unknown = JSON.parse(
+      localStorage.getItem(measurementsKey(id, ownerId)) ?? '{}',
+    )
+    if (!rows || typeof rows !== 'object' || Array.isArray(rows)) return {}
+    if (!Object.values(rows).every(answer)) return {}
+    return rows as RetainedAnswers
+  } catch {
+    return {}
+  }
+}
+
+/** 改判只改送出形狀；保留值在完成整張單後清除。 */
+export function rememberAnswerInputs(
+  id: string,
+  ownerId: string,
+  rows: RetainedAnswers,
+) {
+  try {
+    const storageKey = measurementsKey(id, ownerId)
+    if (Object.keys(rows).length)
+      localStorage.setItem(storageKey, JSON.stringify(rows))
+    else localStorage.removeItem(storageKey)
+  } catch {
+    /* 裝置拒絕持久儲存時仍保留本次頁面記憶。 */
   }
 }

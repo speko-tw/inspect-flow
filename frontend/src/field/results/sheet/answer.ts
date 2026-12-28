@@ -105,7 +105,7 @@ export function answerErrors(
   return errors
 }
 
-/** F32：自動保存需填齊答案及已上傳照片，不把佇列中的照片當證據。 */
+/** 填寫預覽需填齊答案及已上傳照片，不把佇列中的照片當證據。 */
 export function readyAnswer(
   point: SheetPoint,
   value: SheetAnswer,

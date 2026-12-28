@@ -137,6 +137,7 @@ function SheetWork({
     check,
     precheck,
     reloadAfterPhoto,
+    confirmPoint,
   } = flow
   const location = useLocation()
   const navigate = useNavigate()
@@ -150,7 +151,7 @@ function SheetWork({
   const pointId = listOpen ? undefined : fill?.params.pointId
   const point = sheet?.points.find((p) => p.point_id === pointId)
   const value = point
-    ? (edits[point.point_id]?.value ?? answerFrom(point))
+    ? (edits[point.point_id]?.value ?? flow.answerFor(point))
     : null
   const pointEdit = point ? edits[point.point_id] : undefined
   const pointHasUnsavedChanges = Boolean(
@@ -193,7 +194,12 @@ function SheetWork({
       if (document.visibilityState === 'hidden') saveBackground.current()
     }
     document.addEventListener('visibilitychange', hidden)
-    return () => document.removeEventListener('visibilitychange', hidden)
+    const closing = () => saveBackground.current()
+    window.addEventListener('pagehide', closing)
+    return () => {
+      document.removeEventListener('visibilitychange', hidden)
+      window.removeEventListener('pagehide', closing)
+    }
   }, [])
   const [photos, setPhotos] = useState<FieldPhoto[]>([])
   const [photoHost, setPhotoHost] = useState<HTMLElement | null>(null)
@@ -350,31 +356,27 @@ function SheetWork({
   }
   const uploaded = useCallback(() => {
     setSessionPaused(false)
+    if (pointId) confirmPoint(pointId)
     reloadAfterPhoto()
-  }, [reloadAfterPhoto])
+  }, [reloadAfterPhoto, confirmPoint, pointId])
 
   const editable =
     sheet.status === 'IN_PROGRESS' &&
     sheet.project_lifecycle_state === 'ACTIVE' &&
     sheet.allowed_actions.includes('fill') &&
     sheet.points.length > 0
-  // F26 的即時預覽只在填寫頁使用；正式統計與完成預檢仍由伺服器決定。
-  let liveComplete = sheet.progress.complete_count
-  for (const row of sheet.points) {
-    const edit = edits[row.point_id]
-    if (!edit) continue
-    const wasComplete = Boolean(
+  // 正式統計仍由後端決定；填寫預覽包含已暫存但尚未確認的完整輸入。
+  const liveComplete = sheet.points.filter((row) => {
+    const preview =
+      edits[row.point_id]?.value ?? (row.draft ? answerFrom(row) : null)
+    if (preview) return readyAnswer(row, preview, sheet)
+    return (
       row.result &&
-      !row.draft &&
       !row.needs_refill &&
-      readyAnswer(row, answerFrom(row), sheet),
+      readyAnswer(row, answerFrom(row), sheet)
     )
-    liveComplete +=
-      Number(readyAnswer(row, edit.value, sheet)) - Number(wasComplete)
-  }
-  const displayComplete = review
-    ? sheet.progress.complete_count
-    : Math.max(0, Math.min(sheet.progress.point_count, liveComplete))
+  }).length
+  const displayComplete = review ? sheet.progress.complete_count : liveComplete
   const left = Math.max(0, sheet.progress.point_count - displayComplete)
   const currentReady = Boolean(
     point && value && readyAnswer(point, value, sheet),
@@ -664,10 +666,14 @@ function SheetWork({
               {pointHasUnsavedChanges ? (
                 <Notice variant="info" autoReveal={false}>
                   <span>這一項還沒存</span>
-                  <span>填齊後自動儲存，儲存成功後才成為正式結果。</span>
+                  <span>
+                    輸入會先暫存；離開欄位或按下一項、完成查驗時才確認。
+                  </span>
                 </Notice>
               ) : point.draft ? (
-                <Notice autoReveal={false}>已暫存</Notice>
+                <Notice autoReveal={false}>
+                  <span>已暫存</span>，這一項還沒確認。
+                </Notice>
               ) : null}
               <SheetPhotoSection
                 photos={photos}
@@ -731,9 +737,9 @@ function SheetWork({
                   }
                   value={value}
                   errors={pointErrors}
-                  onChange={(next) => {
+                  onChange={(next, intent) => {
                     skipErrorFocus.current = true
-                    flow.update(point.point_id, next)
+                    flow.update(point.point_id, next, intent)
                   }}
                 />
               </fieldset>

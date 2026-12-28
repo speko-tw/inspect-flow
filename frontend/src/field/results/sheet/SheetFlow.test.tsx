@@ -135,6 +135,7 @@ function mount(
 
 beforeEach(() => {
   sessionStorage.clear()
+  localStorage.clear()
   clearCameraIntent('sheet-1')
   vi.spyOn(fieldLegacyApi, 'fetchFieldWorkflowPermissions').mockResolvedValue({
     viewer_permission_codes: [],
@@ -2059,7 +2060,7 @@ it('F26 最後一項填齊當下就顯示已填齊，不必離項；慢回應仍
   expect(screen.getByRole('button', { name: '完成查驗' })).toHaveClass(
     'btn-primary',
   )
-  expect(screen.getByText(/填齊後自動儲存/)).toBeVisible()
+  expect(screen.getByText(/輸入會先暫存/)).toBeVisible()
   expect(router.state.location.pathname).toBe('/sheets/sheet-1/fill/point-1')
   await act(async () => {
     gate.resolve()
