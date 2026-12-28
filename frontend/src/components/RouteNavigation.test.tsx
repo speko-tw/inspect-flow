@@ -3,6 +3,8 @@ import userEvent from '@testing-library/user-event'
 import { MemoryRouter, useLocation } from 'react-router'
 import { describe, expect, it, vi } from 'vitest'
 
+import { waitForFocus } from '../testing/focus'
+
 import { NavigationDisclosure, RouteLink, RouteTabs } from './RouteNavigation'
 
 function Location() {
@@ -46,7 +48,7 @@ describe('路由與手冊目錄共用外框', () => {
       screen.getByRole('link', { name: 'Q&A' }).querySelector('[aria-hidden]'),
     ).toBeEmptyDOMElement()
     await user.tab()
-    expect(link).toHaveFocus()
+    await waitForFocus(link)
     await user.keyboard('{Enter}')
     expect(screen.getByLabelText('目前路由')).toHaveTextContent(
       '"path":"/demo","state":{"from":"/source"}',
