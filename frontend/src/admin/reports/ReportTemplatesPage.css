@@ -70,7 +70,9 @@
   margin-inline-start: var(--space-4);
 }
 /* 底列只在表單內黏住；不跨越卡片的左右或底部內距。 */
-.report-templates-page .report-template-form-actions {
+.report-templates-page
+  [data-d4-card]
+  .report-template-form-actions.bottom-bar {
   width: 100%;
   max-width: 100%;
   margin: var(--space-3) 0 0;
