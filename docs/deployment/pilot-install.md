@@ -336,22 +336,35 @@ exec docker compose exec -T app python -m app.cli.backup --output /backups \
   REF="$(docker image inspect "$(docker compose images -q app)" \
     --format '{{index .RepoDigests 0}}')"
   docker compose down
-  docker compose run --rm --no-deps -T app \
+  BACKUP_META="$(docker compose run --rm --no-deps -T app \
     python -m app.cli.backup --output /backups --keep-forever \
-    --image "${REF%@*}" --image-digest "${REF#*@}"
-)
-```
+    --image "${REF%@*}" --image-digest "${REF#*@}" --json | \
+    python3 -c '
+import json, sys
+manifest = json.load(sys.stdin)
+print(manifest["name"])
+print(manifest["app"]["version"])
+')"
+  BACKUP_NAME="$(printf '%s\n' "$BACKUP_META" | sed -n '1p')"
+  BACKUP_VERSION="$(printf '%s\n' "$BACKUP_META" | sed -n '2p')"
+  case "$BACKUP_NAME" in
+    inspectflow-backup-????????T??????Z-keep) ;;
+    *) echo '備份名稱無效，停止' >&2; exit 1 ;;
+  esac
+  test -n "$BACKUP_VERSION"
 
-產品備份不含主機設定資料夾、`.env`、`compose.yaml` 或代理設定：它們不在 app 的資料 volume 內；`.env` 另含機密，不能塞進產品 manifest，也不能複製到 app 輸出。每次升級前另存一份到主機受保護目錄，並保存只含雜湊與相對檔名的清單：
-
-```sh
-( set -eu
-  SAVE=/var/lib/inspectflow/config-backups/inspectflow-YYYYmmddTHHMMSSZ
+  SAVE="/var/lib/inspectflow/config-backups/inspectflow-$(
+    date -u +%Y%m%dT%H%M%SZ
+  )"
+  test ! -e "$SAVE"
   sudo install -d -m 700 "$SAVE"
+  sudo sh -c '
+    umask 077
+    printf "%s\n" "$1" > "$2/upgrade-backup-name"
+    printf "%s\n" "$3" > "$2/upgrade-backup-version"
+  ' sh "$BACKUP_NAME" "$SAVE" "$BACKUP_VERSION"
   sudo install -m 600 .env "$SAVE/.env"
   sudo install -m 600 compose.yaml "$SAVE/compose.yaml"
-  printf '%s\n' "$SAVE" > "$HOME/.inspectflow-upgrade-save-path"
-  chmod 600 "$HOME/.inspectflow-upgrade-save-path"
   sudo cp -a config "$SAVE/config"
   sudo install -m 600 /etc/nginx/conf.d/inspectflow.conf \
     "$SAVE/proxy.conf"
@@ -360,10 +373,16 @@ exec docker compose exec -T app python -m app.cli.backup --output /backups \
     find config -type f -print0 | sort -z | xargs -0 sha256sum
   } > SHA256SUMS' sh "$SAVE"
   sudo chmod 600 "$SAVE/SHA256SUMS"
+  printf '%s\n' "$SAVE" > "$HOME/.inspectflow-upgrade-save-path"
+  chmod 600 "$HOME/.inspectflow-upgrade-save-path"
+  printf '升級前備份已保留：%s（v%s）\n' \
+    "$BACKUP_NAME" "$BACKUP_VERSION"
 )
 ```
 
-`SAVE` 必須在產品備份與資料目錄之外，僅授權維護者可讀；保存路徑到 `$HOME/.inspectflow-upgrade-save-path`，後續新 shell 由該檔讀回。此範例的代理設定來源為 `/etc/nginx/conf.d/inspectflow.conf`；若主機使用其他 include 路徑，先以 `nginx -T` 確認實際檔案，再調整來源參數。不要用 `cat`、`env`、`docker compose config` 或 `set -x` 輸出 `.env`；上述清單只輸出 SHA-256 和檔名，不含設定值。還原設定時逐項比對清單，保留權限 0600。
+產品備份不含主機設定資料夾、`.env`、`compose.yaml` 或代理設定：它們不在 app 的資料 volume 內；`.env` 另含機密，不能塞進產品 manifest，也不能複製到 app 輸出。上面的同一段流程另存一份到主機受保護目錄，並保存只含雜湊與相對檔名的清單。
+
+`SAVE` 必須在產品備份與資料目錄之外，僅授權維護者可讀；保存路徑到 `$HOME/.inspectflow-upgrade-save-path`，後續新 shell 由該檔讀回。`upgrade-backup-name` 與 `upgrade-backup-version` 也存在同一個受保護的 `SAVE` 目錄：前者是備份 CLI 回傳 manifest 的 `name`，後者是該 manifest 的 `app.version`。兩者只在備份成功後建立，供 4.5 精確選取與核對升級前備份。此範例的代理設定來源為 `/etc/nginx/conf.d/inspectflow.conf`；若主機使用其他 include 路徑，先以 `nginx -T` 確認實際檔案，再調整來源參數。不要用 `cat`、`env`、`docker compose config` 或 `set -x` 輸出 `.env`；上述清單只輸出 SHA-256 和檔名，不含設定值。還原設定時逐項比對清單，保留權限 0600。
 
 ### 4.3 驗證資料完整性（唯讀報告）
 
@@ -444,11 +463,36 @@ mkdir "$INSPECTFLOW_RESTORE_TARGET/data" "$INSPECTFLOW_RESTORE_TARGET/uploads"
 # 正式複本沿用原 Compose project identity；獨立演練才為所有函式設定同一個專用 identity。
 # data/uploads 由 restore-layout 明確映射到這個全新 target。
 export INSPECTFLOW_RESTORE_TOOL_IMAGE="$(cat image-ref.txt)"
-NAME="$(ls -1t "$INSPECTFLOW_RESTORE_BACKUPS" | grep -- '-keep$' | head -1)"
-test -n "$NAME"
+# 只還原 4.2 記錄的升級前備份；找不到任何記錄時停止，不選最新備份。
+SAVE="$(sed -n '1p' "$HOME/.inspectflow-upgrade-save-path")"
+test -n "$SAVE"
+NAME="$(sudo sed -n '1p' "$SAVE/upgrade-backup-name")"
+SAVED_BACKUP_VERSION="$(sudo sed -n '1p' \
+  "$SAVE/upgrade-backup-version")"
+case "$NAME" in
+  inspectflow-backup-????????T??????Z-keep) ;;
+  *) echo '找不到有效的升級前備份名稱，停止' >&2; exit 1 ;;
+esac
+test -n "$SAVED_BACKUP_VERSION"
+printf '目前保留的 -keep 備份：\n'
+sudo find "$INSPECTFLOW_RESTORE_BACKUPS" -mindepth 1 -maxdepth 1 \
+  -type d -name '*-keep' -print
+BACKUP_DIR="$INSPECTFLOW_RESTORE_BACKUPS/$NAME"
+sudo test -d "$BACKUP_DIR"
+sudo test -f "$BACKUP_DIR/manifest.json"
+BACKUP_VERSION="$(sudo jq -er --arg name "$NAME" \
+  'select(.name == $name) | .app.version | strings' \
+  "$BACKUP_DIR/manifest.json")"
+if [ "$BACKUP_VERSION" != "$SAVED_BACKUP_VERSION" ]; then
+  echo '備份版本與升級前記錄不符，停止還原' >&2
+  exit 1
+fi
+printf '選定升級前備份：%s（v%s）\n' "$NAME" "$BACKUP_VERSION"
 # 備份與工具同一個 image 時留空；舊版備份見本節末段。
 RESTORE_ALLOW=
 ```
+
+清單列出備份根目錄下所有已完成的 `-keep` 目錄供操作者核對；實際還原只用 `SAVE/upgrade-backup-name` 指定的目錄。名稱或版本記錄缺少、備份目錄／manifest 不存在，或 manifest 的 `app.version` 與 4.2 保存的升級前版本不同，都必須停止，不得改選時間最新的備份。既有 `$HOME/.inspectflow-upgrade-save-path` 仍保存 `SAVE` 路徑。若尚未升級，缺少記錄時可回到 4.2 重新完成備份與保存；若已升級則必須停止，請維護者找回並核對原升級前備份，不得用升級後備份補造記錄。
 
 持久 layout 檔只替換 data/uploads 掛載。`migrate`、`initialize`、`app` 必須使用同一份 data；不要把下面維護檔的 user/capabilities/pid 帶入平常 `up`。
 

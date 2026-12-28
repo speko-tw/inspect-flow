@@ -42,7 +42,7 @@
    4. 完成條件：清單全部處理完、`make check` 與 CI 通過、手動驗收重跑通過；檢查 issue 關閉。
    - 報告內容、版面或雜湊有改動時，依[報告快照格式檢查](#report-snapshot-format)確認版本號。
    - PATCH 版（例：`v0.2.1`）只檢查 `上一版 tag..main` 的變更，並含相依套件漏洞掃描（後端 `uv`、前端 `npm audit`）。
-4. **用 PR 更新發布版本**：建立 tag 前，開 PR 將根目錄 `VERSION` 更新為本次完整版號（例如 `0.3.0`），並同步更新 `backend/pyproject.toml`、`backend/uv.lock`、`frontend/package.json` 與 `frontend/package-lock.json`。鎖定檔必須使用 `uv`、`npm` 等套件工具更新，不得手改；PR 的 `make check` 必須確認五處一致，PR 合併後才進行下一步。
+4. **用 PR 更新發布版本**：建立 tag 前，開 PR 將根目錄 `VERSION` 更新為本次完整版號（例如 `0.3.0`），並同步更新 `backend/pyproject.toml`、`backend/uv.lock`、`frontend/package.json` 與 `frontend/package-lock.json`。鎖定檔必須使用 `uv`、`npm` 等套件工具更新，不得手改。PR 的 `make check` 會由 `scripts/check-version.py` 比對 `VERSION`、`backend/pyproject.toml` 的 `project.version`、`frontend/package.json` 的 `version` 三處；這項檢查不把兩個鎖定檔的根版號列入比對。檢查通過且 PR 合併後，才進行下一步。
 5. **確認可以發**：
    - Release 追蹤 issue 的清單全部關閉（含檢查 issue）。
    - 取得 `main` 最新 commit，確認它的 CI 綠燈並記下來，這個 commit 就是要打 tag 的對象：
