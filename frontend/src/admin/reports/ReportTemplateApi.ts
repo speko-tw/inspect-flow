@@ -110,10 +110,10 @@ export function importTemplate(
   body.set('file', file)
   body.set('name', name)
   body.set('description', description)
+  if (uploadRequestId) body.set('upload_request_id', uploadRequestId)
   if (templateId) {
     body.set('template_id', templateId)
     body.set('change_note', changeNote)
-    if (uploadRequestId) body.set('upload_request_id', uploadRequestId)
   }
   return request<{ template_id: string; version_id: string; version: number }>(
     base,

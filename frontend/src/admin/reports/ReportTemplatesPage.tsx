@@ -3,6 +3,7 @@ import { Link, useLocation } from 'react-router'
 
 import { Card, EmptyState, FormField, Input, Badge } from '../../components'
 import { PageHeader } from '../../components/PageHeader'
+import { BackLink } from '../../layout/BackLink'
 import { Notice } from '../../ui/Notice'
 import * as api from './ReportTemplateApi'
 import { ReportTemplateCatalog } from './ReportTemplateCatalog'
@@ -27,6 +28,7 @@ export default function ReportTemplatesPage({
     )
     setTemplates(items)
     setError('')
+    return items
   }, [])
   useEffect(() => {
     let alive = true
@@ -72,16 +74,16 @@ export default function ReportTemplatesPage({
         (tail[0] && tail[0] !== 'new' && !template ? (
           <section>
             <h1>找不到這份樣板</h1>
-            <Link className="btn btn-text" to="/templates/report">
-              返回報告樣板
-            </Link>
+            <BackLink to="/templates/report">返回報告樣板</BackLink>
           </section>
         ) : upload ? (
           canManage ? (
             <ReportTemplateUpload
               key={pathname}
               templates={templates}
-              onSaved={reload}
+              onSaved={async () => {
+                await reload()
+              }}
               templateId={tail[0] === 'new' ? undefined : tail[0]}
             />
           ) : (
@@ -101,9 +103,7 @@ export default function ReportTemplatesPage({
           ) : (
             <section>
               <h1>找不到這份樣板</h1>
-              <Link className="btn btn-text" to="/templates/report">
-                返回報告樣板
-              </Link>
+              <BackLink to="/templates/report">返回報告樣板</BackLink>
             </section>
           )
         ) : (
@@ -145,7 +145,7 @@ export default function ReportTemplatesPage({
                 )
                 .map((row) => (
                   <li key={row.id}>
-                    <Card data-d4-card>
+                    <Card data-report-template-card>
                       <h2 className="card-name">
                         <Link
                           className="meta-data"

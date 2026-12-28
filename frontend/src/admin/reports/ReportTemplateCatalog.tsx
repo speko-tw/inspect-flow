@@ -57,7 +57,7 @@ export function ReportTemplateCatalog() {
       <p>表頭有分項、位置、日期與檢查人員，每個檢查表會各印一張。</p>
       {error && <Notice variant="error">{error}</Notice>}
       {feedback && (
-        <Notice variant={copyFailed ? 'info' : 'success'}>{feedback}</Notice>
+        <Notice variant={copyFailed ? 'error' : 'success'}>{feedback}</Notice>
       )}
       <ul>
         {fields.map((field) => (

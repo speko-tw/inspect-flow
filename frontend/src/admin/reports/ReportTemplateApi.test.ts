@@ -23,6 +23,18 @@ afterEach(() => {
 })
 
 const file = () => new File(['DEMO'], 'DEMO.docx')
+it('新樣板與既有樣板的匯入請求都帶同次冪等鍵', async () => {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () =>
+      Response.json({ template_id: 'DEMO', version_id: 'v3', version: 3 }),
+    ),
+  )
+  await api.importTemplate(file(), '示範樣板', '', undefined, 'upload-key')
+  const [, init] = vi.mocked(fetch).mock.calls[0]
+  expect(init?.body).toBeInstanceOf(FormData)
+  expect((init?.body as FormData).get('upload_request_id')).toBe('upload-key')
+})
 it.each([
   ['check', 'POST', () => api.checkTemplate(file())],
   ['import', 'POST', () => api.importTemplate(file(), '示範樣板', '')],

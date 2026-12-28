@@ -23,7 +23,7 @@ export function ReportTemplateMetadata({
   templates: api.ReportTemplate[]
   onSaved: () => Promise<void>
   /** 別人先改過或寫入結果未知時，重新讀取伺服器修訂。 */
-  onReload: () => Promise<void>
+  onReload: () => Promise<api.ReportTemplate[]>
   writeBlocked?: boolean
   onEditingChange?: (editing: boolean) => void
 }) {
@@ -34,6 +34,7 @@ export function ReportTemplateMetadata({
   const [conflict, setConflict] = useState(false)
   const [uncertain, setUncertain] = useState(false)
   const [confirmed, setConfirmed] = useState(false)
+  const [feedback, setFeedback] = useState('')
   const [saving, setSaving] = useState(false)
   const [checking, setChecking] = useState(false)
   useEffect(() => {
@@ -43,7 +44,7 @@ export function ReportTemplateMetadata({
   const dirty =
     editing &&
     (name !== template.name || description !== (template.description ?? ''))
-  const guard = useUnsavedNavigationGuard(dirty)
+  const guard = useUnsavedNavigationGuard(dirty && !confirmed)
   const duplicate = templates.some(
     (row) => row.id !== template.id && row.name.trim() === name.trim(),
   )
@@ -89,15 +90,38 @@ export function ReportTemplateMetadata({
   async function reload() {
     if (checking) return
     setChecking(true)
+    const wasUncertain = uncertain
     try {
-      await onReload()
-      // 修訂更新時父層會以新 key 重新載入；舊修訂不代表寫入已取消。
-      if (uncertain)
-        setError(
-          confirmed
-            ? '名稱與說明已儲存，尚待讀回最新內容。請稍後重新確認。'
-            : '目前仍未確認儲存結果。請稍後重新確認，請勿再次送出。',
-        )
+      const items = await onReload()
+      const latest = items.find((item) => item.id === template.id)
+      if (!latest) {
+        setUncertain(false)
+        setConfirmed(false)
+        setEditing(false)
+        setError('這份樣板已不存在，請返回報告樣板清單。')
+        return
+      }
+      if (!wasUncertain) {
+        setName(latest.name)
+        setDescription(latest.description ?? '')
+        setConflict(false)
+        setError('已載入最新內容。')
+        return
+      }
+      setUncertain(false)
+      if (
+        latest.name === name.trim() &&
+        (latest.description ?? '') === description.trim()
+      ) {
+        setConfirmed(true)
+        setEditing(false)
+        setError('')
+        setFeedback('名稱與說明已儲存。')
+      } else {
+        setConfirmed(false)
+        setFeedback('')
+        setError('剛才沒有生效，可以再做一次。')
+      }
     } catch (caught) {
       setError(api.templateError(caught))
     } finally {
@@ -105,11 +129,22 @@ export function ReportTemplateMetadata({
     }
   }
 
+  function changeName(value: string) {
+    setConfirmed(false)
+    setName(value)
+  }
+
+  function changeDescription(value: string) {
+    setConfirmed(false)
+    setDescription(value)
+  }
+
   return (
     <section className="report-template-metadata">
       <UnsavedLeaveBox guard={guard} />
+      {feedback && <Notice>{feedback}</Notice>}
       {editing ? (
-        <Card data-d4-card>
+        <Card data-report-template-card>
           <Form onSubmit={save} error={error}>
             {(conflict || uncertain) && (
               <Button
@@ -129,7 +164,7 @@ export function ReportTemplateMetadata({
                   maxLength={200}
                   disabled={saving || uncertain || writeBlocked}
                   value={name}
-                  onChange={(event) => setName(event.target.value)}
+                  onChange={(event) => changeName(event.target.value)}
                 />
               )}
             </FormField>
@@ -140,7 +175,7 @@ export function ReportTemplateMetadata({
                   maxLength={2000}
                   disabled={saving || uncertain || writeBlocked}
                   value={description}
-                  onChange={(event) => setDescription(event.target.value)}
+                  onChange={(event) => changeDescription(event.target.value)}
                 />
               )}
             </FormField>
@@ -185,7 +220,11 @@ export function ReportTemplateMetadata({
           type="button"
           variant="secondary"
           disabled={writeBlocked}
-          onClick={() => setEditing(true)}
+          onClick={() => {
+            setConfirmed(false)
+            setFeedback('')
+            setEditing(true)
+          }}
         >
           修改名稱與說明
         </Button>

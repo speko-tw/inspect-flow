@@ -3,6 +3,7 @@ import { Link, useLocation } from 'react-router'
 
 import { Badge, Button, Card } from '../../components'
 import { PageHeader } from '../../components/PageHeader'
+import { BackLink } from '../../layout/BackLink'
 import { ConfirmBox } from '../../ui/ConfirmBox'
 import { Notice } from '../../ui/Notice'
 import { revealElement } from '../../ui/reveal'
@@ -33,7 +34,7 @@ export function ReportTemplateDetail({
   template: api.ReportTemplate
   templates: api.ReportTemplate[]
   canManage: boolean
-  onChanged: () => Promise<void>
+  onChanged: () => Promise<api.ReportTemplate[]>
 }) {
   const location = useLocation()
   const [versions, setVersions] = useState<api.TemplateVersion[] | null>(null)
@@ -153,9 +154,8 @@ export function ReportTemplateDetail({
           ? Boolean(current?.removed_at)
           : current?.active === true
       if (!confirmed) {
-        setError(
-          '目前仍未確認操作結果，後端可能仍在處理。請稍後重新確認，請勿重送。',
-        )
+        setUncertainAction(null)
+        setError('剛才沒有生效，可以再做一次。')
         return
       }
       setUncertainAction(null)
@@ -166,7 +166,11 @@ export function ReportTemplateDetail({
           ? `v${action.version.version} 已移除。已核發報告不受影響。`
           : `v${action.version.version} 已啟用，之後建立報告就能選用。`,
       )
-      await onChanged()
+      try {
+        await onChanged()
+      } catch {
+        setError('操作已確認，清單尚未更新。請重新載入頁面。')
+      }
     } catch (caught) {
       setError(api.templateError(caught))
     } finally {
@@ -186,9 +190,7 @@ export function ReportTemplateDetail({
 
   return (
     <section>
-      <Link className="btn btn-text" to="/templates/report">
-        返回報告樣板
-      </Link>
+      <BackLink to="/templates/report">返回報告樣板</BackLink>
       <PageHeader
         title={template.name}
         description={template.description || undefined}
@@ -205,9 +207,6 @@ export function ReportTemplateDetail({
       />
       {canManage ? (
         <ReportTemplateMetadata
-          key={
-            template.metadata_revision ?? template.name + template.description
-          }
           template={template}
           templates={templates}
           onReload={onChanged}
@@ -250,7 +249,7 @@ export function ReportTemplateDetail({
           <h2>版本</h2>
           {[...versions].reverse().map((version) => (
             <article key={version.id}>
-              <Card data-d4-card>
+              <Card data-report-template-card>
                 <h3
                   className="card-name report-template-version-heading"
                   aria-label={`v${version.version}・${

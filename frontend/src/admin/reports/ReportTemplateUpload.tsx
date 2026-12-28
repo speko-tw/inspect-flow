@@ -4,6 +4,7 @@ import { Link, useNavigate } from 'react-router'
 
 import { BottomBar, Button, Card, FormField, Input } from '../../components'
 import { PageHeader } from '../../components/PageHeader'
+import { BackLink } from '../../layout/BackLink'
 import { HttpTimeoutError } from '../../http'
 import { Form, FormSubmitButton } from '../../ui/Form'
 import { Notice } from '../../ui/Notice'
@@ -39,7 +40,16 @@ export function ReportTemplateUpload({
   const [uncertain, setUncertain] = useState(false)
   const [checkingResult, setCheckingResult] = useState(false)
   const [verification, setVerification] = useState('')
+  const [verificationVariant, setVerificationVariant] = useState<
+    'info' | 'success' | 'error'
+  >('info')
+  const [canReconfirm, setCanReconfirm] = useState(false)
   const [reviewId, setReviewId] = useState<string | null>(null)
+  const [writeReceipt, setWriteReceipt] = useState<{
+    templateId: string
+    versionId: string
+    version: number
+  } | null>(null)
   const [uploadRequestId, setUploadRequestId] = useState(() =>
     newIdempotencyKey(),
   )
@@ -83,9 +93,20 @@ export function ReportTemplateUpload({
   const duplicate =
     !templateId && templates.some((row) => row.name.trim() === name.trim())
 
+  function changeUploadContent() {
+    setUploadRequestId(newIdempotencyKey())
+    setSaved(false)
+    setWriteReceipt(null)
+    setReviewId(null)
+    setVerification('')
+    setCanReconfirm(false)
+  }
+
   async function check() {
     if (uncertain) return
     setError('')
+    setVerification('')
+    setCanReconfirm(false)
     setIssues([])
     if (!file) {
       setError('請先選擇 Word 的 .docx 檔。')
@@ -126,10 +147,15 @@ export function ReportTemplateUpload({
       )
       if (!alive.current) return
       imported = true
+      setSaved(true)
       setReviewId(result.template_id)
+      setWriteReceipt({
+        templateId: result.template_id,
+        versionId: result.version_id,
+        version: result.version,
+      })
       await onSaved()
       if (!alive.current) return
-      setSaved(true)
       leave.allowNavigation(() =>
         navigate(`/templates/report/${result.template_id}`, {
           state: {
@@ -153,13 +179,35 @@ export function ReportTemplateUpload({
         undefined,
         api.TEMPLATE_TIMEOUT_MS,
       )
+      const targetId = writeReceipt?.templateId ?? templateId
       const current = items.find((row) =>
-        templateId ? row.id === templateId : row.name.trim() === name.trim(),
+        targetId ? row.id === targetId : row.name.trim() === name.trim(),
       )
       if (!current) {
-        setVerification(
-          '目前清單尚未出現這份樣板，後端仍可能處理中。請稍後重新確認，請勿重送。',
-        )
+        setUncertain(false)
+        setReviewId(null)
+        if (writeReceipt) {
+          setSaved(true)
+          setError('')
+          setCanReconfirm(true)
+          setVerificationVariant('info')
+          setVerification(
+            `v${writeReceipt.version} 已收到儲存成功回覆，但目前清單尚未讀回。` +
+              '請稍後重新確認。',
+          )
+        } else if (templateId) {
+          setError('')
+          setCanReconfirm(false)
+          setVerification('這份樣板已不存在，請返回報告樣板清單。')
+        } else {
+          setError('')
+          setVerificationVariant('info')
+          setCanReconfirm(true)
+          setVerification(
+            '目前尚未讀回這份樣板，無法確認剛才是否儲存；' +
+              '可重新確認或手動重試。',
+          )
+        }
         return
       }
       const { items: versions } = await api.listVersions(
@@ -169,14 +217,37 @@ export function ReportTemplateUpload({
       )
       if (!alive.current) return
       setReviewId(current.id)
-      const latest = versions.filter((version) => !version.removed_at).at(-1)
-      setVerification(
-        latest
-          ? `目前可用的最新版本為 v${latest.version}。請查看版本內容核對本次儲存；請勿直接重送。`
-          : '目前沒有可用版本，尚不能確認儲存結果。請稍後重新確認，請勿重送。',
-      )
+      setUncertain(false)
+      setError('')
+      const receiptVersion = writeReceipt
+        ? versions.find((version) => version.id === writeReceipt.versionId)
+        : undefined
+      if (receiptVersion && writeReceipt) {
+        setSaved(true)
+        setCanReconfirm(false)
+        setVerificationVariant('success')
+        setVerification(`v${writeReceipt.version} 已上傳，確認預覽後再啟用。`)
+      } else if (writeReceipt) {
+        setSaved(true)
+        setCanReconfirm(true)
+        setVerificationVariant('info')
+        setVerification(
+          `已收到 v${writeReceipt.version} 儲存成功回覆，但目前版本清單尚未讀回該版。` +
+            '請稍後重新確認。',
+        )
+      } else {
+        setCanReconfirm(true)
+        setVerificationVariant('info')
+        setVerification(
+          '已讀回目前版本，無法確認是否為剛才儲存；' + '可查看後手動重試。',
+        )
+      }
     } catch (caught) {
-      if (alive.current) setVerification(api.templateError(caught))
+      if (alive.current) {
+        setVerificationVariant('error')
+        setCanReconfirm(false)
+        setVerification(api.templateError(caught))
+      }
     } finally {
       if (alive.current) setCheckingResult(false)
     }
@@ -185,14 +256,13 @@ export function ReportTemplateUpload({
   return (
     <section className="report-template-upload">
       <UnsavedLeaveBox guard={leave} />
-      <Link
-        className="btn btn-text"
+      <BackLink
         to={
           templateId ? `/templates/report/${templateId}` : '/templates/report'
         }
       >
         返回{templateId ? '樣板詳情' : '報告樣板'}
-      </Link>
+      </BackLink>
       <PageHeader
         title={template ? `上傳「${template.name}」的新版本` : '上傳新樣板'}
         description="使用 Word .docx，最大 10 MB。只放版面與標記，不放真實報告資料。"
@@ -201,7 +271,7 @@ export function ReportTemplateUpload({
         必要標記：<code>{'{{工程名稱}}'}</code>、<code>{'{{文件編號}}'}</code>
         。簽名欄請保留空白。
       </p>
-      <Card data-d4-card>
+      <Card data-report-template-card>
         <Form
           onSubmit={async () => {
             if (uncertain) return
@@ -214,7 +284,7 @@ export function ReportTemplateUpload({
           }}
           error={error}
         >
-          {uncertain && (
+          {(uncertain || canReconfirm) && (
             <Button
               type="button"
               variant="primary"
@@ -224,7 +294,9 @@ export function ReportTemplateUpload({
               重新確認
             </Button>
           )}
-          {verification && <Notice variant="info">{verification}</Notice>}
+          {verification && (
+            <Notice variant={verificationVariant}>{verification}</Notice>
+          )}
           <fieldset
             disabled={working || uncertain}
             className="report-template-upload-fields"
@@ -238,7 +310,10 @@ export function ReportTemplateUpload({
                       value={name}
                       required
                       maxLength={200}
-                      onChange={(event) => setName(event.target.value)}
+                      onChange={(event) => {
+                        changeUploadContent()
+                        setName(event.target.value)
+                      }}
                     />
                   )}
                 </FormField>
@@ -253,7 +328,10 @@ export function ReportTemplateUpload({
                       {...control}
                       value={description}
                       maxLength={2000}
-                      onChange={(event) => setDescription(event.target.value)}
+                      onChange={(event) => {
+                        changeUploadContent()
+                        setDescription(event.target.value)
+                      }}
                     />
                   )}
                 </FormField>
@@ -268,7 +346,7 @@ export function ReportTemplateUpload({
                   accept=".docx"
                   required
                   onChange={(event) => {
-                    setUploadRequestId(newIdempotencyKey())
+                    changeUploadContent()
                     setFile(event.target.files?.[0] ?? null)
                     setChecked(null)
                     setIssues([])
@@ -289,7 +367,10 @@ export function ReportTemplateUpload({
                       {...control}
                       value={changeNote}
                       maxLength={500}
-                      onChange={(event) => setChangeNote(event.target.value)}
+                      onChange={(event) => {
+                        changeUploadContent()
+                        setChangeNote(event.target.value)
+                      }}
                     />
                   )}
                 </FormField>
@@ -317,7 +398,9 @@ export function ReportTemplateUpload({
               <FormSubmitButton
                 className={uncertain ? 'btn-secondary' : 'btn-primary'}
                 disabled={
-                  uncertain || (!templateId && (!name.trim() || duplicate))
+                  uncertain ||
+                  (saved && writeReceipt !== null) ||
+                  (!templateId && (!name.trim() || duplicate))
                 }
               >
                 {checked ? '儲存這個版本' : '上傳並檢查'}
@@ -325,7 +408,7 @@ export function ReportTemplateUpload({
             </BottomBar>
           </fieldset>
 
-          {uncertain && reviewId && (
+          {reviewId && (uncertain || verification) && (
             <Link
               className="btn btn-secondary"
               to={`/templates/report/${reviewId}`}

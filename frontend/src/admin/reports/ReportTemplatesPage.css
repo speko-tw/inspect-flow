@@ -71,7 +71,7 @@
 }
 /* 底列只在表單內黏住；不跨越卡片的左右或底部內距。 */
 .report-templates-page
-  [data-d4-card]
+  [data-report-template-card]
   .report-template-form-actions.bottom-bar {
   width: 100%;
   max-width: 100%;
@@ -147,7 +147,7 @@
   }
 }
 
-/* 報告建立頁既有呼叫端沿用原值，不在 D4 改造範圍。 */
+/* 報告建立頁既有呼叫端沿用原值。 */
 .report-template-choice {
   margin-block: var(--space-4);
 }

@@ -80,7 +80,7 @@ export function ReportTemplateIssues({ issues }: { issues: TemplateIssue[] }) {
             {copied?.index === index && (
               <Notice
                 autoReveal={false}
-                variant={copied.failed ? 'info' : 'success'}
+                variant={copied.failed ? 'error' : 'success'}
               >
                 {copied.text}
               </Notice>
