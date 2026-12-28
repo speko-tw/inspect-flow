@@ -53,7 +53,7 @@ docs/specs/
 | `external-identity-sync`（外部身分同步） | 延後 | 功能 | 未開始 | — |
 | [`template-system`](template-system/spec.md) | P1、P3、P6 | 功能 | 部分凍結 | 範本讀取、導覽、套用、建議審核及 DOCX 樣板管理依 TPL-R09、[#1071](https://github.com/speko-tw/inspect-flow/issues/1071)；僅封存專案成員範本讀取細節待決（負責人）。 |
 | [`inspection-planning`](inspection-planning/spec.md) | P1、P3、P4 | 功能 | 已取代 | 由 [`inspection-sheet`](inspection-sheet/spec.md) 與 [`template-system`](template-system/spec.md) 取代（v0.8.0 取消查核計畫層）；條文移往處見該規格的「移往對照」，編號不重複使用。 |
-| [`inspection-sheet`](inspection-sheet/spec.md) | P4、P6、P7、P8 | 功能 | 部分凍結 | KD-82～KD-87 已合併；v0.8.0 查驗單核心資料、API、前端契約凍結。報告接點的函式簽章仍由 `report-delivery` 逐項確認，效能冗餘計數待實測；OQ-20 業主線上查驗不在範圍。 |
+| [`inspection-sheet`](inspection-sheet/spec.md) | P4、P6、P7、P8 | 功能 | 草稿 | 依本文件[部分凍結規則](#partial-freeze)，逐實體開工門檻比對尚缺；補齊資料段比對前不列凍結範圍。 |
 | [`field-ui`](field-ui/spec.md) | P1、P3 | 功能 | 部分凍結 | 我的任務與查核入口涵蓋查核人員以上，工程師被指派後可見並完成查核（FUI-AC17）；分頁、排序、草稿安全依既有契約。 |
 | [`field-evidence`](field-evidence/spec.md) | P3、P6 | 功能 | 部分凍結 | 有效／歷史照片可見範圍、現場寫入與工程師以上內業編修門檻分開（FEV-R12、R24）；照片雜湊、引用與保留不變式沿用。 |
 | [`pilot-install`](pilot-install/spec.md) | P6（自 P9 提前） | 功能 | 草稿 | 無；`pilot-deployment` 的精簡子集，依負責人指示提前至 0.6.x；完整客戶部署 `pilot-deployment` 已依 #871 歸 0.7.x，排在 v0.7.0 之後的小版本，由負責人主導（依 [#884 的 v0.7.0 發版範圍決定](https://github.com/speko-tw/inspect-flow/issues/884)） |

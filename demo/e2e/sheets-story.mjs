@@ -7,6 +7,7 @@
 // 每一步都記錄通過與否與失敗的請求；環境變數：
 //   DEMO_BASE_URL、DEMO_WORK_DIR（要有 seed-result.json）、STORY_WIDTH（預設 1440）
 //   STORY_DIR（截圖與 steps JSON 輸出位置，預設 DEMO_WORK_DIR/story）
+//   DEMO_ENABLE_SEARCH_RACE_STEP=1（協調者通知修正合入後才啟用）
 import assert from 'node:assert/strict'
 import { mkdir, writeFile } from 'node:fs/promises'
 import path from 'node:path'
@@ -32,6 +33,7 @@ const PEOPLE = {
 }
 const browser = await chromium.launch({ channel: 'chrome', headless: true })
 const steps = []
+const pendingSteps = []
 const sessions = {}
 
 /** 登入一個身分；同一身分重複呼叫會換新的乾淨 context。 */
@@ -63,10 +65,10 @@ async function session(who) {
 }
 
 /** 記一步：名稱、是否通過、期間出現的失敗請求。 */
-async function step(who, name, fn, { known = '' } = {}) {
+async function step(who, name, fn) {
   const page = sessions[who].page
   const from = page.bad.length
-  const entry = { who, name, ok: false, ...(known ? { known } : {}) }
+  const entry = { who, name, ok: false }
   try {
     await fn(page)
     entry.ok = true
@@ -411,6 +413,49 @@ try {
 
   // ---------- 經理：改派、更正、作廢、恢復、刪除草稿 ----------
   const manyTwo = manyNames[1]
+  const searchRaceName = '搜尋後立刻點單並停在明細'
+  if (process.env.DEMO_ENABLE_SEARCH_RACE_STEP === '1') {
+    await step('manager', searchRaceName, async (page) => {
+      await tab(page, '查驗單')
+      const search = page.getByLabel('搜尋', { exact: true })
+      if (!(await search.isVisible())) {
+        await page.locator('summary', { hasText: '篩選' }).first().click()
+      }
+      const targetLink = page.getByRole('link', {
+        name: manyTwo,
+        exact: true,
+      })
+      await targetLink.waitFor({ state: 'visible' })
+      assert.equal(await targetLink.count(), 1, '起始清單須有唯一目標列')
+      const targetHref = await targetLink.getAttribute('href')
+      assert.ok(targetHref, '目標列沒有明細連結')
+      const targetPath = new URL(targetHref, page.url()).pathname
+      const currentQuery = new URL(page.url()).searchParams.get('q')
+      assert.notEqual(await search.inputValue(), manyTwo)
+      assert.notEqual(currentQuery, manyTwo)
+      const detailNavigation = page.waitForURL(
+        (url) => url.pathname === targetPath,
+      )
+      await search.fill(manyTwo)
+      await targetLink.click()
+      await detailNavigation
+      await page.waitForLoadState('networkidle')
+      await page.getByRole('heading', { name: manyTwo }).waitFor()
+      assert.equal(
+        new URL(page.url()).pathname,
+        targetPath,
+        '搜尋後點選查驗單後仍應停在明細',
+      )
+    })
+  } else {
+    pendingSteps.push({
+      who: 'manager',
+      name: searchRaceName,
+      status: 'NOT_RUN',
+      issue: '#1305',
+      reason: '待 #1305 後續 PR 合入查詢競速修正並收到協調者通知後再啟用',
+    })
+  }
   await step('manager', '改派：把「多張乙」改派給陳柏勳', async (page) => {
     await openSheetByName(page, manyTwo)
     await page.getByRole('button', { name: '改派', exact: true }).click()
@@ -607,8 +652,19 @@ try {
     path.join(out, `steps-${tag}.json`),
     JSON.stringify(steps, null, 1),
   )
+  await writeFile(
+    path.join(out, `pending-${tag}.json`),
+    JSON.stringify(pendingSteps, null, 1),
+  )
   await browser.close()
 }
 const failed = steps.filter((s) => !s.ok)
-console.log(JSON.stringify({ width, total: steps.length, failed: failed.length }))
+console.log(
+  JSON.stringify({
+    width,
+    total: steps.length,
+    failed: failed.length,
+    pending: pendingSteps,
+  }),
+)
 process.exitCode = failed.length ? 1 : 0
