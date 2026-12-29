@@ -74,7 +74,7 @@ export function reportPrintNotice(
     : null
 }
 
-/** F1/F3 與 F4 共用同一份報告；最近送出資格只讀伺服器歷程。 */
+/** /與 共用同一份報告；最近送出資格只讀伺服器歷程。 */
 export function ReportDeliverySection({
   detail,
   printPanel,

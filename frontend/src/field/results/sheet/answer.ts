@@ -105,6 +105,19 @@ export function answerErrors(
   return errors
 }
 
+/** 填寫預覽需填齊答案及已上傳照片，不把佇列中的照片當證據。 */
+export function readyAnswer(
+  point: SheetPoint,
+  value: SheetAnswer,
+  sheet: FieldSheetDetail,
+): boolean {
+  return (
+    Object.keys(answerErrors(point, value, sheet)).length === 0 &&
+    (value.outcome === 'NA' ||
+      point.photo_count >= Math.max(1, point.min_photos))
+  )
+}
+
 /** 結果版本與草稿版本各自帶入；半填不得冒充有效結果。 */
 export function resultBody(point: SheetPoint, value: SheetAnswer): ResultPut {
   const { expected_version: _, ...body } = answerBody(value)

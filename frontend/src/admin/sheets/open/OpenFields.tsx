@@ -3,6 +3,7 @@ import { Field, Input } from '../../../components'
 import { useTruncationTitle } from '../../../components/useTruncationTitle'
 import type { OpenForm } from './openForm'
 import styles from './open.module.css'
+import { OptionalDateInput } from '../../../ui/OptionalDateInput'
 
 /** 下拉與原生控制項共用欄位提示、錯誤與必填語意。 */
 export function SelectField({
@@ -63,6 +64,7 @@ export function BasicFields({
     type = 'text',
     hint?: string,
   ) {
+    const Control = type === 'date' ? OptionalDateInput : Input
     return (
       <Field
         key={name}
@@ -72,7 +74,7 @@ export function BasicFields({
         hint={hint}
         required={name === 'name'}
       >
-        <Input
+        <Control
           type={type}
           value={String(form[name] ?? '')}
           onChange={(event) => change({ [name]: event.target.value })}

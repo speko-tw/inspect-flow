@@ -141,6 +141,10 @@ export default function ProjectOverview({
         <StatusLine
           now={
             `共 ${matrix.totals.all.total} 張查驗單，` +
+            (summary.draft_count &&
+            summary.viewer_permission_codes?.includes('inspection_task.create')
+              ? `另有 ${summary.draft_count} 張草稿；`
+              : '') +
             `${matrix.totals.all.done} 張完成；` +
             `${cards.deficiency_open} 張有缺失，等處置。`
           }
@@ -264,7 +268,7 @@ export default function ProjectOverview({
               },
               {
                 key: 'reportable',
-                label: '可出報告',
+                label: '可出報告（含有缺失的單）',
                 count: cards.reportable,
                 to: sheetListPath(projectId, {
                   view: 'COMPLETED',

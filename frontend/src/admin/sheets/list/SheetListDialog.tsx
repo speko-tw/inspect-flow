@@ -40,7 +40,7 @@ export default function SheetListDialog({
       asForm
       title={
         dialog === 'dispatch'
-          ? '派給誰？'
+          ? `派出 ${target ? 1 : dispatchable.length} 張`
           : dialog === 'restore'
             ? '恢復這張查驗單？'
             : '刪除這張查驗單？'
@@ -62,6 +62,16 @@ export default function SheetListDialog({
       onCancel={onCancel}
       onConfirm={onConfirm}
     >
+      {dialog === 'dispatch' && (
+        <ul aria-label="這次派出的查驗單">
+          {(target ? [target] : dispatchable).map((sheet) => (
+            <li key={sheet.id}>
+              {sheet.name}
+              {sheet.zone ? `｜${sheet.zone.name}` : ''}
+            </li>
+          ))}
+        </ul>
+      )}
       {dialog === 'dispatch' ? (
         <label>
           派給（必填）

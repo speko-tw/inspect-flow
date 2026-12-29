@@ -1,3 +1,4 @@
+import { validateDateInputs } from '../../ui/OptionalDateInput'
 import { useEffect, useRef, useState } from 'react'
 import { useLocation } from 'react-router'
 
@@ -130,6 +131,7 @@ export default function ReportForm({
   }
 
   async function save(generateAfter: boolean, goSelect = false) {
+    if (!validateDateInputs(document.querySelector('.report-form'))) return
     await guard.run(async () => {
       if (
         !name.trim() ||

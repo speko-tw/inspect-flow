@@ -1,12 +1,15 @@
+import {
+  OptionalDateInput,
+  validateDateInputs,
+} from '../../../ui/OptionalDateInput'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Link, useLocation, useNavigate, useParams } from 'react-router'
+import { useLocation, useNavigate, useParams } from 'react-router'
 import {
   BottomBar,
   Button,
   Card,
   ChipFilter,
   Field,
-  Input,
   SegmentedFilter,
 } from '../../../components'
 import { BackLink } from '../../../layout/BackLink'
@@ -20,6 +23,7 @@ import { useProjectLifecycleState } from '../../projectHome/ProjectSectionShell'
 import { canOpenSheet } from '../../projectHome/permissions'
 import { PickTemplate } from '../open/InlineChoices'
 import { SelectField } from '../open/OpenFields'
+import { ChecklistField } from '../open/ChecklistField'
 import { OpenResult } from '../open/OpenResult'
 import {
   DiscardConfirm,
@@ -29,7 +33,6 @@ import {
 import { SystemField, TypeField } from '../open/OpenSharedFields'
 import {
   emptyForm,
-  checklistTypeHint,
   selectChecklist,
   selectType,
   type OpenForm,
@@ -349,6 +352,7 @@ function OpenManyForm({
   }, [switching])
 
   async function submit(mode: 'DRAFT' | 'DISPATCH') {
+    if (!validateDateInputs(root.current)) return
     const problems = validateMany(shared, rows, mode === 'DISPATCH')
     setLocal(problems)
     submission.setFailure(null)
@@ -462,6 +466,7 @@ function OpenManyForm({
   if (result)
     return (
       <OpenResult
+        assignees={data.assignees}
         result={result}
         projectId={projectId}
         onRepeat={(id) =>
@@ -539,65 +544,31 @@ function OpenManyForm({
                   }}
                 />
               </div>
-              <div className={styles.headerActions}>
-                {canApplyTemplates && (
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    onClick={() => setDialog('template')}
-                  >
-                    從檢查表範本挑一份
-                  </Button>
-                )}
-                <Link
-                  className="btn btn-secondary"
-                  to={`/projects/${projectId}/checklists/new`}
-                >
-                  自己建立新的檢查表
-                </Link>
-              </div>
             </div>
             <div className={styles.settings}>
-              <SystemField
-                form={shared}
-                systems={data.systems}
-                error={sharedErrors.system}
-                enterOther={enterOtherSystem}
-                onEnterOther={setEnterOtherSystem}
-                change={changeShared}
-                hint="尚未選系統時依檢查表帶入"
-              />
-              <SelectField
-                name="checklist_id"
-                label="檢查表"
-                required
-                value={shared.checklist_id}
-                error={sharedErrors.checklist_id}
-                hint={checklistTypeHint(shared, data.checklists)}
-                onChange={(id) => {
-                  setEnterOtherSystem(false)
-                  setShared(
-                    selectChecklist(
-                      shared,
-                      data.checklists.find((item) => item.id === id),
-                    ),
-                  )
-                }}
-              >
-                <option value="">選檢查表</option>
-                {data.checklists
-                  .filter(
-                    (item) =>
-                      item.id === shared.checklist_id ||
-                      item.inspection_type === shared.inspection_type ||
-                      item.inspection_type === null,
-                  )
-                  .map((item) => (
-                    <option key={item.id} value={item.id}>
-                      {item.title}
-                    </option>
-                  ))}
-              </SelectField>
+              <div className={styles.fullSetting}>
+                <SystemField
+                  form={shared}
+                  systems={data.systems}
+                  checklists={data.checklists}
+                  error={sharedErrors.system}
+                  enterOther={enterOtherSystem}
+                  onEnterOther={setEnterOtherSystem}
+                  change={changeShared}
+                />
+              </div>
+              <div className={styles.fullSetting}>
+                <ChecklistField
+                  form={shared}
+                  items={data.checklists}
+                  projectId={projectId}
+                  error={sharedErrors.checklist_id}
+                  change={changeShared}
+                  onSystemChange={() => setEnterOtherSystem(false)}
+                  canApplyTemplates={canApplyTemplates}
+                  onTemplate={() => setDialog('template')}
+                />
+              </div>
               <div className={styles.cell}>
                 <span className={styles.settingLabel}>
                   位置
@@ -611,6 +582,7 @@ function OpenManyForm({
                   aria-expanded={sharedZonesOpen}
                   aria-controls="many-shared-zones"
                   className={styles.zoneButton}
+                  id="open-locations"
                   onClick={() => setSharedZonesOpen((value) => !value)}
                 >
                   {sharedZoneIds(shared)
@@ -624,7 +596,7 @@ function OpenManyForm({
               </div>
               {shared.inspection_type === 'INTAKE' && (
                 <Field id="many-arrival_date" label="進場日（選填）">
-                  <Input
+                  <OptionalDateInput
                     type="date"
                     value={shared.arrival_date ?? ''}
                     onChange={(event) =>
@@ -636,7 +608,7 @@ function OpenManyForm({
                 </Field>
               )}
               <Field id="many-due_date" label="預定完成日（選填）">
-                <Input
+                <OptionalDateInput
                   type="date"
                   value={shared.due_date ?? ''}
                   onChange={(event) =>
@@ -762,7 +734,7 @@ function OpenManyForm({
               : `${paste.rows?.length ?? 0} 列都沒問題`
             : unplaced.length
               ? unplaced.join(' ')
-              : `將建立 ${total} 張查驗單（${kinds} 種）`
+              : `將建立 ${total} 張查驗單（${kinds} 個分項名稱）`
         }
       >
         {previewing ? (

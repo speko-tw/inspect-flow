@@ -229,3 +229,57 @@
 .contents:disabled :global(.tpl-radio-option:not(:has(input:checked))) {
   background: var(--color-bg-muted);
 }
+
+/* 範本與位置面板都由 body portal 開啟，固定操作列留在可見範圍。 */
+.dialogPortal :global(.confirm-box-modal) {
+  width: min(44rem, calc(100vw - 2rem));
+  max-height: calc(100dvh - 2rem);
+  display: flex;
+  flex-direction: column;
+}
+.dialogPortal :global(.confirm-box-body) {
+  min-height: 0;
+  overflow: auto;
+}
+.dialogPortal select {
+  width: 100%;
+  min-height: 48px;
+}
+.pickerList {
+  max-height: 40dvh;
+  overflow: auto;
+  margin-block: var(--space-3);
+}
+.selectedChecklist {
+  display: grid;
+  gap: var(--space-2);
+}
+.selectedChecklist p {
+  margin: 0;
+}
+
+.resultChoice {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.resultCheck {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+}
+
+/* 每個範本選項依完整文字長高，不以清單上限反向壓縮列高。 */
+.pickerList {
+  grid-auto-rows: max-content;
+  align-content: start;
+}
+.pickerList :global(.tpl-radio-option) {
+  box-sizing: border-box;
+  height: auto;
+  min-height: 5rem;
+  padding: var(--space-3);
+  align-self: start;
+}

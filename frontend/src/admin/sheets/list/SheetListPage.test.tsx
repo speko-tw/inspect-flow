@@ -7,7 +7,14 @@ import {
   within,
 } from '@testing-library/react'
 import { StrictMode } from 'react'
-import { Link, Route, Routes, useNavigate } from 'react-router'
+import {
+  createMemoryRouter,
+  Link,
+  Route,
+  Routes,
+  RouterProvider,
+  useNavigate,
+} from 'react-router'
 import { DataMemoryRouter } from '../../../testing/DataMemoryRouter'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
@@ -271,6 +278,57 @@ describe('SheetListPage', () => {
     fireEvent.click(screen.getByRole('button', { name: '瀏覽器返回' }))
     expect(await screen.findByText('搜尋前的頁面')).toBeVisible()
     undo()
+  })
+
+  it('搜尋計時中點開查驗單，延遲明細載入完成後仍停在明細', async () => {
+    const mock = createMockSheets()
+    const undo = installTransport(mock.transport)
+    const base = `/projects/${PROJECT_ID}/sheets`
+    const target = mock.controls.world().sheets[0]!
+    let releaseDetail!: () => void
+    const detail = new Promise<void>((resolve) => {
+      releaseDetail = resolve
+    })
+    const router = createMemoryRouter(
+      [
+        {
+          path: '/projects/:projectId/sheets',
+          element: <SheetListPage />,
+        },
+        {
+          path: '/projects/:projectId/sheets/:sheetId',
+          loader: async () => {
+            await detail
+            return null
+          },
+          element: <p>DEMO 明細已載入</p>,
+        },
+      ],
+      { initialEntries: [base] },
+    )
+    render(<RouterProvider router={router} />)
+    try {
+      await screen.findAllByRole('table')
+      const search =
+        screen.getByPlaceholderText('分項名稱、檢查表、位置、送貨單號')
+      fireEvent.change(search, { target: { value: 'DEMO 尚未送出的搜尋' } })
+      const link = document.querySelector<HTMLAnchorElement>(
+        `.sheet-system a[href="${base}/${target.id}"]`,
+      )!
+      fireEvent.click(link)
+      await waitFor(() =>
+        expect(router.state.navigation.location?.pathname).toBe(
+          `${base}/${target.id}`,
+        ),
+      )
+      await new Promise((resolve) => setTimeout(resolve, 320))
+      releaseDetail()
+      await screen.findByText('DEMO 明細已載入')
+      expect(router.state.location.pathname).toBe(`${base}/${target.id}`)
+    } finally {
+      releaseDetail()
+      undo()
+    }
   })
 
   it('審查回歸：離開單頁後再從別處開單，不還原舊清單', async () => {
@@ -858,7 +916,7 @@ describe('SheetListPage', () => {
     )!
     fireEvent.click(link.closest('tr')!.querySelector('input')!)
     fireEvent.click(screen.getByRole('button', { name: /一起派出/ }))
-    const dialog = screen.getByRole('dialog', { name: '派給誰？' })
+    const dialog = screen.getByRole('dialog', { name: '派出 1 張' })
     await within(dialog).findByRole('option', { name: person.name_zh })
     if (epoch !== testEpoch) return
     fireEvent.change(within(dialog).getByLabelText('派給（必填）'), {
@@ -1140,7 +1198,7 @@ describe('SheetListPage', () => {
     )
     expect(chipCount('已完成')).toBe(countRows(allRows, '已完成'))
     expect(document.body.textContent).toContain(
-      `共 ${allRows.length} 張，${countRows(allRows, '待填')} 張待填`,
+      `共 ${allRows.length} 張（含 ${countRows(allRows, '草稿')} 張草稿），${countRows(allRows, '待填')} 張待填`,
     )
     for (const type of ['進料', '施工', '測試'])
       expect(chipCount(type)).toBe(
@@ -1408,7 +1466,7 @@ it.each([false, true])(
     )!
     fireEvent.click(link.closest('tr')!.querySelector('input')!)
     fireEvent.click(screen.getByRole('button', { name: /一起派出/ }))
-    const dialog = screen.getByRole('dialog', { name: '派給誰？' })
+    const dialog = screen.getByRole('dialog', { name: '派出 1 張' })
     await within(dialog).findByRole('option', { name: person.name_zh })
     fireEvent.change(within(dialog).getByLabelText('派給（必填）'), {
       target: { value: person.id },
@@ -1435,3 +1493,17 @@ it.each([false, true])(
     app.restore()
   },
 )
+
+it('清單總張數旁說明含幾張草稿，不改現有統計', async () => {
+  const app = setup(undefined, 'engineer')
+  const count = app.controls
+    .world()
+    .sheets.filter((sheet) => sheet.status === 'DRAFT').length
+  expect(count).toBeGreaterThan(0)
+  const stats = await sheetsApi.stats(PROJECT_ID)
+  await waitFor(() =>
+    expect(screen.getByText('現在：').parentElement).toHaveTextContent(
+      `共 ${stats.total} 張（含 ${count} 張草稿）`,
+    ),
+  )
+})

@@ -261,7 +261,7 @@ function PointStatus({ point }: { point: SheetPoint }) {
       {point.needs_refill
         ? '待重填'
         : point.draft
-          ? '未完整'
+          ? '尚未填齊'
           : result
             ? { PASS: '符合', FAIL: '不符合', NA: '不適用' }[result.outcome]
             : '未填'}

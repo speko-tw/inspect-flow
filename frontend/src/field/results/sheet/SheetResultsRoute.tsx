@@ -1,3 +1,4 @@
+import { validateDateInputs } from '../../../ui/OptionalDateInput'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { matchPath, useLocation, useNavigate } from 'react-router'
 
@@ -8,7 +9,7 @@ import { BackLink } from '../../../layout/BackLink'
 import { SESSION_EXPIRED_EVENT } from '../../../http'
 import { ROUTES, routePath } from '../../../routes'
 import type { CompleteBody } from '../../../sheets'
-import { ConfirmBox } from '../../../ui/ConfirmBox'
+import { PortalConfirm } from '../../../ui/PortalConfirm'
 import { Notice } from '../../../ui/Notice'
 import {
   UnsavedLeaveBox,
@@ -29,6 +30,7 @@ import {
   answerFrom,
   completionBody,
   remaining,
+  readyAnswer,
   standardText,
   taiwanToday,
 } from './answer'
@@ -39,6 +41,7 @@ import { SheetPointList } from './SheetPointList'
 import { SheetReview, sheetPrecheckGuidance } from './SheetReview'
 import { useSheetFlow, type SheetFlow } from './useSheetFlow'
 import { SheetFlowActions } from './SheetFlowActions'
+import { CompletionFields } from './CompletionFields'
 import { SheetConflict } from './SheetConflict'
 import { SheetPhotoSection } from './SheetPhotoSection'
 import './sheet-flow.css'
@@ -53,6 +56,7 @@ export default function SheetResultsRoute({ taskId }: { taskId: string }) {
       key={`${user.id}:${taskId}`}
       taskId={taskId}
       ownerId={user.id}
+      ownerName={user.name_zh ?? user.username ?? '目前登入者'}
     />
   )
 }
@@ -61,9 +65,11 @@ export default function SheetResultsRoute({ taskId }: { taskId: string }) {
 function OwnedSheetResults({
   taskId,
   ownerId,
+  ownerName,
 }: {
   taskId: string
   ownerId: string
+  ownerName: string
 }) {
   const flow = useSheetFlow(taskId, ownerId)
   const [cameraWasInterrupted] = useState(() => cameraWasRebuilt(taskId))
@@ -102,6 +108,7 @@ function OwnedSheetResults({
       taskId={taskId}
       flow={{ ...flow, sheet: flow.sheet }}
       cameraWasInterrupted={cameraWasInterrupted}
+      ownerName={ownerName}
     />
   )
 }
@@ -111,10 +118,12 @@ function SheetWork({
   taskId,
   flow,
   cameraWasInterrupted,
+  ownerName,
 }: {
   taskId: string
   flow: SheetFlow & { sheet: NonNullable<SheetFlow['sheet']> }
   cameraWasInterrupted: boolean
+  ownerName: string
 }) {
   const {
     sheet,
@@ -129,6 +138,7 @@ function SheetWork({
     check,
     precheck,
     reloadAfterPhoto,
+    confirmPoint,
   } = flow
   const location = useLocation()
   const navigate = useNavigate()
@@ -142,7 +152,7 @@ function SheetWork({
   const pointId = listOpen ? undefined : fill?.params.pointId
   const point = sheet?.points.find((p) => p.point_id === pointId)
   const value = point
-    ? (edits[point.point_id]?.value ?? answerFrom(point))
+    ? (edits[point.point_id]?.value ?? flow.answerFor(point))
     : null
   const pointEdit = point ? edits[point.point_id] : undefined
   const pointHasUnsavedChanges = Boolean(
@@ -185,7 +195,12 @@ function SheetWork({
       if (document.visibilityState === 'hidden') saveBackground.current()
     }
     document.addEventListener('visibilitychange', hidden)
-    return () => document.removeEventListener('visibilitychange', hidden)
+    const closing = () => saveBackground.current()
+    window.addEventListener('pagehide', closing)
+    return () => {
+      document.removeEventListener('visibilitychange', hidden)
+      window.removeEventListener('pagehide', closing)
+    }
   }, [])
   const [photos, setPhotos] = useState<FieldPhoto[]>([])
   const [photoHost, setPhotoHost] = useState<HTMLElement | null>(null)
@@ -321,13 +336,19 @@ function SheetWork({
         })(),
     )
   }
-  function safelyGoPoint(nextId: string, path?: string) {
+  function safelyGoPoint(
+    nextId: string,
+    path?: string,
+    confirmCurrent = false,
+  ) {
+    if (pointId) flow.confirmPoint(pointId, confirmCurrent)
     void flow.run(async () => {
       if (await flow.persistAll())
         guard.allowNavigation(() => goPoint(nextId, path))
     })
   }
   function openPointList() {
+    if (pointId) flow.confirmPoint(pointId)
     void flow.run(async () => {
       if (await flow.persistAll()) {
         const params = new URLSearchParams(location.search)
@@ -342,15 +363,47 @@ function SheetWork({
   }
   const uploaded = useCallback(() => {
     setSessionPaused(false)
+    if (pointId) confirmPoint(pointId)
     reloadAfterPhoto()
-  }, [reloadAfterPhoto])
+  }, [reloadAfterPhoto, confirmPoint, pointId])
 
   const editable =
     sheet.status === 'IN_PROGRESS' &&
     sheet.project_lifecycle_state === 'ACTIVE' &&
     sheet.allowed_actions.includes('fill') &&
     sheet.points.length > 0
-  const left = remaining(sheet)
+  // 正式統計仍由後端決定；填寫預覽包含已暫存但尚未確認的完整輸入。
+  const liveComplete = sheet.points.filter((row) => {
+    const preview =
+      edits[row.point_id]?.value ?? (row.draft ? answerFrom(row) : null)
+    if (preview) return readyAnswer(row, preview, sheet)
+    return (
+      row.result &&
+      !row.needs_refill &&
+      readyAnswer(row, answerFrom(row), sheet)
+    )
+  }).length
+  const unconfirmed = new Set(flow.unconfirmedPointIds())
+  const actionSaving = flow.foregroundSaving
+  const unconfirmedReady = sheet.points.filter(
+    (row) =>
+      unconfirmed.has(row.point_id) &&
+      readyAnswer(row, edits[row.point_id]?.value ?? answerFrom(row), sheet),
+  ).length
+  // 填寫頁即時反映剛填齊的最後一項；清單頁與完成前檢視和正式統計一致，
+  // 填齊但尚未確認的項目不算完成，避免清單先顯示剩 0 項、下一頁才變 1 項。
+  const displayComplete = review
+    ? sheet.progress.complete_count
+    : list
+      ? liveComplete - unconfirmedReady
+      : liveComplete
+  const left = Math.max(0, sheet.progress.point_count - displayComplete)
+  const currentReady = Boolean(
+    point && value && readyAnswer(point, value, sheet),
+  )
+  const nextPoint = point
+    ? sheet.points[sheet.points.indexOf(point) + 1]
+    : undefined
   const lastPhoto = photos.find(
     (photo) =>
       photo.id === sheet.last_photo?.id &&
@@ -361,6 +414,7 @@ function SheetWork({
   )
 
   function saveLeave() {
+    if (pointId) flow.confirmPoint(pointId)
     void flow.run(async () => {
       if (!(await flow.persistAll())) return
       const latest = await reload()
@@ -384,11 +438,21 @@ function SheetWork({
     })
   }
   function finishPath() {
+    if (pointId) flow.confirmPoint(pointId, true)
     void flow.run(async () => {
       if (!(await flow.persistAll())) return
       const latest = await reload()
       if (!latest || flow.hasEdits()) {
         flow.setNotice('你後來的新輸入仍保留，請再儲存一次。')
+        return
+      }
+      if (flow.unconfirmedPointIds().length) {
+        flow.setNotice('請先逐項確認草稿，再完成這張單。')
+        guard.allowNavigation(() =>
+          navigate(
+            routePath(ROUTES.fieldSheetReview, { id: taskId }) + returnSearch,
+          ),
+        )
         return
       }
       const checked = await flow.precheck()
@@ -425,12 +489,36 @@ function SheetWork({
         )
     })
   }
+  function changeCompletion(next: CompleteBody) {
+    if (next.inspection_date !== completion.inspection_date)
+      dateTouched.current = true
+    setCompletion(next)
+  }
   function requestFinish() {
+    if (
+      !validateDateInputs(document.querySelector('.sheet-completion-inputs'))
+    )
+      return
     if (flow.blockPendingComparison()) return
-    if (!check?.ready || remaining(sheet) > 0) {
+    if (
+      !check?.ready ||
+      remaining(sheet) > 0 ||
+      flow.unconfirmedPointIds().length
+    ) {
       finishPath()
       return
     }
+    if (validCompletion()) {
+      // 確認框顯示的日期就是送出的日期；跨午夜也不能悄悄換成另一天。
+      dateTouched.current = true
+      setConfirming(true)
+    }
+  }
+  function validCompletion() {
+    if (
+      !validateDateInputs(document.querySelector('.sheet-completion-inputs'))
+    )
+      return false
     const invalid: Record<string, string> = {}
     if (
       !completion.inspection_date ||
@@ -453,9 +541,10 @@ function SheetWork({
     }
     flow.setErrors(invalid)
     if (Object.keys(invalid).length) flow.setError('請檢查標示的欄位。')
-    else setConfirming(true)
+    return Object.keys(invalid).length === 0
   }
   function finish() {
+    if (!validCompletion()) return
     void flow.run(async () => {
       if (flow.blockPendingComparison()) {
         setConfirming(false)
@@ -469,6 +558,12 @@ function SheetWork({
       if (flow.hasEdits()) {
         flow.setError('還有新輸入尚未保存，請回到該項儲存後再完成。')
         setConfirming(false)
+        return
+      }
+      await reload()
+      if (flow.unconfirmedPointIds().length) {
+        setConfirming(false)
+        flow.setNotice('請先逐項確認草稿，再完成這張單。')
         return
       }
       const latest = await flow.precheck()
@@ -487,16 +582,12 @@ function SheetWork({
         if (first) guard.allowNavigation(() => goPoint(first.point_id))
         return
       }
+      if (check && latest.summary.fail_count !== check.summary.fail_count) {
+        flow.setNotice('不符合項目數已更新，請再確認一次完成資訊。')
+        return
+      }
       try {
-        await flow.complete(
-          taskId,
-          completionBody({
-            ...completion,
-            inspection_date: dateTouched.current
-              ? completion.inspection_date
-              : taiwanToday(),
-          }),
-        )
+        await flow.complete(taskId, completionBody(completion))
       } catch (cause) {
         setConfirming(false)
         throw cause
@@ -504,17 +595,25 @@ function SheetWork({
       setConfirming(false)
       // 完成成功是權威，GET 失敗也不能再次開放填寫。
       guard.allowNavigation(() =>
-        navigate(back, {
-          state: {
-            restoreList: true,
-            notice:
-              `已完成查驗：${sheet.name}` +
-              (latest.summary.fail_count > 0
-                ? `。有 ${latest.summary.fail_count} 項不符合，` +
-                  '已登記為缺失，請工程師處理。'
-                : ''),
+        navigate(
+          (() => {
+            const params = new URLSearchParams(returnSearch)
+            for (const key of ['q', 'floor', 'view']) params.delete(key)
+            return `${ROUTES.fieldTasks.path}${params.size ? `?${params}` : ''}`
+          })(),
+          {
+            state: {
+              restoreList: false,
+              sheetCompleted: { id: sheet.id, name: sheet.name },
+              notice:
+                `已完成查驗：${sheet.name}` +
+                (latest.summary.fail_count > 0
+                  ? `。有 ${latest.summary.fail_count} 項不符合，` +
+                    '已登記為缺失，請工程師處理。'
+                  : ''),
+            },
           },
-        }),
+        ),
       )
     })
   }
@@ -563,8 +662,8 @@ function SheetWork({
           </p>
           {!point && (
             <p className="sheet-progress">
-              已填齊 {sheet.progress.complete_count}／
-              {sheet.progress.point_count} 項，還要補 {left} 項
+              已填齊 {displayComplete}／{sheet.progress.point_count} 項，還要補{' '}
+              {left} 項
             </p>
           )}
         </header>
@@ -592,6 +691,14 @@ function SheetWork({
           </div>
         )}
         <SheetConflict flow={flow} />
+        {editable && (list || review) && unconfirmed.size > 0 && (
+          <Notice variant="warning" autoReveal={false}>
+            <p>這 {unconfirmed.size} 項還沒確認</p>
+            <p>
+              草稿已保留，請按該項的「去確認」看過內容；不會自動當成正式結果。
+            </p>
+          </Notice>
+        )}
         {!editable && sheet.points.length > 0 && (
           <Notice variant="warning">
             目前不能填寫這張查驗單。
@@ -611,9 +718,11 @@ function SheetWork({
               <div className="sheet-point-topline">
                 <p>
                   第 {point.sequence}／{sheet.progress.point_count} 項 · 已填齊{' '}
-                  {sheet.progress.complete_count} 項
+                  {displayComplete} 項
+                  {unconfirmedReady > 0 &&
+                    `（其中 ${unconfirmedReady} 項還沒確認）`}
                 </p>
-                <Button disabled={saving} onClick={openPointList}>
+                <Button disabled={actionSaving} onClick={openPointList}>
                   項目清單
                 </Button>
               </div>
@@ -626,10 +735,15 @@ function SheetWork({
               {point.instruction && <p>{point.instruction}</p>}
               {pointHasUnsavedChanges ? (
                 <Notice variant="info" autoReveal={false}>
-                  這一項還沒存
+                  <span>這一項還沒存</span>
+                  <span>
+                    輸入會先暫存；離開欄位或按下一項、完成查驗時才確認。
+                  </span>
                 </Notice>
               ) : point.draft ? (
-                <Notice autoReveal={false}>已暫存</Notice>
+                <Notice autoReveal={false}>
+                  <span>已暫存</span>，這一項還沒確認。
+                </Notice>
               ) : null}
               <SheetPhotoSection
                 photos={photos}
@@ -638,7 +752,7 @@ function SheetWork({
                 capture={capture}
                 groupId={groupId}
                 editable={editable}
-                saving={saving}
+                saving={actionSaving}
                 lastPhoto={lastPhoto}
                 undoPhoto={undoPhoto}
                 setUndoPhoto={setUndoPhoto}
@@ -659,43 +773,40 @@ function SheetWork({
                     >
                       <Button
                         disabled={
-                          saving || sheet.points[0]?.point_id === pointId
+                          actionSaving || sheet.points[0]?.point_id === pointId
                         }
                         onClick={() => {
                           const previous =
                             sheet.points[sheet.points.indexOf(point) - 1]
-                          if (previous) safelyGoPoint(previous.point_id)
+                          if (previous)
+                            safelyGoPoint(previous.point_id, undefined, false)
                         }}
                       >
                         上一項
                       </Button>
-                      {sheet.points.indexOf(point) + 1 <
-                        sheet.points.length && (
-                        <Button
-                          disabled={saving || !editable || conflict}
-                          onClick={() =>
-                            void flow.run(async () => {
-                              if (await flow.persist(point.point_id))
-                                guard.allowNavigation(() =>
-                                  goPoint(
-                                    sheet.points[
-                                      sheet.points.indexOf(point) + 1
-                                    ]!.point_id,
-                                  ),
-                                )
-                            })
-                          }
-                        >
-                          下一項
-                        </Button>
-                      )}
+                      {sheet.points.indexOf(point) + 1 < sheet.points.length &&
+                        !currentReady && (
+                          <Button
+                            disabled={actionSaving || !editable || conflict}
+                            onClick={() =>
+                              safelyGoPoint(
+                                sheet.points[sheet.points.indexOf(point) + 1]!
+                                  .point_id,
+                                undefined,
+                                true,
+                              )
+                            }
+                          >
+                            下一項
+                          </Button>
+                        )}
                     </nav>
                   }
                   value={value}
                   errors={pointErrors}
-                  onChange={(next) => {
+                  onChange={(next, intent) => {
                     skipErrorFocus.current = true
-                    flow.update(point.point_id, next)
+                    flow.update(point.point_id, next, intent)
                   }}
                 />
               </fieldset>
@@ -706,7 +817,7 @@ function SheetWork({
           <>
             <SheetPointList
               sheet={sheet}
-              disabled={saving || !editable}
+              disabled={actionSaving || !editable}
               open={safelyGoPoint}
               bulkNa={(ids) =>
                 void flow.run(async () => {
@@ -743,13 +854,11 @@ function SheetWork({
             sheet={sheet}
             check={check}
             errors={errors}
-            disabled={saving || confirming || !editable}
+            disabled={actionSaving || confirming || !editable}
             value={completion}
-            onChange={(next) => {
-              if (next.inspection_date !== completion.inspection_date)
-                dateTouched.current = true
-              setCompletion(next)
-            }}
+            onChange={changeCompletion}
+            hideCompletionFields={confirming}
+            inspectorName={ownerName}
             open={safelyGoPoint}
             retry={() =>
               void flow.run(async () => {
@@ -759,7 +868,8 @@ function SheetWork({
           />
         )}
         {confirming && (
-          <ConfirmBox
+          <PortalConfirm
+            portalClassName="sheet-completion-dialog"
             title="確認完成這張查驗單？"
             confirmLabel="確認完成查驗"
             cancelLabel="取消"
@@ -767,19 +877,40 @@ function SheetWork({
             onCancel={() => setConfirming(false)}
             onConfirm={finish}
           >
+            <CompletionFields
+              sheetId={sheet.id}
+              value={completion}
+              onChange={changeCompletion}
+              errors={errors}
+              disabled={saving}
+              inspectorName={ownerName}
+            />
+            <p>照片 {sheet.photo_count} 張</p>
+            <p>不符合 {check?.summary.fail_count ?? 0} 項</p>
+            {notice === '不符合項目數已更新，請再確認一次完成資訊。' && (
+              <Notice variant="warning" autoReveal={false}>
+                {notice}
+              </Notice>
+            )}
             <p>完成後判定與嚴重度不能直接改；其他修改會留下更正紀錄。</p>
             <p>
               {check?.summary.fail_count
                 ? `這張單有 ${check.summary.fail_count} 項不符合，完成後會標示「有缺失」。`
                 : '這張單沒有不符合項目。'}
             </p>
-          </ConfirmBox>
+          </PortalConfirm>
         )}
         {editable && (
           <SheetFlowActions
             left={left}
+            currentReady={currentReady}
+            next={
+              nextPoint
+                ? () => safelyGoPoint(nextPoint.point_id, undefined, true)
+                : undefined
+            }
             review={review}
-            saving={saving}
+            saving={actionSaving}
             conflict={conflict}
             confirming={confirming}
             pending={pending}

@@ -1,3 +1,4 @@
+import { OptionalDateInput } from '../../../ui/OptionalDateInput'
 import { keepTogether } from '../../../components/NoBreak'
 import { formatReportDate } from '../format'
 import { Notice } from '../../../ui/Notice'
@@ -198,7 +199,7 @@ export function ReportEventDialog({
             required
             error={keepTogether(dateError)}
           >
-            <Input
+            <OptionalDateInput
               type="date"
               value={date}
               min={minimum ?? undefined}
