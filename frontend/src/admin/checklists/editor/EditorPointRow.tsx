@@ -292,7 +292,12 @@ export function EditorPointRow({
           setMenuOpen(menu.open)
         }}
       >
-        <summary>更多操作</summary>
+        <summary>
+          <span>更多操作</span>
+          <span className="checklist-row-menu__arrow" aria-hidden="true">
+            ▾
+          </span>
+        </summary>
         <div
           className="checklist-icon-actions"
           role="group"

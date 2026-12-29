@@ -614,11 +614,29 @@
   position: relative;
 }
 .checklist-row-menu > summary {
-  cursor: pointer;
-  min-height: 44px;
-  padding-inline: var(--space-3);
   display: flex;
   align-items: center;
+  gap: var(--space-2);
+  min-height: var(--touch-target);
+  padding-inline: var(--space-3);
+  border: 1px solid var(--color-border-control);
+  border-radius: var(--radius-md);
+  background: var(--color-bg-surface);
+  color: var(--color-text-primary);
+  font: inherit;
+  font-weight: 500;
+  line-height: var(--line-height-control);
+  list-style: none;
+  cursor: pointer;
+}
+.checklist-row-menu > summary::-webkit-details-marker {
+  display: none;
+}
+.checklist-row-menu__arrow {
+  display: inline-block;
+}
+.checklist-row-menu[open] > summary .checklist-row-menu__arrow {
+  transform: rotate(180deg);
 }
 .checklist-row-menu[open] .checklist-icon-actions {
   display: flex;

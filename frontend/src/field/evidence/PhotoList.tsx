@@ -190,6 +190,9 @@ export function PhotoList({
                       >
                         <Button
                           variant={compact ? 'text' : undefined}
+                          className={
+                            compact ? 'evidence-photo-modify' : undefined
+                          }
                           aria-label={`修改說明與檢查項目，${photoIdentity(photo)}`}
                           onClick={() => onModify(photo)}
                           type="button"

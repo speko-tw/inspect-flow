@@ -50,6 +50,31 @@ type Confirmation = {
   draftVersion: number | null
 }
 
+type PendingPromotion = {
+  pointId: string
+  value: SheetAnswer
+  resultRevision: number | null
+  draftVersion: number | null
+}
+
+type UnreadableResultWrite = {
+  value: SheetAnswer
+  resultRevision: number | null
+}
+
+function answersMatch(left: SheetAnswer, right: SheetAnswer) {
+  const canonical = (value: SheetAnswer) => {
+    const body = answerBody(value)
+    return JSON.stringify({
+      ...body,
+      measurements: [...(body.measurements ?? [])].sort((a, b) =>
+        a.field_id.localeCompare(b.field_id),
+      ),
+    })
+  }
+  return canonical(left) === canonical(right)
+}
+
 /** SHT-R60～R72：輸入獨立於快照；慢回應只確認它提交的那個輸入版本。 */
 export function useSheetFlow(id: string, ownerId: string) {
   const [sheet, setSheet] = useState<FieldSheetDetail | null>(null)
@@ -63,6 +88,12 @@ export function useSheetFlow(id: string, ownerId: string) {
   const editsRef = useRef<SheetEdits>(edits)
   const retained = useRef(recoverAnswerInputs(id, ownerId))
   const confirmations = useRef<Record<string, Confirmation>>({})
+  const pendingPromotion = useRef<PendingPromotion | null>(null)
+  const activePointId = useRef<string | null>(null)
+  const unreadableResultWrites = useRef(
+    new Map<string, UnreadableResultWrite>(),
+  )
+  const backgroundConflictPointIds = useRef<string[]>([])
   const composing = useRef(new Set<string>())
   const composingTargets = useRef(new Map<string, Element>())
   const editedThisVisit = useRef(new Set<string>())
@@ -82,15 +113,30 @@ export function useSheetFlow(id: string, ownerId: string) {
   const [notice, setNotice] = useState('')
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [conflict, setConflict] = useState(false)
-  const [draftConflictPointId, setDraftConflictPointId] = useState<
+  const [draftConflictPointId, setDraftConflictPointIdState] = useState<
     string | null
   >(null)
+  const draftConflictPointIdRef = useRef<string | null>(null)
+  const setDraftConflictPointId = (pointId: string | null) => {
+    draftConflictPointIdRef.current = pointId
+    setDraftConflictPointIdState(pointId)
+  }
   const [draftConflictSource, setDraftConflictSource] = useState<
     'result' | 'draft'
   >('result')
   const [comparisonAttempt, setComparisonAttempt] = useState(0)
   const [comparison, setComparison] = useState<FieldSheetDetail | null>(null)
   const [check, setCheck] = useState<CompletionCheck | null>(null)
+
+  const replaceEdits = useCallback(
+    (next: SheetEdits) => {
+      editsRef.current = next
+      const stored = rememberEdits(id, ownerId, next)
+      setEdits(next)
+      return stored
+    },
+    [id, ownerId],
+  )
 
   const reload = useCallback(async () => {
     const token = request.current + 1
@@ -100,6 +146,94 @@ export function useSheetFlow(id: string, ownerId: string) {
       resultsApi.list(id),
     ])
     if (!alive.current || token !== request.current) return null
+    const previous = sheetRef.current
+    const replacedDrafts: Array<{
+      pointId: string
+      value: SheetAnswer
+      baseline: SheetAnswer
+      resultRevision: number | null
+      draftVersion: number | null
+    }> = []
+    if (previous) {
+      for (const oldPoint of previous.points) {
+        const fresh = next.points.find(
+          (point) => point.point_id === oldPoint.point_id,
+        )
+        if (
+          !fresh?.result ||
+          fresh.draft ||
+          editsRef.current[oldPoint.point_id]
+        )
+          continue
+        const unreadableWrite = unreadableResultWrites.current.get(
+          oldPoint.point_id,
+        )
+        if (unreadableWrite) {
+          if (answersMatch(unreadableWrite.value, answerFrom(fresh))) {
+            unreadableResultWrites.current.delete(oldPoint.point_id)
+            continue
+          }
+          if (fresh.result.revision === unreadableWrite.resultRevision)
+            continue
+          replacedDrafts.push({
+            pointId: oldPoint.point_id,
+            value: unreadableWrite.value,
+            baseline: oldPoint.result
+              ? answerFrom({ ...oldPoint, draft: null })
+              : unreadableWrite.value,
+            resultRevision: unreadableWrite.resultRevision,
+            draftVersion: oldPoint.draft?.version ?? null,
+          })
+          unreadableResultWrites.current.delete(oldPoint.point_id)
+          continue
+        }
+        if (
+          !oldPoint.draft ||
+          oldPoint.draft.saved_by.id !== ownerId ||
+          (oldPoint.result?.revision ?? null) === fresh.result.revision ||
+          answersMatch(answerFrom(oldPoint), answerFrom(fresh))
+        )
+          continue
+        replacedDrafts.push({
+          pointId: oldPoint.point_id,
+          value: answerFrom(oldPoint),
+          baseline: oldPoint.result
+            ? answerFrom({ ...oldPoint, draft: null })
+            : answerFrom(oldPoint),
+          resultRevision: oldPoint.result?.revision ?? null,
+          draftVersion: oldPoint.draft.version,
+        })
+      }
+    }
+    if (replacedDrafts.length > 0) {
+      const nextEdits = { ...editsRef.current }
+      const nextRetained = { ...retained.current }
+      for (const conflict of replacedDrafts) {
+        if (nextEdits[conflict.pointId]) continue
+        nextEdits[conflict.pointId] = {
+          value: conflict.value,
+          baseline: conflict.baseline,
+          generation: 1,
+          resultRevision: conflict.resultRevision,
+          draftVersion: conflict.draftVersion,
+        }
+        nextRetained[conflict.pointId] = conflict.value
+        if (!backgroundConflictPointIds.current.includes(conflict.pointId))
+          backgroundConflictPointIds.current.push(conflict.pointId)
+      }
+      replaceEdits(nextEdits)
+      retained.current = nextRetained
+      rememberAnswerInputs(id, ownerId, nextRetained)
+      if (backgroundConflictPointIds.current.length > 0) {
+        setComparison(next)
+        setDraftConflictSource('result')
+        setComparisonAttempt(0)
+        setConflict(false)
+        setError('')
+        if (!draftConflictPointIdRef.current)
+          setDraftConflictPointId(backgroundConflictPointIds.current[0]!)
+      }
+    }
     // 沒有伺服器草稿就不存在草稿基準；未送輸入仍保留自己的 resultRevision。
     const bases = { ...draftBaseRevisions.current }
     for (const point of next.points) {
@@ -107,7 +241,11 @@ export function useSheetFlow(id: string, ownerId: string) {
     }
     draftBaseRevisions.current = bases
     rememberDraftBaseRevisions(id, ownerId, bases)
-    if (next.status !== 'IN_PROGRESS') {
+    if (
+      next.status !== 'IN_PROGRESS' &&
+      Object.keys(editsRef.current).length === 0 &&
+      backgroundConflictPointIds.current.length === 0
+    ) {
       retained.current = {}
       rememberAnswerInputs(id, ownerId, {})
       confirmations.current = {}
@@ -118,7 +256,7 @@ export function useSheetFlow(id: string, ownerId: string) {
     setSheet(next)
     setGroups(result.items)
     return next
-  }, [id, ownerId])
+  }, [id, ownerId, replaceEdits])
 
   // 儲存／離開的 GET 不被連續照片通知搶走；操作結束後合併重讀一次。
   const reloadAfterPhoto = useCallback(() => {
@@ -161,13 +299,6 @@ export function useSheetFlow(id: string, ownerId: string) {
       photoReloadTimer.current = null
     }
   }, [reload])
-
-  function replaceEdits(next: SheetEdits) {
-    editsRef.current = next
-    const stored = rememberEdits(id, ownerId, next)
-    setEdits(next)
-    return stored
-  }
 
   function rememberDraftBase(
     pointId: string,
@@ -425,7 +556,18 @@ export function useSheetFlow(id: string, ownerId: string) {
         }
         if (cause.code?.includes('conflict')) {
           setConflict(true)
-          setError('內容剛被其他人改過。你填的內容還在，請先看過目前內容。')
+          const conflictPointId =
+            pendingPromotion.current?.pointId ?? activePointId.current
+          const hasRetainedInput = Boolean(
+            conflictPointId &&
+            (pendingPromotion.current?.pointId === conflictPointId ||
+              editsRef.current[conflictPointId]),
+          )
+          setError(
+            hasRetainedInput
+              ? '內容剛被其他人改過。你填的內容還在，請先看過目前內容。'
+              : '內容剛被其他人改過，請重新讀取目前內容。',
+          )
         } else {
           setError('查驗單或專案目前無法修改。輸入仍保留，請聯絡專案經理。')
         }
@@ -479,13 +621,29 @@ export function useSheetFlow(id: string, ownerId: string) {
         cause.status === 409 &&
         cause.code?.includes('conflict')
       ) {
+        const conflictPointId =
+          pendingPromotion.current?.pointId ??
+          activePointId.current ??
+          undefined
         await reloadConflict(
           cause.code?.startsWith('result_draft') ? 'draft' : 'result',
+          conflictPointId,
         ).catch(() => {
-          setError('內容已變動，但目前讀不到。輸入仍保留，請重新讀取內容。')
+          if (conflictPointId) setDraftConflictPointId(conflictPointId)
+          const hasRetainedInput = Boolean(
+            conflictPointId &&
+            (pendingPromotion.current?.pointId === conflictPointId ||
+              editsRef.current[conflictPointId]),
+          )
+          setError(
+            hasRetainedInput
+              ? '內容已變動，但目前讀不到。輸入仍保留，請重新讀取內容。'
+              : '內容已變動，但目前讀不到。請重新讀取內容。',
+          )
         })
-      }
+      } else pendingPromotion.current = null
     } finally {
+      activePointId.current = null
       busy.current = false
       backgroundRun.current = false
       const next = queuedAction.current
@@ -554,7 +712,18 @@ export function useSheetFlow(id: string, ownerId: string) {
     // 有人在途中又輸入了新內容就保留它，其餘視為已送達。
     if (latest && latest.generation === generation) delete next[pointId]
     replaceEdits(next)
-    if (complete) clearDraftBase(pointId)
+    if (complete) {
+      clearDraftBase(pointId)
+      if (!editsRef.current[pointId]) {
+        const previous = sheetRef.current?.points.find(
+          (row) => row.point_id === pointId,
+        )
+        unreadableResultWrites.current.set(pointId, {
+          value,
+          resultRevision: previous?.result?.revision ?? null,
+        })
+      }
+    }
     let fresh: FieldSheetDetail | null
     try {
       fresh = await reload()
@@ -562,6 +731,7 @@ export function useSheetFlow(id: string, ownerId: string) {
       setNotice('已儲存，但清單尚未更新。請重新載入後再繼續。')
       return false
     }
+    unreadableResultWrites.current.delete(pointId)
     const kept = editsRef.current[pointId]
     if (kept && fresh) {
       const point = fresh.points.find((row) => row.point_id === pointId)
@@ -609,6 +779,7 @@ export function useSheetFlow(id: string, ownerId: string) {
     const current = sheetRef.current
     const point = current?.points.find((p) => p.point_id === pointId)
     if (!point || !current || conflict) return false
+    activePointId.current = pointId
     const edit = editsRef.current[pointId]
     if (!draftOnly && confirmCurrent) confirmPoint(pointId)
     const confirmed = isConfirmed(point, edit?.value ?? answerFrom(point))
@@ -746,6 +917,13 @@ export function useSheetFlow(id: string, ownerId: string) {
     // 改重讀該單；不說失敗，也不再送一次。
     let unreadable = false
     let saved: ResultOut | DraftOut | null = null
+    if (promoteDraft)
+      pendingPromotion.current = {
+        pointId,
+        value,
+        resultRevision: point.result?.revision ?? null,
+        draftVersion: point.draft?.version ?? null,
+      }
     try {
       const response = complete
         ? await resultsApi.put(id, pointId, {
@@ -772,9 +950,13 @@ export function useSheetFlow(id: string, ownerId: string) {
       unreadable = true
     }
     if (unreadable) {
+      if (pendingPromotion.current?.pointId === pointId)
+        pendingPromotion.current = null
       delete confirmations.current[pointId]
       return settleUnreadableWrite(pointId, value, complete, generation)
     }
+    if (pendingPromotion.current?.pointId === pointId)
+      pendingPromotion.current = null
     const updated = complete
       ? {
           ...point,
@@ -867,6 +1049,7 @@ export function useSheetFlow(id: string, ownerId: string) {
     pointId: string,
     choice: 'result' | 'draft',
   ) {
+    activePointId.current = pointId
     const current = sheetRef.current
     const point = current?.points.find((row) => row.point_id === pointId)
     if (!current || !point) {
@@ -936,6 +1119,8 @@ export function useSheetFlow(id: string, ownerId: string) {
       const edits = { ...editsRef.current }
       delete edits[pointId]
       replaceEdits(edits)
+      if (pendingPromotion.current?.pointId === pointId)
+        pendingPromotion.current = null
       if (keepServerDraft || (choice === 'draft' && !chosenIsComplete))
         rememberDraftBase(pointId, point.result?.revision ?? null)
       else clearDraftBase(pointId)
@@ -946,7 +1131,19 @@ export function useSheetFlow(id: string, ownerId: string) {
       setComparison(null)
       setNotice('')
       setError('')
+      backgroundConflictPointIds.current =
+        backgroundConflictPointIds.current.filter((id) => id !== pointId)
       await reload()
+      const nextConflictPointId = backgroundConflictPointIds.current.find(
+        (id) => editsRef.current[id],
+      )
+      if (nextConflictPointId) {
+        setComparison(sheetRef.current)
+        setDraftConflictSource('result')
+        setDraftConflictPointId(nextConflictPointId)
+      } else {
+        setDraftConflictPointId(null)
+      }
     } catch (cause) {
       if (cause instanceof HttpError && cause.status === 409) {
         const latest = await reload()
@@ -1000,23 +1197,114 @@ export function useSheetFlow(id: string, ownerId: string) {
     await reload()
   }
 
-  async function reloadConflict(source: 'result' | 'draft' = 'result') {
+  async function reloadConflict(
+    source: 'result' | 'draft' = 'result',
+    requestedPointId?: string,
+  ) {
     setDraftConflictSource(source)
+    const promotion = pendingPromotion.current
+    const pointId =
+      requestedPointId ??
+      promotion?.pointId ??
+      activePointId.current ??
+      draftConflictPointId ??
+      Object.keys(editsRef.current)[0]
+    if (
+      promotion &&
+      pointId === promotion.pointId &&
+      !editsRef.current[pointId]
+    ) {
+      const previous = sheetRef.current?.points.find(
+        (row) => row.point_id === pointId,
+      )
+      const value = promotion.value
+      const next = {
+        ...editsRef.current,
+        [pointId]: {
+          value,
+          baseline: previous ? answerFrom(previous) : value,
+          generation: 1,
+          resultRevision: promotion.resultRevision,
+          draftVersion: promotion.draftVersion,
+        },
+      }
+      replaceEdits(next)
+      retained.current = { ...retained.current, [pointId]: value }
+      rememberAnswerInputs(id, ownerId, retained.current)
+    }
     const latest = await reload()
     if (latest) {
+      const freshPoint = latest.points.find((row) => row.point_id === pointId)
+      const retainedValue =
+        (pointId ? editsRef.current[pointId]?.value : undefined) ??
+        (promotion?.pointId === pointId ? promotion.value : undefined)
+      if (
+        pointId &&
+        retainedValue &&
+        freshPoint?.result &&
+        !freshPoint.draft &&
+        answersMatch(retainedValue, answerFrom({ ...freshPoint, draft: null }))
+      ) {
+        const nextEdits = { ...editsRef.current }
+        delete nextEdits[pointId]
+        replaceEdits(nextEdits)
+        const nextRetained = { ...retained.current }
+        delete nextRetained[pointId]
+        retained.current = nextRetained
+        rememberAnswerInputs(id, ownerId, nextRetained)
+        clearDraftBase(pointId)
+        if (pendingPromotion.current?.pointId === pointId)
+          pendingPromotion.current = null
+        backgroundConflictPointIds.current =
+          backgroundConflictPointIds.current.filter((id) => id !== pointId)
+        const nextConflictPointId = backgroundConflictPointIds.current.find(
+          (id) => editsRef.current[id],
+        )
+        if (nextConflictPointId) {
+          setDraftConflictSource('result')
+          setDraftConflictPointId(nextConflictPointId)
+          setComparison(latest)
+        } else {
+          setDraftConflictPointId(null)
+          setComparison(null)
+        }
+        setConflict(false)
+        setError('')
+        setNotice('')
+        return
+      }
       setComparison(latest)
       // 重讀不是採用：保留輸入時的兩個版本，重建後仍須明確選擇。
       setConflict(false)
-      const pointId = Object.keys(editsRef.current)[0] ?? draftConflictPointId
       if (pointId) {
         const point = latest.points.find((row) => row.point_id === pointId)
+        const promotedEdit = promotion && editsRef.current[pointId]
+        if (point && promotedEdit && pointId === promotion.pointId) {
+          replaceEdits({
+            ...editsRef.current,
+            [pointId]: {
+              ...promotedEdit,
+              baseline: answerFrom(point),
+              resultRevision: point.result?.revision ?? null,
+              draftVersion: point.draft?.version ?? null,
+            },
+          })
+        }
         if (point?.draft)
           rememberDraftBase(pointId, point.result?.revision ?? null)
         else clearDraftBase(pointId)
         setDraftConflictPointId(pointId)
       }
       setError('')
-      setNotice('已讀取目前內容。你填的內容還在，請選一份再繼續。')
+      const hasRetainedInput = Boolean(
+        pointId &&
+        (promotion?.pointId === pointId || editsRef.current[pointId]),
+      )
+      setNotice(
+        hasRetainedInput
+          ? '已讀取目前內容。你填的內容還在，請選一份再繼續。'
+          : '已讀取目前內容，請核對後再繼續。',
+      )
     }
   }
 
@@ -1093,6 +1381,7 @@ export function useSheetFlow(id: string, ownerId: string) {
   }, [sheet, edits, saving, conflict, draftConflictPointId, activity])
 
   return {
+    ownerId,
     sheet,
     groups,
     edits,
