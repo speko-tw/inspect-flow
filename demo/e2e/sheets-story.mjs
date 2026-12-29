@@ -478,8 +478,19 @@ try {
     await search.fill(manyTwo)
     await targetLink.click()
     await detailNavigation
-    await page.waitForLoadState('networkidle')
-    await page.getByRole('heading', { name: manyTwo }).waitFor()
+    await page
+      .getByRole('heading', { name: manyTwo })
+      .waitFor({ state: 'visible' })
+    // SPA 網路閒置不代表明細可用；等本單檢查表內容就緒後再驗網址。
+    await page
+      .getByText('給水管試壓檢查', { exact: true })
+      .waitFor({ state: 'visible' })
+    await page
+      .getByRole('tab', { name: '檢查項目（2）', exact: true })
+      .waitFor({ state: 'visible' })
+    await page
+      .getByRole('tabpanel', { name: '檢查項目', exact: true })
+      .waitFor({ state: 'visible' })
     assert.equal(
       new URL(page.url()).pathname,
       targetPath,
