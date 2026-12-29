@@ -942,7 +942,6 @@ describe('本頁目錄點擊鎖定（SUP-R45）', () => {
       new MouseEvent('click', { bubbles: true, button: 0, cancelable: true }),
     )
     fireEvent.keyDown(window, { key: 'PageUp' })
-    await waitFor(() => expect(window.location.hash || 'x').toBeTruthy())
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 50))
     })
@@ -951,8 +950,10 @@ describe('本頁目錄點擊鎖定（SUP-R45）', () => {
       await new Promise((resolve) => setTimeout(resolve, 150))
     })
     update()
-    expect(links.at(-1)).toHaveAttribute('aria-current', 'location')
-    expect(current(toc)).toHaveLength(1)
+    await waitFor(() => {
+      expect(links.at(-1)).toHaveAttribute('aria-current', 'location')
+      expect(current(toc)).toHaveLength(1)
+    })
   })
 
   it('點目錄連結本身的滑鼠按下與 Enter 不算使用者捲動', async () => {
