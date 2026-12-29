@@ -294,6 +294,9 @@ export function useSheetFlow(id: string, ownerId: string) {
     return () => {
       alive.current = false
       queuedAction.current = null
+      // 換單時作廢進行中的預檢；只需遞增，不讀取舊值。
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+      checkSeq.current++
       request.current++
       if (photoReloadTimer.current) clearTimeout(photoReloadTimer.current)
       photoReloadTimer.current = null
@@ -1178,10 +1181,19 @@ export function useSheetFlow(id: string, ownerId: string) {
     }, true)
   }
 
+  // 預檢的請求版本：較舊的回應不得蓋掉較新的結果，換單也一併作廢。
+  const checkSeq = useRef(0)
+  const checksInFlight = useRef(0)
   const precheck = useCallback(async () => {
-    const latest = await resultsApi.completionCheck(id)
-    if (alive.current) setCheck(latest)
-    return latest
+    const seq = ++checkSeq.current
+    checksInFlight.current += 1
+    try {
+      const latest = await withFieldDeadline(resultsApi.completionCheck(id))
+      if (alive.current && seq === checkSeq.current) setCheck(latest)
+      return latest
+    } finally {
+      checksInFlight.current -= 1
+    }
   }, [id])
 
   /** SHT-R72：每次寫入前核對原登入者，別的分頁換帳號不能送出舊輸入。 */
@@ -1415,6 +1427,7 @@ export function useSheetFlow(id: string, ownerId: string) {
     reloadConflict,
     hasEdits: () => Object.keys(editsRef.current).length > 0,
     precheck,
+    precheckPending: () => checksInFlight.current > 0,
     reloadAfterPhoto,
     bulkNa,
     setError,

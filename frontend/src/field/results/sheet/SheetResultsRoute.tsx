@@ -8,7 +8,7 @@ import { Card } from '../../../components/Card'
 import { BackLink } from '../../../layout/BackLink'
 import { SESSION_EXPIRED_EVENT } from '../../../http'
 import { ROUTES, routePath } from '../../../routes'
-import type { CompleteBody } from '../../../sheets'
+import { SHEETS_REQUEST_TIMEOUT_MS, type CompleteBody } from '../../../sheets'
 import { PortalConfirm } from '../../../ui/PortalConfirm'
 import { Notice } from '../../../ui/Notice'
 import {
@@ -45,6 +45,9 @@ import { CompletionFields } from './CompletionFields'
 import { SheetConflict } from './SheetConflict'
 import { SheetPhotoSection } from './SheetPhotoSection'
 import './sheet-flow.css'
+
+const FINISH_WAIT_NOTICE = '正在確認可否完成…'
+const FINISH_WAIT_FAILED = '無法確認可否完成，請再按一次「完成」。'
 
 type Capture = (target: CaptureTarget, source: CaptureSource) => void
 
@@ -250,17 +253,44 @@ function SheetWork({
 
   const [sessionPaused, setSessionPaused] = useState(false)
   const [confirming, setConfirming] = useState(false)
-  // 預檢還沒回來就按「完成」：等它回來再決定，期間按鈕進行中。
-  const [finishChecking, setFinishChecking] = useState(false)
-  // 換單或離開檢視頁後，舊回應不得再開確認框。
-  const finishEpoch = useRef(0)
+  // 預檢還沒回來就按「完成」：只記下「想完成」的意圖，不另外發請求
+  // （沒有進行中的預檢才補發一次）。預檢結果進到 state 後，由最新一次
+  // render 的狀態重新走 requestFinish，處理後立即清除，只觸發一次。
+  const [finishIntent, setFinishIntent] = useState(false)
+  const intentLive = useRef(false)
+  const noticeRef = useRef(notice)
   useEffect(() => {
-    const epoch = ++finishEpoch.current
+    noticeRef.current = notice
+  })
+  // 清提示只清自己設的那一句，不蓋掉其他提示。
+  function clearOwnNotice() {
+    if (noticeRef.current === FINISH_WAIT_NOTICE) flow.setNotice('')
+  }
+  function endFinishIntent() {
+    intentLive.current = false
+    setFinishIntent(false)
+  }
+  // 換單或離開檢視頁都清除意圖。
+  useEffect(() => {
     return () => {
-      if (finishEpoch.current === epoch) finishEpoch.current += 1
-      setFinishChecking(false)
+      intentLive.current = false
+      setFinishIntent(false)
+      if (noticeRef.current === FINISH_WAIT_NOTICE) flow.setNotice('')
     }
+    // flow.setNotice 為穩定的 state setter。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [taskId, review])
+  // 預檢要有期限：逾時就清除意圖、恢復按鈕並說明，不得永久停用。
+  useEffect(() => {
+    if (!finishIntent) return
+    const timer = window.setTimeout(() => {
+      if (!intentLive.current) return
+      endFinishIntent()
+      flow.setNotice(FINISH_WAIT_FAILED)
+    }, SHEETS_REQUEST_TIMEOUT_MS)
+    return () => window.clearTimeout(timer)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [finishIntent])
   const heading = useRef<HTMLHeadingElement>(null)
   const errorBox = useRef<HTMLDivElement>(null)
   const focusPath = useRef<string | undefined>(undefined)
@@ -511,9 +541,8 @@ function SheetWork({
     )
       return
     if (flow.blockPendingComparison()) return
-    if (finishChecking) return
     if (!check) {
-      void finishAfterPrecheck()
+      startFinishIntent()
       return
     }
     if (
@@ -530,40 +559,37 @@ function SheetWork({
       setConfirming(true)
     }
   }
-  /**
-   * 預檢還沒回來時按「完成」：等回應；通過且沒有缺項就直接開確認框，
-   * 否則照原本的補項流程。回應回來時若已換單、離開檢視頁就什麼都不做。
-   */
-  async function finishAfterPrecheck() {
-    const epoch = finishEpoch.current
-    setFinishChecking(true)
-    flow.setNotice('正在確認可否完成…')
-    let latest: Awaited<ReturnType<typeof flow.precheck>> | null = null
-    try {
-      latest = await flow.precheck()
-    } catch {
-      /* 失敗時交給補項流程自己重新預檢並顯示錯誤。 */
-    }
-    if (finishEpoch.current !== epoch) {
-      flow.setNotice('')
-      return
-    }
-    setFinishChecking(false)
-    flow.setNotice('')
-    if (
-      latest?.ready &&
-      remaining(sheet) === 0 &&
-      !flow.unconfirmedPointIds().length
-    ) {
-      if (validCompletion()) {
-        // 確認框顯示的日期就是送出的日期；跨午夜也不能悄悄換成另一天。
-        dateTouched.current = true
-        setConfirming(true)
-      }
-      return
-    }
-    finishPath()
+  function startFinishIntent() {
+    intentLive.current = true
+    setFinishIntent(true)
+    flow.setNotice(FINISH_WAIT_NOTICE)
+    if (flow.precheckPending()) return
+    void flow.precheck().catch(() => {
+      if (!intentLive.current) return
+      endFinishIntent()
+      flow.setNotice(FINISH_WAIT_FAILED)
+    })
   }
+  function pressFinish() {
+    if (finishIntent) return
+    requestFinish()
+  }
+  // 預檢結果進到 state 後處理意圖：用最新一次 render 的狀態重新走
+  // requestFinish；已失去填寫權限、衝突或登入逾時就不開框。
+  function settleFinishIntent() {
+    endFinishIntent()
+    clearOwnNotice()
+    if (!review || !editable || conflict || sessionPaused) return
+    requestFinish()
+  }
+  // 處理函式每次 render 都換成最新狀態版本，再由下一個 effect 呼叫。
+  const settleRef = useRef<() => void>(() => {})
+  useEffect(() => {
+    settleRef.current = settleFinishIntent
+  })
+  useEffect(() => {
+    if (finishIntent && check) settleRef.current()
+  }, [finishIntent, check])
   function validCompletion() {
     if (
       !validateDateInputs(document.querySelector('.sheet-completion-inputs'))
@@ -960,13 +986,14 @@ function SheetWork({
                 : undefined
             }
             review={review}
-            saving={actionSaving || finishChecking}
+            saving={actionSaving}
+            finishWaiting={finishIntent}
             conflict={conflict}
             confirming={confirming}
             pending={pending}
             notice={notice}
             saveLeave={saveLeave}
-            finish={review ? requestFinish : finishPath}
+            finish={review ? pressFinish : finishPath}
           />
         )}
       </div>
