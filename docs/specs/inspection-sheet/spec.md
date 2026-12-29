@@ -1040,8 +1040,7 @@
 | `/projects/:projectId/sheets` | 查驗單清單 | 查驗單 | 查閱 |
 | `/projects/:projectId/sheets/new` | 開查驗單（單張，一頁三段） | 查驗單 | 工程師 |
 | `/projects/:projectId/sheets/new/many` | 一次開多張 | 查驗單 | 工程師 |
-| `/projects/:projectId/sheets/:sheetId` | 單頁（項目）；`/photos`、`/deficiencies`、`/log` 為其分頁（`/log` 讀 `GET /inspection-tasks/{id}/events`） | 查驗單 | 查閱 |
-| `/projects/:projectId/sheets/:sheetId/edit` | 修改內容 | 查驗單 | 工程師 |
+| `/projects/:projectId/sheets/:sheetId` | 單頁（項目）；「修改內容」在單張頁內修改；`/photos`、`/deficiencies`、`/log` 為其分頁（`/log` 讀 `GET /inspection-tasks/{id}/events`） | 查驗單 | 查閱／工程師（修改） |
 | `/projects/:projectId/checklists` | 檢查表清單 | 檢查表 | 查閱 |
 | `/projects/:projectId/checklists/new` | 新增檢查表（可貼上） | 檢查表 | 工程師 |
 | `/projects/:projectId/checklists/library` | 從檢查表範本挑選加入 | 檢查表 | 工程師 |
@@ -1361,3 +1360,5 @@
 - 規格澄清（#1305，協調者判斷）：統計數旁補草稿與缺失範圍說明，日期空值不冒充今天，系統提示依真實預設，空白新增列與樓層／狀態用字具體化；原計數、查詢值及資料預設不變。
 
 - 來源註記（#1305）：負責人試用回饋限貼上視窗、範本挑選位置及最後一項計數未更新；其餘本輪調整為協調者判斷。貼上視窗的產品修改仍待負責人看圖同意。
+
+- 協調者澄清：查驗單「修改內容」使用單張頁內面板，不是獨立路由。
