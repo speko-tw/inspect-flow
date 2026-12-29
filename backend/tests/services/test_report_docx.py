@@ -296,6 +296,13 @@ def test_preview_watermark_revision_and_page_field(world):
         assert "mso-position-horizontal-relative:page" in header
         assert "mso-position-vertical-relative:page" in header
         assert 'stroked="f"' in header
+        assert "<v:formulas>" in header
+        assert 'coordsize="21600,21600"' in header
+        assert 'eqn="sum #0 0 10800"' in header
+        assert 'position="#0,bottomRight"' in header
+        assert 'o:connectlocs="@9,0;@10,10800;@11,21600;@12,10800"' in header
+        assert 'o:connectangles="270,180,90,0"' in header
+        assert '<o:lock v:ext="edit" text="t" shapetype="t"' in header
     identifiers = [
         re.search(r'id="(InspectFlowPreviewWatermark\d+)"', header)
         for header in marked

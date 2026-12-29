@@ -1780,7 +1780,7 @@ def _watermark_paragraph(header):
     return header.add_paragraph()
 
 
-def _watermarks(document):
+def _watermarks(document, *, font_name=FONT_NAME):
     """RPT-R13：每種頁首皆含淡斜浮水印，正式文件從原樣板重產。"""
     seen = set()
     index = 0
@@ -1802,10 +1802,45 @@ def _watermarks(document):
             shape_type.set("id", "_x0000_t136")
             shape_type.set("coordsize", "21600,21600")
             shape_type.set(f"{{{_OFFICE}}}spt", "136")
-            shape_type.set("path", "m0,0l21600,0m0,21600l21600,21600e")
+            shape_type.set("adj", "10800")
+            shape_type.set("path", "m@7,0l@8,0m@5,21600l@6,21600e")
+            formulas = etree.SubElement(shape_type, f"{{{_VML}}}formulas")
+            for equation in (
+                "sum #0 0 10800",
+                "prod #0 2 1",
+                "sum 21600 0 @1",
+                "sum 0 0 @2",
+                "sum 21600 0 @3",
+                "if @0 @3 0",
+                "if @0 21600 @1",
+                "if @0 0 @2",
+                "if @0 @4 21600",
+                "mid @5 @6",
+                "mid @8 @5",
+                "mid @7 @8",
+                "mid @6 @7",
+                "sum @6 0 @5",
+            ):
+                etree.SubElement(formulas, f"{{{_VML}}}f", eqn=equation)
             type_path = etree.SubElement(shape_type, f"{{{_VML}}}path")
             type_path.set("textpathok", "t")
-            etree.SubElement(shape_type, f"{{{_VML}}}textpath").set("on", "t")
+            type_path.set(f"{{{_OFFICE}}}connecttype", "custom")
+            type_path.set(
+                f"{{{_OFFICE}}}connectlocs",
+                "@9,0;@10,10800;@11,21600;@12,10800",
+            )
+            type_path.set(f"{{{_OFFICE}}}connectangles", "270,180,90,0")
+            type_text = etree.SubElement(shape_type, f"{{{_VML}}}textpath")
+            type_text.set("on", "t")
+            type_text.set("fitshape", "t")
+            handles = etree.SubElement(shape_type, f"{{{_VML}}}handles")
+            handle = etree.SubElement(handles, f"{{{_VML}}}h")
+            handle.set("position", "#0,bottomRight")
+            handle.set("xrange", "6629,14971")
+            lock = etree.SubElement(shape_type, f"{{{_OFFICE}}}lock")
+            lock.set(f"{{{_VML}}}ext", "edit")
+            lock.set("text", "t")
+            lock.set("shapetype", "t")
             shape = etree.SubElement(pict, f"{{{_VML}}}shape")
             shape.set("type", "#_x0000_t136")
             shape.set("id", f"InspectFlowPreviewWatermark{index}")
@@ -1830,7 +1865,7 @@ def _watermarks(document):
             text.set("fitshape", "t")
             text.set(
                 "style",
-                f"font-family:{FONT_NAME};font-size:{FONT_WATERMARK_PT}pt",
+                f'font-family:"{font_name}";font-size:{FONT_WATERMARK_PT}pt',
             )
             text.set("string", "預覽 PREVIEW")
             paragraph.add_run()._r.append(pict)
@@ -1910,7 +1945,12 @@ def render_report_docx(
             drawing_id += 1
             drawing.set("id", str(drawing_id))
     if preview:
-        _watermarks(document)
+        font_name = (
+            "Microsoft JhengHei"
+            if view_model.get("format_version", 1) >= 2
+            else FONT_NAME
+        )
+        _watermarks(document, font_name=font_name)
     update = OxmlElement("w:updateFields")
     update.set(qn("w:val"), "true")
     append_ordered(document.settings._element, update)

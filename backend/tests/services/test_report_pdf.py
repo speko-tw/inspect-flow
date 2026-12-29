@@ -14,7 +14,14 @@ from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipFile
 
 import pytest
 
+import app.services.report_pdf as report_pdf
 from app.services.report_pdf import PdfConversionError, convert_docx_to_pdf
+
+
+@pytest.fixture(autouse=True)
+def _fake_pdf_font_inventory(monkeypatch: pytest.MonkeyPatch):
+    """假轉檔工具不依賴主機字型；缺字型另由專用節點驗證。"""
+    monkeypatch.setattr(report_pdf, "_noto_font_installed", lambda: True)
 
 
 def _tool(tmp_path: Path, body: str) -> str:
@@ -113,6 +120,71 @@ def test_preview_copy_removes_only_renderer_shape_and_preserves_source():
         assert "PREVIEW" in header
         assert archive.read("word/footer1.xml") == b"footer"
         assert archive.read("word/document.xml") == b"body"
+
+
+def test_conversion_copy_maps_v2_fonts_without_mutating_source():
+    from app.services.report_pdf import _conversion_docx_copy
+
+    content = BytesIO()
+    with ZipFile(content, "w") as archive:
+        archive.writestr(
+            "word/document.xml",
+            '<w:document xmlns:w="http://schemas.openxmlformats.org/'
+            'wordprocessingml/2006/main"><w:rPr><w:rFonts '
+            'w:ascii="Microsoft JhengHei" '
+            'w:eastAsia="Microsoft JhengHei"/></w:rPr></w:document>',
+            compress_type=ZIP_DEFLATED,
+        )
+        archive.writestr(
+            "word/fontTable.xml",
+            '<w:fonts xmlns:w="http://schemas.openxmlformats.org/'
+            'wordprocessingml/2006/main"><w:font '
+            'w:name="Microsoft JhengHei"><w:altName w:val="PingFang TC"/>'
+            '<w:family w:val="swiss"/></w:font></w:fonts>',
+            compress_type=ZIP_DEFLATED,
+        )
+        archive.writestr(
+            "word/header1.xml",
+            '<w:hdr xmlns:w="http://schemas.openxmlformats.org/'
+            'wordprocessingml/2006/main" '
+            'xmlns:v="urn:schemas-microsoft-com:vml"><w:p><w:r><w:pict>'
+            '<v:shape id="InspectFlowPreviewWatermark1"><v:textpath '
+            'style="font-family:&quot;Microsoft JhengHei&quot;;'
+            'font-size:48pt" '
+            'string="預覽 PREVIEW"/></v:shape></w:pict></w:r></w:p></w:hdr>',
+            compress_type=ZIP_DEFLATED,
+        )
+    source = content.getvalue()
+
+    formal = _conversion_docx_copy(source, preview=False)
+    preview = _conversion_docx_copy(source, preview=True)
+    assert source == content.getvalue()
+    for converted, is_preview in ((formal, False), (preview, True)):
+        with ZipFile(BytesIO(converted)) as archive:
+            document_xml = archive.read("word/document.xml")
+            font_table = archive.read("word/fontTable.xml")
+            header = archive.read("word/header1.xml")
+            assert b'w:ascii="Noto Sans CJK TC"' in document_xml
+            assert b'w:eastAsia="Noto Sans CJK TC"' in document_xml
+            assert b'w:name="Noto Sans CJK TC"' in font_table
+            assert b'w:altName w:val="Noto Sans CJK TC"' in font_table
+            assert b"PingFang TC" not in font_table
+            if is_preview:
+                assert b"InspectFlowPreviewWatermark" not in header
+            else:
+                assert b"InspectFlowPreviewWatermark1" in header
+                assert b"Noto Sans CJK TC" in header
+
+
+def test_pdf_conversion_rejects_missing_exact_noto_font(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setattr(report_pdf, "_noto_font_installed", lambda: False)
+    with pytest.raises(PdfConversionError, match="unavailable"):
+        convert_docx_to_pdf(
+            b"docx", temporary_root=tmp_path, executable="soffice"
+        )
+    assert list(tmp_path.iterdir()) == []
 
 
 def test_formal_conversion_keeps_input_bytes_and_omits_watermark_filter(

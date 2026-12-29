@@ -141,9 +141,16 @@ CHARACTER_SPACING_TWENTIETHS = 20
 TITLE_CHARACTER_SPACING_TWENTIETHS = 40
 
 
-def set_font(target, *, size=FONT_BODY_PT, bold=False, color=INK):
+def set_font(
+    target,
+    *,
+    size=FONT_BODY_PT,
+    bold=False,
+    color=INK,
+    font_name=FONT_NAME,
+):
     """將 run 或 style 的四種字型屬性統一設為容器中文字型。"""
-    target.font.name = FONT_NAME
+    target.font.name = font_name
     target.font.size = Pt(size)
     target.font.bold = bold
     target.font.color.rgb = RGBColor.from_string(color)
@@ -151,7 +158,7 @@ def set_font(target, *, size=FONT_BODY_PT, bold=False, color=INK):
     rpr = element.get_or_add_rPr()
     fonts = rpr.get_or_add_rFonts()
     for attribute in ("ascii", "hAnsi", "eastAsia", "cs"):
-        fonts.set(qn(f"w:{attribute}"), FONT_NAME)
+        fonts.set(qn(f"w:{attribute}"), font_name)
 
 
 def set_character_spacing(target, twentieths_of_point):
