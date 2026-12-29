@@ -1605,20 +1605,20 @@ done
      }
      # 確認 image 與三個服務的 /data、/uploads 來源都指向本次選定值。
      IMAGE_SET="$(normal config --format json | jq -er \
-       '[.services.app.image, .services.migrate.image, \
-         .services.initialize.image] | unique | \
+       '[.services.app.image, .services.migrate.image,
+         .services.initialize.image] | unique |
         if length == 1 then .[0] else error("image 不一致") end')"
      test "$IMAGE_SET" = "$INSPECTFLOW_UPGRADE_TARGET_IMAGE_REF"
      CONFIG_JSON="$(normal config --format json)"
      for service in app migrate initialize; do
        DATA_SOURCE="$(printf '%s\n' "$CONFIG_JSON" | jq -er \
          --arg service "$service" \
-         '.services[$service].volumes[]? | \
+         '.services[$service].volumes[]? |
           select(.target == "/data") | .source')"
        test "$DATA_SOURCE" = "$INSPECTFLOW_RESTORE_TARGET/data"
      done
      UPLOAD_SOURCE="$(printf '%s\n' "$CONFIG_JSON" | jq -er \
-       '.services.app.volumes[]? | \
+       '.services.app.volumes[]? |
         select(.target == "/uploads") | .source')"
      test "$UPLOAD_SOURCE" = "$INSPECTFLOW_RESTORE_TARGET/uploads"
      normal pull
@@ -1679,7 +1679,7 @@ done
      for target in /data /uploads; do
        EXPECTED_SOURCE="$(printf '%s\n' "$SAVED_CONFIG" | jq -er \
          --arg target "$target" \
-         '.services.app.volumes[]? | \
+         '.services.app.volumes[]? |
           select(.target == $target) | .source')"
        ACTUAL_MOUNT="$(printf '%s\n' "$READ_ONLY_CONFIG" | jq -er \
          --arg target "$target" \
