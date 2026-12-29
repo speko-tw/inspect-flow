@@ -53,9 +53,9 @@ export function DeficiencyCard({
   return (
     <Card className="deficiency-card" data-deficiency-card id={anchorId}>
       {/*
-        版面（#1305）：DOM 順序＝讀取順序＝操作順序（標題、說明、按鈕、
-        內容）。寬卡片用 grid areas 把按鈕移到標題右側，窄卡片維持原順序，
-        所以手機上按鈕在說明之後、不需要重排 DOM。
+        版面（#1305）：DOM 依「標題、說明、按鈕、內容」，與窄卡片看到的
+        順序相同，鍵盤也照這個順序。寬卡片只用 grid areas 把按鈕顯示在
+        標題右側；卡片頂端只有這一個操作，焦點順序不受影響。
       */}
       <div
         className="deficiency-card-layout"
