@@ -2203,6 +2203,9 @@ it('確認框具名核對日期、檢查人、照片與不符合數，並可就�
 })
 
 describe('預檢未回來就按完成', () => {
+  beforeEach(() => {
+    vi.mocked(resultsApi.completionCheck).mockClear()
+  })
   const READY = {
     ready: true,
     problems: [],
@@ -2231,6 +2234,9 @@ describe('預檢未回來就按完成', () => {
     })
     snapshot.progress.complete_count = 2
   }
+  /** 頁面自己的預檢在畫面出現後才發出；先等它，才是「等待中」再按。 */
+  const pagePrecheckSent = () =>
+    waitFor(() => expect(resultsApi.completionCheck).toHaveBeenCalled())
   const finishButton = () =>
     screen.getByRole('button', { name: '完成查驗（還剩 0 項）' })
 
@@ -2238,6 +2244,7 @@ describe('預檢未回來就按完成', () => {
     fillAll()
     const release = gateCheck()
     mount('/sheets/sheet-1/review')
+    await pagePrecheckSent()
     await screen.findByLabelText(/實際檢查日/)
     fireEvent.click(finishButton())
     expect(screen.queryByRole('dialog')).toBeNull()
@@ -2260,6 +2267,7 @@ describe('預檢未回來就按完成', () => {
     fillAll()
     const release = gateCheck()
     const router = mount('/sheets/sheet-1/review')
+    await pagePrecheckSent()
     await screen.findByLabelText(/實際檢查日/)
     fireEvent.click(finishButton())
     release({
@@ -2281,6 +2289,7 @@ describe('預檢未回來就按完成', () => {
     fillAll()
     const release = gateCheck()
     const router = mount('/sheets/sheet-1/review')
+    await pagePrecheckSent()
     await screen.findByLabelText(/實際檢查日/)
     fireEvent.click(finishButton())
     await act(() => router.navigate('/sheets/sheet-1/fill/point-1'))
@@ -2310,6 +2319,7 @@ describe('預檢未回來就按完成', () => {
     fillAll()
     const releases = sequencedChecks()
     const router = mount('/sheets/sheet-1/review')
+    await pagePrecheckSent()
     await screen.findByLabelText(/實際檢查日/)
     fireEvent.click(finishButton())
     // 已有進行中的預檢，早按不另外發請求。
@@ -2344,6 +2354,7 @@ describe('預檢未回來就按完成', () => {
     fillAll()
     const releases = sequencedChecks()
     const router = mount('/sheets/sheet-1/review')
+    await pagePrecheckSent()
     await screen.findByLabelText(/實際檢查日/)
     fireEvent.click(screen.getByRole('button', { name: '重新載入完成前檢視' }))
     await waitFor(() => expect(releases).toHaveLength(2))
@@ -2376,6 +2387,7 @@ describe('預檢未回來就按完成', () => {
     fillAll()
     const releases = sequencedChecks()
     mount('/sheets/sheet-1/review')
+    await pagePrecheckSent()
     await screen.findByLabelText(/實際檢查日/)
     fireEvent.click(finishButton())
     fireEvent.click(screen.getByRole('button', { name: '重新載入完成前檢視' }))
@@ -2405,6 +2417,7 @@ describe('預檢未回來就按完成', () => {
     fillAll()
     const release = gateCheck()
     mount('/sheets/sheet-1/review')
+    await pagePrecheckSent()
     const date = await screen.findByLabelText(/實際檢查日/)
     fireEvent.click(finishButton())
     fireEvent.change(date, { target: { value: '2026-12-24' } })
@@ -2421,6 +2434,7 @@ describe('預檢未回來就按完成', () => {
     fillAll()
     const release = gateCheck()
     mount('/sheets/sheet-1/review')
+    await pagePrecheckSent()
     const date = await screen.findByLabelText(/實際檢查日/)
     fireEvent.click(finishButton())
     fireEvent.change(date, { target: { value: '2999-01-01' } })
@@ -2434,6 +2448,7 @@ describe('預檢未回來就按完成', () => {
     fillAll()
     const release = gateCheck()
     mount('/sheets/sheet-1/review')
+    await pagePrecheckSent()
     await screen.findByLabelText(/實際檢查日/)
     fireEvent.click(finishButton())
     fireEvent.click(screen.getByLabelText(/我替別人登錄/))
@@ -2454,6 +2469,7 @@ describe('預檢未回來就按完成', () => {
     fillAll()
     const release = gateCheck()
     mount('/sheets/sheet-1/review')
+    await pagePrecheckSent()
     await screen.findByLabelText(/實際檢查日/)
     fireEvent.click(finishButton())
     fireEvent.click(screen.getByLabelText(/我替別人登錄/))
@@ -2472,6 +2488,7 @@ describe('預檢未回來就按完成', () => {
     fillAll()
     const release = gateCheck()
     mount('/sheets/sheet-1/review')
+    await pagePrecheckSent()
     await screen.findByLabelText(/實際檢查日/)
     fireEvent.click(finishButton())
     act(() => {
@@ -2486,6 +2503,7 @@ describe('預檢未回來就按完成', () => {
     fillAll()
     const release = gateCheck()
     mount('/sheets/sheet-1/review')
+    await pagePrecheckSent()
     await screen.findByLabelText(/實際檢查日/)
     fireEvent.click(finishButton())
     snapshot.allowed_actions = snapshot.allowed_actions.filter(
@@ -2516,6 +2534,7 @@ describe('預檢未回來就按完成', () => {
         }) as never,
     )
     mount('/sheets/sheet-1/review')
+    await pagePrecheckSent()
     await screen.findByLabelText(/實際檢查日/)
     fireEvent.click(finishButton())
     expect(rejects).toHaveLength(1)
@@ -2532,6 +2551,7 @@ describe('預檢未回來就按完成', () => {
     fillAll()
     gateCheck()
     const router = mount('/sheets/sheet-1/review')
+    await pagePrecheckSent()
     await screen.findByLabelText(/實際檢查日/)
     fireEvent.click(finishButton())
     await waitFor(() => expect(finishButton()).toBeDisabled())
@@ -2551,6 +2571,7 @@ describe('預檢未回來就按完成', () => {
     })
     try {
       mount('/sheets/sheet-1/review')
+      await pagePrecheckSent()
       await screen.findByLabelText(/實際檢查日/)
       fireEvent.click(finishButton())
       await act(async () => {
@@ -2576,6 +2597,7 @@ describe('預檢未回來就按完成', () => {
     fillAll()
     const release = gateCheck()
     const router = mount('/sheets/sheet-1/review')
+    await pagePrecheckSent()
     await screen.findByLabelText(/實際檢查日/)
     fireEvent.click(finishButton())
     await act(() => router.navigate('/sheets/sheet-1/fill/point-1'))
