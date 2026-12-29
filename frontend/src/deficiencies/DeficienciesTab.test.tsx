@@ -48,6 +48,83 @@ describe('缺失與處置共用分頁', () => {
     expect(screen.queryByRole('button', { name: /修改|刪除/ })).toBeNull()
   })
 
+  it('卡片的 DOM 順序等於讀取順序：標題、說明、按鈕、內容（#1305）', async () => {
+    const { sheet } = await setupDeficiencies()
+    const { container } = render(
+      <DeficienciesTab sheet={sheet} userId="demo" />,
+    )
+    await screen.findAllByRole('button', { name: '處理缺失' })
+    const card = container.querySelector<HTMLElement>(
+      '[data-deficiency-card]',
+    )!
+    const parts = [
+      '.deficiency-card-heading',
+      '.deficiency-card-summary',
+      '.deficiency-card-action',
+      '.deficiency-card-body',
+    ].map((selector) => card.querySelector<HTMLElement>(selector)!)
+    parts.forEach((part, index) => {
+      expect(part).not.toBeNull()
+      if (index === 0) return
+      expect(
+        parts[index - 1].compareDocumentPosition(part) &
+          Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy()
+    })
+    // 標題與標籤同一個區塊；按鈕在這個區塊之外，窄卡片才排得到說明後面。
+    const heading = parts[0]
+    expect(within(heading).getByRole('heading', { level: 3 })).toBeVisible()
+    expect(within(heading).queryByRole('button')).toBeNull()
+    expect(
+      within(parts[2]).getByRole('button', {
+        name: '處理缺失',
+      }),
+    ).toBeVisible()
+    // 兩個內容區塊都在 body 內，由 CSS 決定並排或單欄。
+    expect(within(parts[3]).getAllByRole('region')).toHaveLength(2)
+  })
+
+  it('沒有處理權限時卡片不留按鈕區塊，其餘內容照常', async () => {
+    const { sheet, items } = await setupDeficiencies()
+    vi.spyOn(deficienciesApi, 'list').mockResolvedValue({
+      items: [{ ...items[0], allowed_actions: [] }],
+    })
+    const { container } = render(
+      <DeficienciesTab sheet={sheet} userId="demo" />,
+    )
+    await screen.findByRole('region', { name: /初查照片/ })
+    expect(container.querySelector('.deficiency-card-action')).toBeNull()
+    expect(
+      container.querySelector('.deficiency-card-layout[data-actionable]'),
+    ).toBeNull()
+    expect(screen.queryByRole('button', { name: '處理缺失' })).toBeNull()
+    expect(screen.getByRole('region', { name: '歷次改善紀錄' })).toBeVisible()
+  })
+
+  it('處理視窗的必填沿用紅色 * 與隱藏的「必填」，選填維持文字', async () => {
+    const { sheet } = await setupDeficiencies()
+    render(<DeficienciesTab sheet={sheet} userId="demo" />)
+    const { user, dialog } = await openDialog()
+    const result = within(dialog).getByRole('group', { name: '結果（必填）' })
+    const mark = result.querySelector('legend .required-mark')
+    expect(mark).toHaveAttribute('aria-hidden', 'true')
+    // 同一視窗不再混用「（必填）」文字：只有輔助科技讀得到。
+    expect(result.querySelector('legend')).toHaveTextContent('結果（必填）')
+    expect(within(dialog).getByRole('combobox')).toHaveAccessibleName(
+      '處置方式（選填）',
+    )
+    const photos = () =>
+      within(dialog).getByRole('group', { name: /改善後照片/ })
+    expect(photos().querySelector('.required-mark')).toBeNull()
+    expect(photos()).toHaveAccessibleName('改善後照片（選填）')
+    await user.click(within(dialog).getByRole('radio', { name: '已改善' }))
+    expect(photos().querySelector('legend .required-mark')).toHaveAttribute(
+      'aria-hidden',
+      'true',
+    )
+    expect(photos()).toHaveAccessibleName('改善後照片（必填）')
+  })
+
   it.each(['engineer', 'inspector'] as const)(
     '%s 多筆缺失只有第一筆可處理的未改善缺失是主要動作',
     async (role) => {
