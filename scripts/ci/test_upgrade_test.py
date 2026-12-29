@@ -71,6 +71,70 @@ class UpgradeTests(unittest.TestCase):
             self.before, self.after, self.allowed, self.old, self.new
         )
 
+    def test_running_image_identity_checks_commit_and_image_id(self):
+        with tempfile.TemporaryDirectory() as directory:
+            runner = Runner(Path(directory))
+            config = runner.temp / "new.json"
+            config.write_text("{}")
+            revision = "a" * 40
+            runner.expected_images[config] = "doc7:candidate"
+            runner.expected_revisions[config] = revision
+            replies = [
+                subprocess.CompletedProcess([], 0, "sha256:image-id\n", ""),
+                subprocess.CompletedProcess(
+                    [], 0, "sha256:image-id|doc7:candidate", ""
+                ),
+                subprocess.CompletedProcess([], 0, "[]\n", ""),
+            ]
+            with (
+                patch.object(
+                    runner,
+                    "compose",
+                    return_value=subprocess.CompletedProcess(
+                        [], 0, "container-id\n", ""
+                    ),
+                ),
+                patch.object(runner, "run", side_effect=replies),
+            ):
+                runner.verify_running_image(config)
+            identity = json.loads(
+                (runner.output / "new-runtime-image.json").read_text()
+            )
+            self.assertEqual(identity["expected_source_commit"], revision)
+            self.assertEqual(
+                identity["container_image_id"], "sha256:image-id"
+            )
+            with contextlib.redirect_stdout(io.StringIO()):
+                runner.finish("PASS")
+
+    def test_running_image_identity_rejects_other_image_id(self):
+        with tempfile.TemporaryDirectory() as directory:
+            runner = Runner(Path(directory))
+            config = runner.temp / "old.json"
+            config.write_text("{}")
+            runner.expected_images[config] = "doc7:old"
+            runner.expected_revisions[config] = "b" * 40
+            replies = [
+                subprocess.CompletedProcess([], 0, "sha256:expected\n", ""),
+                subprocess.CompletedProcess(
+                    [], 0, "sha256:other|doc7:old|[]", ""
+                ),
+            ]
+            with (
+                patch.object(
+                    runner,
+                    "compose",
+                    return_value=subprocess.CompletedProcess(
+                        [], 0, "container-id\n", ""
+                    ),
+                ),
+                patch.object(runner, "run", side_effect=replies),
+            ):
+                with self.assertRaisesRegex(RuntimeError, "image 不符"):
+                    runner.verify_running_image(config)
+            with contextlib.redirect_stdout(io.StringIO()):
+                runner.finish("PASS")
+
     def test_success(self):
         self.assertEqual(self.problems(), [])
 
@@ -550,13 +614,15 @@ class UpgradeTests(unittest.TestCase):
                     runner.config(Path(directory), "DEMO", "DEMO")
                     self.assertEqual(execute.call_args.kwargs["timeout"], 2)
                     response = contextlib.nullcontext(
-                        io.StringIO('{"version":"DEMO"}')
+                        io.StringIO(
+                            '{"version":"DEMO","commit":"abc1234"}'
+                        )
                     )
                     with patch(
                         "upgrade_test.urllib.request.urlopen",
                         return_value=response,
                     ) as request:
-                        runner.verify_version("DEMO")
+                        runner.verify_version("DEMO", "abc1234")
                         self.assertEqual(
                             request.call_args.kwargs["timeout"], 2
                         )

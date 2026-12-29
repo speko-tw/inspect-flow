@@ -10,6 +10,7 @@ import re
 import runpy
 import shutil
 import signal
+import socket
 import subprocess
 import sys
 import tempfile
@@ -388,13 +389,24 @@ def compare(
 class Runner:
     """限制單步與總時間，失敗時仍保留報告並清理自己的資源。"""
 
-    def __init__(self, output: Path, fault: str | None = None) -> None:
+    def __init__(
+        self,
+        output: Path,
+        fault: str | None = None,
+        resource_prefix: str = "inspectflow-upg1050",
+        host_port: int = 6150,
+    ) -> None:
         self.fault = fault
         self.output = output.resolve()
         self.output.mkdir(parents=True, exist_ok=True)
         self.deadline = time.monotonic() + 720
-        self.project = "inspectflow-upg1050"
-        self.temp = Path(tempfile.mkdtemp(prefix="inspectflow-upg1050-"))
+        if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,48}", resource_prefix):
+            raise ValueError("資源前綴只能含小寫字母、數字與連字號")
+        if not 1 <= host_port <= 65535:
+            raise ValueError("主機埠號必須介於 1 到 65535")
+        self.project = resource_prefix
+        self.temp = Path(tempfile.mkdtemp(prefix=f"{resource_prefix}-"))
+        self.host_port = host_port
         self.old_tree = self.temp / "previous"
         self.configs: list[Path] = []
         self.owned = False
@@ -402,6 +414,9 @@ class Runner:
         self.summary: list[str] = []
         self.images: list[str] = []
         self.new_image = f"{self.project}:candidate"
+        self.expected_images: dict[Path, str] = {}
+        self.expected_revisions: dict[Path, str] = {}
+        self.runtime_index = 0
         self.log = self.output / "commands.log"
         self.secrets: list[str] = []
 
@@ -484,7 +499,7 @@ class Runner:
         }
         env.update(
             {
-                "INSPECTFLOW_HOST_PORT": "6150",
+                "INSPECTFLOW_HOST_PORT": str(self.host_port),
                 "INSPECTFLOW_CONFIG_DIR": str(self.temp / "config"),
                 "INSPECTFLOW_MAIL_MODE": "dry-run",
                 "INSPECTFLOW_MAIL_ENVIRONMENT": "demo",
@@ -531,6 +546,7 @@ class Runner:
         path = self.temp / f"{label}.json"
         path.write_text(json.dumps(config))
         self.configs.append(path)
+        self.expected_images[path] = image
         return path
 
     def readonly(self, *command: str, check: bool = True) -> str:
@@ -615,9 +631,55 @@ class Runner:
             ).stdout.strip()
             if code != "0":
                 raise RuntimeError(f"{service} exit={code}")
+        self.verify_running_image(config)
+
+    def verify_running_image(self, config: Path) -> None:
+        """確認 Compose 實際執行指定 image 與建置 revision。"""
+        expected_ref = self.expected_images[config]
+        expected_revision = self.expected_revisions[config]
+        container = self.compose(config, "ps", "-q", "app").stdout.strip()
+        if not container:
+            raise RuntimeError("app 容器不存在，無法核對 image 身分")
+        image = self.run(
+            ["docker", "image", "inspect", expected_ref, "--format", "{{.Id}}"]
+        ).stdout.strip()
+        details = self.run(
+            [
+                "docker",
+                "inspect",
+                "--format",
+                "{{.Image}}|{{.Config.Image}}",
+                container,
+            ]
+        ).stdout.strip()
+        parts = details.split("|", 1)
+        if len(parts) != 2 or parts[0] != image or parts[1] != expected_ref:
+            raise RuntimeError("執行中的 app image 與指定 image 不符")
+        identity = {
+            "container_image_id": parts[0],
+            "image_ref": parts[1],
+            "repo_digests": self.run(
+                [
+                    "docker",
+                    "image",
+                    "inspect",
+                    expected_ref,
+                    "--format",
+                    "{{json .RepoDigests}}",
+                ]
+            ).stdout.strip(),
+            "expected_source_commit": expected_revision,
+        }
+        path = self.output / f"{config.stem}-runtime-image.json"
+        path.write_text(json.dumps(identity, indent=2) + "\n")
 
     def execute(self) -> None:
         """依序執行 seed、拒絕升級、舊版重啟與同意升級。"""
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+            try:
+                probe.bind(("127.0.0.1", self.host_port))
+            except OSError as error:
+                raise RuntimeError("指定的 loopback 主機埠已被占用") from error
         self.run(["docker", "info", "--format", "{{.ServerVersion}}"])
         # 先以成功的 Docker 查詢確認空輸出有效；既有資源一律不接管。
         for kind in ("container", "volume", "network"):
@@ -654,6 +716,12 @@ class Runner:
         tag = previous_tag(tags, version, nearest, at_release)
         self.summary.append(f"來源 seed／compose／image：{tag}")
         self.stage = f"拉取 {tag} 並建置本次映像"
+        old_revision = self.run(
+            ["git", "rev-parse", f"{tag}^{{commit}}"]
+        ).stdout.strip()
+        new_revision = self.run(["git", "rev-parse", "HEAD"]).stdout.strip()
+        if not old_revision or not new_revision:
+            raise RuntimeError("無法取得舊版或候選版來源 commit")
         ref = f"{IMAGE}:{tag[1:]}"
         self.run(["docker", "pull", ref], timeout=300)
         digest = json.loads(
@@ -679,6 +747,10 @@ class Runner:
                 "build",
                 "--target",
                 "production",
+                "--build-arg",
+                f"INSPECTFLOW_COMMIT={new_revision}",
+                "--label",
+                f"org.opencontainers.image.revision={new_revision}",
                 "-t",
                 self.new_image,
                 ".",
@@ -688,6 +760,8 @@ class Runner:
         self.images.append(self.new_image)
         old = self.config(self.old_tree, digest, "old")
         new = self.config(ROOT, self.new_image, "new")
+        self.expected_revisions[old] = old_revision[:7]
+        self.expected_revisions[new] = new_revision
         self.owned = True
         self.stage = "啟動舊版與執行舊版 seed（含示範照片）"
         self.start(old)
@@ -705,7 +779,7 @@ class Runner:
                 sys.executable,
                 seed,
                 "--base",
-                "http://127.0.0.1:6150",
+                f"http://127.0.0.1:{self.host_port}",
                 # 碼是亂數，可能以「-」開頭；分開傳會被當成選項。
                 f"--code={code[1]}",
                 "--out",
@@ -806,7 +880,8 @@ class Runner:
             message = rejected.stdout + rejected.stderr
             if rejected.returncode == 0 or not (
                 ("備份" in message or "backup" in message.lower())
-                and "INSPECTFLOW_ALLOW_DOMAIN_RESET=1" in message
+                and "部署手冊 5.1" in message
+                and "docker compose run" not in message
             ):
                 raise RuntimeError("未同意重置時沒有正確中止與顯示備份提示")
             rejected_probe = json.loads(self.readonly("python", "-c", PROBE))
@@ -816,7 +891,7 @@ class Runner:
             if before["tables"] != rejected_report["tables"]:
                 raise RuntimeError("拒絕升級後資料筆數改變")
             self.start(old)
-            self.verify_version(tag[1:])
+            self.verify_version(tag[1:], self.expected_revisions[old])
             self.compose(old, "down", "--timeout", "10")
             self.summary.append(
                 "未同意：升級中止、revision／筆數不變、舊版重啟 PASS"
@@ -835,7 +910,7 @@ class Runner:
             "migrate",
         )
         self.start(new)
-        self.verify_version(version)
+        self.verify_version(version, self.expected_revisions[new])
         self.compose(new, "down", "--timeout", "10")
         after = self.report("after", new_head)
         upgraded = json.loads(self.readonly("python", "-c", PROBE))
@@ -932,19 +1007,34 @@ class Runner:
             for service in raw["services"].values():
                 service["image"] = fault_image
             config.write_text(json.dumps(raw))
+        self.expected_images[config] = fault_image
         self.summary.append(f"故障注入：{self.fault}（僅隔離資源）")
 
-    def verify_version(self, expected: str) -> None:
-        """確認實際接收請求的 API 版號，避免只驗到容器啟動。"""
+    def verify_version(
+        self, expected: str, expected_commit: str | None = None
+    ) -> None:
+        """核對執行中 API 的版號與建置 commit。"""
         remaining = self.deadline - time.monotonic()
         if remaining <= 0:
             raise TimeoutError("升級測試超過 720 秒")
         with urllib.request.urlopen(
-            "http://127.0.0.1:6150/api/v1/version",
+            f"http://127.0.0.1:{self.host_port}/api/v1/version",
             timeout=min(10, remaining),
         ) as response:
-            if json.load(response)["version"] != expected:
+            payload = json.load(response)
+            if payload["version"] != expected:
                 raise RuntimeError("API 版號不符")
+            commit = payload.get("commit")
+            if expected_commit is not None and commit != expected_commit:
+                raise RuntimeError("API build commit 與來源 commit 不符")
+            self.runtime_index += 1
+            path = self.output / f"runtime-api-{self.runtime_index}.json"
+            path.write_text(
+                json.dumps(
+                    {"version": payload["version"], "commit": commit}, indent=2
+                )
+                + "\n"
+            )
 
     def finish(self, status: str) -> str:
         """先保留脫敏 log，再只回收本次擁有的 compose 資源。"""
@@ -1026,8 +1116,24 @@ def main() -> int:
         choices=("remove-gate", "drop-row", "missing-file"),
         help="只在可拋棄映像注入驗收故障；預期回傳非零",
     )
+    parser.add_argument(
+        "--resource-prefix",
+        default="inspectflow-upg1050",
+        help="本次專用 Compose 資源與暫存目錄前綴",
+    )
+    parser.add_argument(
+        "--host-port",
+        type=int,
+        default=6150,
+        help="本次專用 API loopback 主機埠",
+    )
     args = parser.parse_args()
-    runner = Runner(args.output, args.fault_injection)
+    runner = Runner(
+        args.output,
+        args.fault_injection,
+        args.resource_prefix,
+        args.host_port,
+    )
     status = "FAIL"
 
     # 讓取消也走 finally，保留失敗證據並回收專案自己的資源。

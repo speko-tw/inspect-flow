@@ -56,6 +56,11 @@ async function session(who) {
   await page.goto(base)
   await page.getByLabel('帳號名稱或 Email').fill(user)
   await page.getByLabel('密碼', { exact: true }).fill(password)
+  const visibleLoginText = await page.locator('body').innerText()
+  assert.ok(
+    !visibleLoginText.includes(password),
+    '登入畫面不得顯示輸入的臨時密碼文字',
+  )
   await page.getByRole('button', { name: '登入', exact: true }).click()
   await page.getByLabel('帳號名稱或 Email').waitFor({ state: 'detached' })
   sessions[who] = { context, page }
@@ -521,6 +526,11 @@ try {
     await openSheetByName(page, nameOne)
     await page.getByText(/^缺失與處置/).first().click()
     await page.getByText('歷次改善紀錄').first().waitFor()
+    const registrationActions = page.locator(
+      '[data-deficiency-card] .deficiency-card-action button',
+    )
+    await registrationActions.first().waitFor({ state: 'visible' })
+    assert.ok((await registrationActions.count()) > 0)
     await shot(page, 'deficiency-tab')
     const dialog = await openHandleDialog(page)
     await dialog.getByRole('radio', { name: '改善中' }).check()
@@ -762,18 +772,18 @@ try {
     // 到了分頁一定不能有處理表單的入口。
     await page.getByText(/^缺失與處置/).first().click()
     await page.getByText('歷次改善紀錄').first().waitFor()
+    const deficiencyCards = page.locator('[data-deficiency-card]')
+    await deficiencyCards.first().waitFor({ state: 'visible' })
+    assert.ok((await deficiencyCards.count()) > 0)
     await shot(page, 'viewer-open-deficiency')
-    for (const label of ['處理缺失', '新增另一處缺失']) {
-      const buttons = page.getByRole('button', { name: label })
-      for (let i = 0; i < (await buttons.count()); i += 1) {
-        await buttons.nth(i).click()
-        assert.equal(
-          await page.getByRole('dialog').count(),
-          0,
-          `查閱人員按「${label}」不該開出處理表單`,
-        )
-      }
-    }
+    // 登記入口有專用容器；照片／歷史等唯讀控制不屬此容器。
+    assert.equal(
+      await page.locator(
+        '[data-deficiency-card] .deficiency-card-action button',
+      ).count(),
+      0,
+      '查閱人員不應在缺失卡看到任何登記操作',
+    )
   })
   await step(
     'viewer',

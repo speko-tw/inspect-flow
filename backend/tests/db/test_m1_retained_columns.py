@@ -198,6 +198,7 @@ def test_gate_aborts_with_explanation_and_leaves_database_untouched(
     message = str(error.value)
     for needle in (
         "備份",
+        "請先備份資料庫與照片目錄",
         "刪除所有查驗單與報告",
         "本次 M1 保護閘門尚未清除資料",
         "不要直接重跑升級",

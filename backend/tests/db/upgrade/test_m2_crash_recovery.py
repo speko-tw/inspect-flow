@@ -197,6 +197,7 @@ def test_m2_restores_foreign_keys_on_the_migration_connection(
             message = str(error.value)
             assert "本次 M2 保護閘門尚未清除資料" in message
             assert "停在 b0801c4a7e11（M1）" in message
+            assert "請先備份資料庫與照片目錄" in message
             assert "不要直接重跑升級" in message
             assert "部署手冊 5.1" in message
             assert "docker compose run" not in message

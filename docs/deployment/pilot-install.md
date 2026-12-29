@@ -331,10 +331,74 @@ exec docker compose exec -T app python -m app.cli.backup --output /backups \
 
 > **注意**：若 admin 尚未設定密碼就停機（`docker compose down`），原 initialize logs 會消失，重啟也不會重印設定碼（碼只存雜湊、無法重新顯示）。此時請用第 3 節的救援指令重新簽發；舊碼會因此作廢。建議在設定 admin 密碼之後再備份。
 
-```sh
-( set -eu
-  REF="$(docker image inspect "$(docker compose images -q app)" \
+下面區塊使用 Bash 的 `pipefail`。請存成 `backup-before-upgrade.sh`，並在部署目錄用 `bash backup-before-upgrade.sh` 執行，不要用 `sh`。
+
+```bash
+( set -euo pipefail
+  SAVE_RECORD_PATH="${INSPECTFLOW_UPGRADE_SAVE_PATH_FILE:-$HOME/.inspectflow-upgrade-save-path}"
+  case "$SAVE_RECORD_PATH" in
+    /*) ;;
+    *) echo 'SAVE 指標路徑必須是絕對路徑，停止' >&2; exit 1 ;;
+  esac
+  SAVE_RECORD_PARENT="$(dirname "$SAVE_RECORD_PATH")"
+  test -d "$SAVE_RECORD_PARENT" && test -w "$SAVE_RECORD_PARENT" || {
+    echo 'SAVE 指標所在目錄不存在或不可寫，停止備份' >&2; exit 1;
+  }
+  if [ -e "$SAVE_RECORD_PATH" ] || [ -L "$SAVE_RECORD_PATH" ]; then
+    OLD_RECORD="$(mktemp "${SAVE_RECORD_PATH}.previous.$(date -u +%Y%m%dT%H%M%SZ).XXXXXX")"
+    if ! mv -f "$SAVE_RECORD_PATH" "$OLD_RECORD"; then
+      rm -f "$OLD_RECORD"
+      echo '無法保留舊 SAVE 指標，停止備份' >&2
+      exit 1
+    fi
+  fi
+  test -r .env && test -r compose.yaml || {
+    echo '找不到 .env 或 compose.yaml，停止備份' >&2; exit 1;
+  }
+  test -d config || { echo '找不到 config/，停止備份' >&2; exit 1; }
+  find config -type d -exec test -r {} \; && \
+    find config -type f -exec test -r {} \; || {
+      echo 'config/ 有無法讀取的路徑，停止備份' >&2; exit 1;
+    }
+  SAVE_ROOT="${INSPECTFLOW_UPGRADE_SAVE_ROOT:-/var/lib/inspectflow/config-backups}"
+  case "$SAVE_ROOT" in
+    /*) ;;
+    *) echo 'SAVE 根目錄必須是絕對路徑，停止' >&2; exit 1 ;;
+  esac
+  if [ ! -d "$SAVE_ROOT" ]; then
+    SAVE_PARENT="$(dirname "$SAVE_ROOT")"
+    if [ -w "$SAVE_PARENT" ]; then
+      install -d -m 700 "$SAVE_ROOT"
+    else
+      sudo install -d -m 700 "$SAVE_ROOT"
+    fi
+  fi
+  if [ ! -w "$SAVE_ROOT" ]; then
+    sudo test -w "$SAVE_ROOT" || {
+      echo '沒有權限寫入 SAVE 根目錄，停止備份' >&2; exit 1;
+    }
+  fi
+  PROXY_CONFIG_SOURCE="${INSPECTFLOW_NGINX_CONFIG_PATH:-/etc/nginx/conf.d/inspectflow.conf}"
+  if [ ! -r "$PROXY_CONFIG_SOURCE" ]; then
+    sudo test -r "$PROXY_CONFIG_SOURCE" || {
+      echo '找不到 Nginx 設定檔，先確認實際 include 路徑' >&2; exit 1;
+    }
+  fi
+  if command -v nginx >/dev/null 2>&1; then
+    sudo nginx -t || { echo 'Nginx 設定檢查失敗，停止備份' >&2; exit 1; }
+  else
+    docker run --rm \
+      -v "$PROXY_CONFIG_SOURCE:/etc/nginx/conf.d/inspectflow.conf:ro" \
+      nginx:alpine nginx -t || {
+        echo '隔離 Nginx 設定檢查失敗，停止備份' >&2; exit 1;
+      }
+  fi
+  UPGRADE_IMAGE_REF="$(docker image inspect "$(docker compose images -q app)" \
     --format '{{index .RepoDigests 0}}')"
+  printf '%s\n' "$UPGRADE_IMAGE_REF" | grep -Eq '^.+@sha256:[0-9a-f]{64}$' || {
+    echo '目前 image 沒有可用的完整 digest，停止備份' >&2; exit 1;
+  }
+  REF="$UPGRADE_IMAGE_REF"
   docker compose down
   BACKUP_META="$(docker compose run --rm --no-deps -T app \
     python -m app.cli.backup --output /backups --keep-forever \
@@ -353,28 +417,45 @@ print(manifest["app"]["version"])
   esac
   test -n "$BACKUP_VERSION"
 
-  SAVE="/var/lib/inspectflow/config-backups/inspectflow-$(
+  SAVE="$SAVE_ROOT/inspectflow-$(
     date -u +%Y%m%dT%H%M%SZ
   )"
   test ! -e "$SAVE"
-  sudo install -d -m 700 "$SAVE"
-  sudo sh -c '
+  if [ -w "$SAVE_ROOT" ]; then
+    install -d -m 700 "$SAVE"
+    install -m 600 .env "$SAVE/.env"
+    install -m 600 compose.yaml "$SAVE/compose.yaml"
+    cp -a config "$SAVE/config"
+    install -m 600 "$PROXY_CONFIG_SOURCE" "$SAVE/proxy.conf"
+    SAVE_NEEDS_SUDO=0
+  else
+    sudo install -d -m 700 "$SAVE"
+    sudo install -m 600 .env "$SAVE/.env"
+    sudo install -m 600 compose.yaml "$SAVE/compose.yaml"
+    sudo cp -a config "$SAVE/config"
+    sudo install -m 600 "$PROXY_CONFIG_SOURCE" "$SAVE/proxy.conf"
+    SAVE_NEEDS_SUDO=1
+  fi
+  save_exec() {
+    if [ "$SAVE_NEEDS_SUDO" -eq 1 ]; then sudo "$@"; else "$@"; fi
+  }
+  save_exec sh -c '
     umask 077
     printf "%s\n" "$1" > "$2/upgrade-backup-name"
     printf "%s\n" "$3" > "$2/upgrade-backup-version"
-  ' sh "$BACKUP_NAME" "$SAVE" "$BACKUP_VERSION"
-  sudo install -m 600 .env "$SAVE/.env"
-  sudo install -m 600 compose.yaml "$SAVE/compose.yaml"
-  sudo cp -a config "$SAVE/config"
-  sudo install -m 600 /etc/nginx/conf.d/inspectflow.conf \
-    "$SAVE/proxy.conf"
-  sudo sh -c 'cd "$1" && {
-    sha256sum .env compose.yaml proxy.conf
+    printf "%s\n" "$4" > "$2/upgrade-image-ref"
+  ' sh "$BACKUP_NAME" "$SAVE" "$BACKUP_VERSION" "$UPGRADE_IMAGE_REF"
+  save_exec sh -c 'cd "$1" && {
+    sha256sum .env compose.yaml proxy.conf upgrade-backup-name \
+      upgrade-backup-version upgrade-image-ref
     find config -type f -print0 | sort -z | xargs -0 sha256sum
   } > SHA256SUMS' sh "$SAVE"
-  sudo chmod 600 "$SAVE/SHA256SUMS"
-  printf '%s\n' "$SAVE" > "$HOME/.inspectflow-upgrade-save-path"
-  chmod 600 "$HOME/.inspectflow-upgrade-save-path"
+  save_exec chmod 600 "$SAVE/SHA256SUMS"
+  SAVE_POINTER_TMP="$(mktemp "${SAVE_RECORD_PATH}.tmp.XXXXXX")"
+  trap 'rm -f "$SAVE_POINTER_TMP"' EXIT
+  ( umask 077; printf '%s\n' "$SAVE" > "$SAVE_POINTER_TMP" )
+  mv -f "$SAVE_POINTER_TMP" "$SAVE_RECORD_PATH"
+  trap - EXIT
   printf '升級前備份已保留：%s（v%s）\n' \
     "$BACKUP_NAME" "$BACKUP_VERSION"
 )
@@ -382,7 +463,7 @@ print(manifest["app"]["version"])
 
 產品備份不含主機設定資料夾、`.env`、`compose.yaml` 或代理設定：它們不在 app 的資料 volume 內；`.env` 另含機密，不能塞進產品 manifest，也不能複製到 app 輸出。上面的同一段流程另存一份到主機受保護目錄，並保存只含雜湊與相對檔名的清單。
 
-`SAVE` 必須在產品備份與資料目錄之外，僅授權維護者可讀；保存路徑到 `$HOME/.inspectflow-upgrade-save-path`，後續新 shell 由該檔讀回。`upgrade-backup-name` 與 `upgrade-backup-version` 也存在同一個受保護的 `SAVE` 目錄：前者是備份 CLI 回傳 manifest 的 `name`，後者是該 manifest 的 `app.version`。兩者只在備份成功後建立，供 4.5 精確選取與核對升級前備份。此範例的代理設定來源為 `/etc/nginx/conf.d/inspectflow.conf`；若主機使用其他 include 路徑，先以 `nginx -T` 確認實際檔案，再調整來源參數。不要用 `cat`、`env`、`docker compose config` 或 `set -x` 輸出 `.env`；上述清單只輸出 SHA-256 和檔名，不含設定值。還原設定時逐項比對清單，保留權限 0600。
+`SAVE` 必須在產品備份與資料目錄之外，僅授權維護者可讀；`upgrade-backup-name`、`upgrade-backup-version` 和 `upgrade-image-ref` 只在備份與主機設定副本都完成後建立，並列入 `SHA256SUMS`。`upgrade-image-ref` 保存升級前完整 image digest，供回退使用。指標預設為 `$HOME/.inspectflow-upgrade-save-path`，設定保存根目錄預設為 `/var/lib/inspectflow/config-backups`。本機隔離演練可在維護 shell 覆寫 `INSPECTFLOW_UPGRADE_SAVE_PATH_FILE` 與 `INSPECTFLOW_UPGRADE_SAVE_ROOT`，兩者都不是產品 `.env` 設定；正式路徑需要 sudo，明確指定且目前帳號可寫的演練根目錄則直接使用該帳號。舊指標會先改名成帶 UTC 時間的 `.previous.*`，失敗時不會指向舊備份；新指標最後以同一目錄的暫存檔原子替換。Nginx 設定來源預設為 `/etc/nginx/conf.d/inspectflow.conf`；路徑不同時先用 `sudo nginx -T` 確認實際 include，再設定 `INSPECTFLOW_NGINX_CONFIG_PATH`。備份前先檢查 `.env`、Compose、config、SAVE 根目錄與 proxy config；再以主機 Nginx 或真實 `nginx:alpine` image 檢查設定。不要用 `cat`、`env`、`docker compose config` 或 `set -x` 輸出 `.env`；上述清單只輸出 SHA-256 和檔名，不含設定值。還原設定時逐項比對清單，保留權限 0600。
 
 ### 4.3 驗證資料完整性（唯讀報告）
 
@@ -432,39 +513,67 @@ docker compose exec -T app python -m app.cli.integrity_report --backup /backups/
 
 **支援邊界（協調者判斷，可推翻）**：本 CLI 支援 Linux file-backed SQLite 的整組 DB/WAL/SHM/uploads 還原，目標必須是可改名的 host bind 子目錄。不得直接對 `/uploads` 這種容器掛載根還原；同檔案系統 bind mount 也一樣。預設 named-volume 部署採「新隔離 bind target 還原、驗收後切換」：原 named volumes 整組保留，不搬動 Docker 內部目錄、不 `down -v`。原本就是 bind layout 的部署也必須額外掛共同父目錄，讓 CLI 操作其中的子目錄。
 
-只在自己的隔離部署及專用埠演練；不得用正式／示範／客戶主機或 5300、5312、8340、5340。準備完成的 manifest 備份（用目前發布版的 image 做的線上備份）；退回升級前備份另需 4.2 的設定保存與停機前 image digest。其他還原在下方由操作者選定備份與可用工具 image，不要求升級前 SAVE 或舊站容器。通知停機並開維護頁。所有既有 Compose override 必須按原順序保留，下例的 `compose.override.yaml` 不存在才移除對應 `-f`。正常服務的 UID/GID999、read_only、cap_drop ALL 不變。
+只在自己的隔離部署及專用埠演練；不得用正式／示範／客戶主機或 5300、5312、8340、5340。準備完成的 manifest 備份。`upgrade-return` 使用 4.2 SAVE；`upgrade-copy` 使用 5.1 設定的目標新版工具；`other` 由操作者另選備份與工具 image，不需 SAVE 或舊站容器。通知停機並開維護頁。所有既有 Compose override 必須按原順序保留，下例的 `compose.override.yaml` 不存在才移除對應 `-f`。正常服務的 UID/GID999、read_only、cap_drop ALL 不變。
 
-**退回升級前備份時，停機前先做一件事（服務還在跑時）**：把目前 image 的完整 digest 存成檔案。`down` 之後容器不存在，查不到這個值；回退分支會讀這個檔。其他還原會在選定備份後讀 manifest 的 image 名稱與 digest，並由操作者指定可用的還原工具 image，不依賴升級前 SAVE 記錄或舊站容器。
-
-```sh
-( set -eu
-  docker image inspect "$(docker compose images -q app)" \
-    --format '{{index .RepoDigests 0}}' > image-ref.txt
-  chmod 600 image-ref.txt
-)
-```
+`upgrade-return`／`upgrade-copy` 不在這裡查目前 image：兩者沿用 4.2 SAVE 的
+`upgrade-image-ref`。`other` 不需要 `image-ref.txt`；若要保留原服務 image
+供失敗回退，4.5 會在停機前把目前 digest 寫入新的 restore temp。
 
 #### 新目錄與兩種不同的 override
 
-```sh
-# 在自己的專用維護 shell 連續執行；任何錯誤停止，不得接著up。
-set -eu
+```bash
+# 將本區塊保存成 select-restore.sh，再執行 bash select-restore.sh。
+# 不要把含 read/exit 的區塊貼進互動 shell；成功後 source 輸出的 state 檔。
+set -euo pipefail
 # 兩個 mktemp 都建立全新目錄；target 底下再建空的 data、uploads。
 export INSPECTFLOW_RESTORE_TARGET="$(mktemp -d "$PWD/restore-target.XXXXXXXX")"
 export INSPECTFLOW_RESTORE_TEMP="$(mktemp -d "$PWD/restore-tmp.XXXXXXXX")"
 # 請填實際備份目錄，不要填正式資料目錄或照片目錄。
 export INSPECTFLOW_RESTORE_BACKUPS="/path/to/online-backups"
+saved_read() {
+  if [ -r "$1" ]; then sed -n '1p' "$1"; else sudo sed -n '1p' "$1"; fi
+}
+backup_run() {
+  if [ -r "$INSPECTFLOW_RESTORE_BACKUPS" ]; then "$@"; else sudo "$@"; fi
+}
+version_needs_new_tool() {
+  awk -F. '{ exit !(($1 + 0) == 0 && ($2 + 0) < 8) }' <<EOF
+$1
+EOF
+}
+printf '可用備份（含 -keep；逐筆顯示時間與版本）：\n'
+BACKUP_CANDIDATES="$(backup_run find "$INSPECTFLOW_RESTORE_BACKUPS" \
+  -mindepth 1 -maxdepth 1 -type d -name 'inspectflow-backup-*' -print)"
+while IFS= read -r candidate; do
+  [ -n "$candidate" ] || continue
+  candidate_name="${candidate##*/}"
+  if printf '%s\n' "$candidate_name" | grep -Eq \
+    '^inspectflow-backup-[0-9]{8}T[0-9]{6}Z(-keep)?$' && \
+    backup_run test -f "$candidate/manifest.json" && \
+    backup_run test ! -L "$candidate/manifest.json"; then
+    candidate_version="$(backup_run jq -er --arg name "$candidate_name" \
+      'select(.name == $name) | .app.version | strings' \
+      "$candidate/manifest.json")"
+    candidate_created_at="$(backup_run jq -er --arg name "$candidate_name" \
+      'select(.name == $name) | .created_at | strings' \
+      "$candidate/manifest.json")"
+    printf '%s\t%s\tv%s\n' \
+      "$candidate_name" "$candidate_created_at" "$candidate_version"
+  fi
+done <<EOF
+$BACKUP_CANDIDATES
+EOF
 # 正式複本切換沿用原 Compose 專案識別，不改名。
 # 另資料夾演練只在該資料夾的 .env 設唯一 COMPOSE_PROJECT_NAME，所有函式沿用同值。
 # -p 不會隔離固定名稱的 named volume；啟動前載入 restore-layout 並確認
 # config 的 /data 與 /uploads 都指向新 target，否則停止。
 mkdir "$INSPECTFLOW_RESTORE_TARGET/data" "$INSPECTFLOW_RESTORE_TARGET/uploads"
-# 明確選擇用途；一般還原不讀升級前 SAVE 記錄。
-printf '還原用途（upgrade-return / other）：'
+# 三個用途互斥；只有兩種升級用途會讀 SAVE。
+printf '還原用途（upgrade-return / upgrade-copy / other）：'
 IFS= read -r RESTORE_PURPOSE
 case "$RESTORE_PURPOSE" in
-  upgrade-return)
-    SAVE_RECORD_PATH="$HOME/.inspectflow-upgrade-save-path"
+  upgrade-return|upgrade-copy)
+    SAVE_RECORD_PATH="${INSPECTFLOW_UPGRADE_SAVE_PATH_FILE:-$HOME/.inspectflow-upgrade-save-path}"
     if [ ! -r "$SAVE_RECORD_PATH" ]; then
       echo '找不到升級前 SAVE 路徑記錄，停止' >&2
       exit 1
@@ -474,9 +583,9 @@ case "$RESTORE_PURPOSE" in
       echo '升級前 SAVE 路徑記錄是空的，停止' >&2
       exit 1
     fi
-    NAME="$(sudo sed -n '1p' "$SAVE/upgrade-backup-name")"
-    SAVED_BACKUP_VERSION="$(sudo sed -n '1p' \
-      "$SAVE/upgrade-backup-version")"
+    NAME="$(saved_read "$SAVE/upgrade-backup-name")"
+    SAVED_BACKUP_VERSION="$(saved_read "$SAVE/upgrade-backup-version")"
+    SAVED_IMAGE_REF="$(saved_read "$SAVE/upgrade-image-ref")"
     case "$NAME" in
       inspectflow-backup-????????T??????Z-keep) ;;
       *) echo '找不到有效的升級前備份名稱，停止' >&2; exit 1 ;;
@@ -485,25 +594,22 @@ case "$RESTORE_PURPOSE" in
       echo '升級前 SAVE 版本記錄是空的，停止' >&2
       exit 1
     fi
-    printf '升級前記錄的 -keep 備份：\n'
-    sudo find "$INSPECTFLOW_RESTORE_BACKUPS" -mindepth 1 -maxdepth 1 \
-      -type d -name '*-keep' -print
+    if ! printf '%s\n' "$SAVED_IMAGE_REF" | \
+      grep -Eq '^.+@sha256:[0-9a-f]{64}$'; then
+      echo '升級前 image digest 記錄無效，停止' >&2
+      exit 1
+    fi
+    printf '升級前記錄的備份：%s（v%s）\n' \
+      "$NAME" "$SAVED_BACKUP_VERSION"
+    printf '請再次輸入完整 NAME：'
+    IFS= read -r CONFIRM_NAME
+    if [ "$CONFIRM_NAME" != "$NAME" ]; then
+      echo '未確認或名稱不符，停止還原' >&2
+      exit 1
+    fi
     ;;
   other)
-    printf '已完成的備份（請手動填 NAME；不會自動選最新）：\n'
-    sudo find "$INSPECTFLOW_RESTORE_BACKUPS" -mindepth 1 -maxdepth 1 \
-      -type d -name 'inspectflow-backup-*' -exec sh -c '
-        for candidate do
-          name="${candidate##*/}"
-          if printf "%s\\n" "$name" | grep -Eq \
-            "^inspectflow-backup-[0-9]{8}T[0-9]{6}Z(-keep)?$" && \
-            [ -f "$candidate/manifest.json" ] && \
-            [ ! -L "$candidate/manifest.json" ]; then
-            printf "%s\\n" "$name"
-          fi
-        done
-      ' sh {} +
-    printf '請貼上要還原的完整 NAME：'
+    printf '請從上表手動輸入要還原的完整 NAME（不會自動選最新）：'
     IFS= read -r NAME
     ;;
   *) echo '還原用途無效，停止' >&2; exit 1 ;;
@@ -515,29 +621,49 @@ if ! printf '%s\n' "$NAME" | grep -Eq \
   exit 1
 fi
 BACKUP_DIR="$INSPECTFLOW_RESTORE_BACKUPS/$NAME"
-if ! sudo test -d "$BACKUP_DIR"; then
+if ! backup_run test -d "$BACKUP_DIR"; then
   echo '找不到指定的備份目錄，停止' >&2
   exit 1
 fi
-if ! sudo test -f "$BACKUP_DIR/manifest.json"; then
+if ! backup_run test -f "$BACKUP_DIR/manifest.json"; then
   echo '指定的備份缺少 manifest.json，停止' >&2
   exit 1
 fi
-BACKUP_VERSION="$(sudo jq -er --arg name "$NAME" \
+if ! backup_run test ! -L "$BACKUP_DIR/manifest.json"; then
+  echo 'manifest.json 是符號連結，停止還原' >&2
+  exit 1
+fi
+BACKUP_VERSION="$(backup_run jq -er --arg name "$NAME" \
   'select(.name == $name) | .app.version | strings' \
   "$BACKUP_DIR/manifest.json")"
-BACKUP_CREATED_AT="$(sudo jq -er --arg name "$NAME" \
+BACKUP_CREATED_AT="$(backup_run jq -er --arg name "$NAME" \
   'select(.name == $name) | .created_at | strings' \
   "$BACKUP_DIR/manifest.json")"
 test -n "$BACKUP_VERSION"
 test -n "$BACKUP_CREATED_AT"
-if [ "$RESTORE_PURPOSE" = 'upgrade-return' ] && \
+printf '%s\n' "$BACKUP_VERSION" | \
+  grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || {
+    echo '備份版本格式無效，停止還原' >&2; exit 1;
+  }
+BACKUP_IMAGE_NAME="$(backup_run jq -er --arg name "$NAME" \
+  'select(.name == $name) | .image.name | strings' \
+  "$BACKUP_DIR/manifest.json")"
+BACKUP_IMAGE_DIGEST="$(backup_run jq -er --arg name "$NAME" \
+  'select(.name == $name) | .image.digest | strings' \
+  "$BACKUP_DIR/manifest.json")"
+printf '%s\n' "$BACKUP_IMAGE_DIGEST" | \
+  grep -Eq '^sha256:[0-9a-f]{64}$' || {
+    echo 'manifest image digest 格式無效，停止還原' >&2; exit 1;
+  }
+BACKUP_IMAGE_REF="$BACKUP_IMAGE_NAME@$BACKUP_IMAGE_DIGEST"
+if [ "$RESTORE_PURPOSE" != 'other' ] && \
   [ "$BACKUP_VERSION" != "$SAVED_BACKUP_VERSION" ]; then
   echo '備份版本與升級前記錄不符，停止還原' >&2
   exit 1
 fi
 printf '選定備份：%s\n備份時間（UTC）：%s\n備份版本：v%s\n' \
   "$NAME" "$BACKUP_CREATED_AT" "$BACKUP_VERSION"
+RESTORE_ALLOW=
 if [ "$RESTORE_PURPOSE" = 'other' ]; then
   printf '核對以上資訊；若同意繼續，請再次輸入完整 NAME：'
   IFS= read -r CONFIRM_NAME
@@ -545,14 +671,6 @@ if [ "$RESTORE_PURPOSE" = 'other' ]; then
     echo '未確認或名稱不符，停止還原' >&2
     exit 1
   fi
-  BACKUP_IMAGE_NAME="$(sudo jq -er --arg name "$NAME" \
-    'select(.name == $name) | .image.name | strings' \
-    "$BACKUP_DIR/manifest.json")"
-  BACKUP_IMAGE_DIGEST="$(sudo jq -er --arg name "$NAME" \
-    'select(.name == $name) | .image.digest | strings' \
-    "$BACKUP_DIR/manifest.json")"
-  test -n "$BACKUP_IMAGE_NAME"
-  test -n "$BACKUP_IMAGE_DIGEST"
   printf 'manifest 記錄的 image：%s@%s\n' \
     "$BACKUP_IMAGE_NAME" "$BACKUP_IMAGE_DIGEST"
   printf '請輸入可用的還原工具 image 完整 digest reference：'
@@ -568,14 +686,100 @@ if [ "$RESTORE_PURPOSE" = 'other' ]; then
     >/dev/null 2>&1; then
     docker pull "$INSPECTFLOW_RESTORE_TOOL_IMAGE"
   fi
+elif [ "$RESTORE_PURPOSE" = 'upgrade-copy' ]; then
+  INSPECTFLOW_RESTORE_TOOL_IMAGE="$INSPECTFLOW_UPGRADE_TARGET_IMAGE_REF"
+  if ! printf '%s\n' "$INSPECTFLOW_RESTORE_TOOL_IMAGE" | \
+    grep -Eq '^.+@sha256:[0-9a-f]{64}$'; then
+    echo '5.1 目標 image 必須是完整 digest reference，停止' >&2
+    exit 1
+  fi
+  if version_needs_new_tool "$BACKUP_VERSION"; then
+    RESTORE_ALLOW=--allow-upgrade
+  fi
+elif [ "$RESTORE_PURPOSE" = 'upgrade-return' ]; then
+  if version_needs_new_tool "$BACKUP_VERSION"; then
+    printf '請輸入可用的新版本還原工具 image 完整 digest：'
+    IFS= read -r INSPECTFLOW_RESTORE_TOOL_IMAGE
+    if ! printf '%s\n' "$INSPECTFLOW_RESTORE_TOOL_IMAGE" | \
+      grep -Eq '^.+@sha256:[0-9a-f]{64}$'; then
+      echo '工具 image 必須使用完整 sha256 digest reference，停止' >&2
+      exit 1
+    fi
+    RESTORE_ALLOW=--allow-upgrade
+  else
+    INSPECTFLOW_RESTORE_TOOL_IMAGE="$(backup_run jq -er --arg name "$NAME" \
+      'select(.name == $name) | .image.name + "@" + .image.digest' \
+      "$BACKUP_DIR/manifest.json")"
+  fi
 else
-  export INSPECTFLOW_RESTORE_TOOL_IMAGE="$(cat image-ref.txt)"
+  BACKUP_IMAGE_REF="$(backup_run jq -er --arg name "$NAME" \
+    'select(.name == $name) | .image.name + "@" + .image.digest' \
+    "$BACKUP_DIR/manifest.json")"
+  printf 'manifest 記錄的 image：%s\n' "$BACKUP_IMAGE_REF"
+  printf '請輸入可用的還原工具 image 完整 digest reference：'
+  IFS= read -r INSPECTFLOW_RESTORE_TOOL_IMAGE
+  if ! printf '%s\n' "$INSPECTFLOW_RESTORE_TOOL_IMAGE" | \
+    grep -Eq '^.+@sha256:[0-9a-f]{64}$'; then
+    echo '工具 image 必須使用完整 sha256 digest reference，停止' >&2
+    exit 1
+  fi
+  if version_needs_new_tool "$BACKUP_VERSION"; then
+    RESTORE_ALLOW=--allow-upgrade
+  fi
+  if ! docker image inspect "$INSPECTFLOW_RESTORE_TOOL_IMAGE" \
+    >/dev/null 2>&1; then
+    docker pull "$INSPECTFLOW_RESTORE_TOOL_IMAGE"
+  fi
 fi
-# 舊版備份需改用新版工具並明確設 RESTORE_ALLOW，見本節末段。
-RESTORE_ALLOW=
+RESTORE_ALLOW="${RESTORE_ALLOW:-}"
+if ! printf '%s\n' "$INSPECTFLOW_RESTORE_TOOL_IMAGE" | \
+  grep -Eq '^.+@sha256:[0-9a-f]{64}$'; then
+  echo '還原工具 image 必須使用完整 digest reference，停止' >&2
+  exit 1
+fi
+TOOL_IMAGE_DIGEST="${INSPECTFLOW_RESTORE_TOOL_IMAGE##*@}"
+if version_needs_new_tool "$BACKUP_VERSION" && \
+  [ "$TOOL_IMAGE_DIGEST" = "$BACKUP_IMAGE_DIGEST" ]; then
+  echo '舊版備份必須用含 restore CLI 的較新工具 image，停止' >&2
+  exit 1
+fi
+if [ "$RESTORE_PURPOSE" = 'upgrade-copy' ] && \
+  [ "$TOOL_IMAGE_DIGEST" = "$BACKUP_IMAGE_DIGEST" ]; then
+  echo 'upgrade-copy 必須使用目標新版 image，不能沿用備份 image' >&2
+  exit 1
+fi
+if [ "$TOOL_IMAGE_DIGEST" = "$BACKUP_IMAGE_DIGEST" ]; then
+  RESTORE_ALLOW=
+else
+  RESTORE_ALLOW=--allow-upgrade
+fi
+if ! docker image inspect "$INSPECTFLOW_RESTORE_TOOL_IMAGE" \
+  >/dev/null 2>&1; then
+  docker pull "$INSPECTFLOW_RESTORE_TOOL_IMAGE"
+fi
+export INSPECTFLOW_RESTORE_TOOL_IMAGE RESTORE_ALLOW
+RESTORE_STATE="$INSPECTFLOW_RESTORE_TEMP/restore-selection.env"
+{
+  printf 'export INSPECTFLOW_RESTORE_TARGET=%q\n' "$INSPECTFLOW_RESTORE_TARGET"
+  printf 'export INSPECTFLOW_RESTORE_TEMP=%q\n' "$INSPECTFLOW_RESTORE_TEMP"
+  printf 'export INSPECTFLOW_RESTORE_BACKUPS=%q\n' "$INSPECTFLOW_RESTORE_BACKUPS"
+  printf 'export SAVE=%q\n' "${SAVE:-}"
+  printf 'export SAVE_RECORD_PATH=%q\n' "${SAVE_RECORD_PATH:-}"
+  printf 'export SAVED_IMAGE_REF=%q\n' "${SAVED_IMAGE_REF:-}"
+  printf 'export NAME=%q\n' "$NAME"
+  printf 'export BACKUP_DIR=%q\n' "$BACKUP_DIR"
+  printf 'export BACKUP_VERSION=%q\n' "$BACKUP_VERSION"
+  printf 'export BACKUP_CREATED_AT=%q\n' "$BACKUP_CREATED_AT"
+  printf 'export RESTORE_PURPOSE=%q\n' "$RESTORE_PURPOSE"
+  printf 'export RESTORE_ALLOW=%q\n' "$RESTORE_ALLOW"
+  printf 'export INSPECTFLOW_RESTORE_TOOL_IMAGE=%q\n' \
+    "$INSPECTFLOW_RESTORE_TOOL_IMAGE"
+} > "$RESTORE_STATE"
+chmod 600 "$RESTORE_STATE"
+printf '選擇已保存；在原維護 shell 執行：source %q\n' "$RESTORE_STATE"
 ```
 
-`upgrade-return` 只讀取 4.2 的 SAVE 名稱與版本，並核對 manifest；記錄缺少、名稱無效、備份或 manifest 不存在、版本不符時都停止，不改選其他備份。若尚未升級，缺少記錄時可回到 4.2 重新完成備份與保存；若已升級則必須停止，請維護者找回並核對原升級前備份，不得用升級後備份補造記錄。
+`upgrade-return` 和 `upgrade-copy` 都只讀取 4.2 的 SAVE 備份名稱、版本與原 image digest，並核對 manifest。記錄缺少、名稱無效、備份或 manifest 不存在、版本不符時都停止，不改選其他備份；兩種用途都會顯示記錄的備份時間與版本，並要求再次輸入完整 NAME。若尚未升級，缺少記錄時可回到 4.2 重新完成備份與保存；若已升級則必須停止，請維護者找回並核對原升級前備份，不得用升級後備份補造記錄。`other` 不需要 SAVE 或 `image-ref.txt`；若沒有正在執行的原 app，還原仍可在新 target 繼續，但沒有原 image 的快速回退記錄，不得把 `original` 當成可用舊站。
 
 `other` 不讀取 `$HOME/.inspectflow-upgrade-save-path`。清單依 backup CLI 的完成目錄格式列出全部帶 manifest 的備份，包括一般輪替備份與 `-keep`；操作者自己填清單中的完整 NAME。必須核對 manifest 的名稱、`created_at`（UTC）與 `app.version`；第二次輸入完整 NAME 才繼續。缺 NAME、格式不符、目錄／manifest 不存在或取消確認都停止，不會選最新備份。一般還原須由操作者提供可用工具 image 的完整 digest reference；manifest image 名稱與 digest 會先列出供核對。來源版本沒有 restore CLI 時，需改用較新工具並按本節末段明確加 `--allow-upgrade`。
 
@@ -631,7 +835,36 @@ normal() { docker compose -f compose.yaml -f compose.override.yaml \
   -f compose.restore-layout.yaml "$@"; }
 maintenance() { docker compose -f compose.yaml -f compose.override.yaml \
   -f compose.restore-layout.yaml -f compose.restore-maintenance.yaml "$@"; }
-cp image-ref.txt "$INSPECTFLOW_RESTORE_TEMP/original-image-ref.txt"
+if [ "$RESTORE_PURPOSE" = 'other' ]; then
+  CURRENT_IMAGE_ID="$(docker compose images -q app)"
+  if [ -n "$CURRENT_IMAGE_ID" ]; then
+    CURRENT_IMAGE_REF="$(docker image inspect "$CURRENT_IMAGE_ID" \
+      --format '{{index .RepoDigests 0}}')"
+    if printf '%s\n' "$CURRENT_IMAGE_REF" | \
+      grep -Eq '^.+@sha256:[0-9a-f]{64}$'; then
+      printf '%s\n' "$CURRENT_IMAGE_REF" \
+        > "$INSPECTFLOW_RESTORE_TEMP/original-image-ref.txt"
+    else
+      echo '目前 image 沒有 RepoDigest；other 還原仍可繼續，但沒有原 image 回退記錄' >&2
+    fi
+  else
+    echo '沒有正在執行的原 app；other 還原仍可繼續，且不建立原 image 回退記錄'
+  fi
+else
+  if [ -f image-ref.txt ]; then
+    if [ "$(cat image-ref.txt)" != "$SAVED_IMAGE_REF" ]; then
+      echo 'image-ref.txt 與升級前 SAVE 不符，停止' >&2
+      exit 1
+    fi
+    cp image-ref.txt "$INSPECTFLOW_RESTORE_TEMP/original-image-ref.txt"
+  else
+    printf '%s\n' "$SAVED_IMAGE_REF" \
+      > "$INSPECTFLOW_RESTORE_TEMP/original-image-ref.txt"
+  fi
+fi
+if [ -f "$INSPECTFLOW_RESTORE_TEMP/original-image-ref.txt" ]; then
+  chmod 600 "$INSPECTFLOW_RESTORE_TEMP/original-image-ref.txt"
+fi
 original down   # 沒有-v；原named卷完整保留；已停機時重跑無妨
 # Docker建立的新bind子目錄可能是root owner，只允許初始化新空目錄。
 maintenance run --rm --no-deps -T app python - <<'PY'
@@ -725,13 +958,21 @@ original exec -T app python -m app.cli.integrity_report --json \
 >
 > 切回只能使用**未升級的舊資料夾**，或以升級前完整備份還原資料庫、上傳檔與相符的舊版設定、image。不可只換舊 image 連已升級資料庫，也不可執行 `alembic downgrade`。升級成功前不得刪除備份、舊資料或孤兒檔。
 
-更新前（服務還在跑時）先把目前 image 的 digest 存成檔案；`down` 之後查不到，回滾與還原都讀這個檔：
+更新前（服務還在跑時）先保存目前 image 的 digest；`down` 之後查不到。4.2 SAVE 已保存同一個升級前 digest，供升級還原使用。以下 `image-ref.txt` 是通用升級流程另外使用的本地回退記錄；若檔案已存在就停止，不能用新版 digest 覆蓋舊值：
 
 ```sh
 ( set -eu
+  test ! -e image-ref.txt || {
+    echo 'image-ref.txt 已存在；先核對舊記錄，不覆寫' >&2; exit 1;
+  }
+  test ! -e image-ref.txt.tmp || {
+    echo 'image-ref.txt.tmp 已存在；先核對舊記錄，不覆寫' >&2; exit 1;
+  }
   docker image inspect "$(docker compose images -q app)" \
-    --format '{{index .RepoDigests 0}}' > image-ref.txt
-  chmod 600 image-ref.txt
+    --format '{{index .RepoDigests 0}}' > image-ref.txt.tmp
+  grep -Eq '^.+@sha256:[0-9a-f]{64}$' image-ref.txt.tmp
+  chmod 600 image-ref.txt.tmp
+  mv image-ref.txt.tmp image-ref.txt
 )
 ```
 
@@ -855,21 +1096,41 @@ migration 失敗先看 `docker compose logs migrate`，再 `down`，還原完整
 升級風險較高時（跨多版、migration 多），不在舊資料上升級，改在**複本**上升級。舊資料全程不動，驗收沒過就切回，不必還原。複本用 4.5 的還原指令建立，每個檔案都經雜湊驗證。下面所有指令都在 4.5 同一個維護 shell 執行（`original`、`normal`、`maintenance` 與 `INSPECTFLOW_RESTORE_*` 變數都定義在那裡；shell 重開過就重新匯出變數並重新定義函式）。**`normal` 才會連到新資料夾，升級期間不要裸用 `docker compose`。**
 
 **來源版本是 v0.8.0 以後**：複本用備份當時的 image 當還原工具（4.5 預設）。
-**來源版本是 v0.7.7 以前**（沒有還原指令）：工具 image 改用要升級到的新 image（先 `docker pull`，再用 `docker image inspect --format '{{index .RepoDigests 0}}'` 查完整 digest 填進 `INSPECTFLOW_RESTORE_TOOL_IMAGE`），並設 `RESTORE_ALLOW=--allow-upgrade`；複本還原後仍是舊版資料，由第 5 步的 `migrate` 升級。若驗收失敗且舊資料夾仍保留，切回舊資料夾（第 8 步）。若舊資料夾已不存在，使用新版 image 工具依 4.5 還原升級前備份，再以備份當時的舊版 image 啟動（來源為 v0.7.7 時即用 v0.7.7 image）；不要對資料庫執行 `alembic downgrade`。
+**來源版本是 v0.7.7 以前**（沒有還原指令）：工具 image 改用要升級到的新 image（先 `docker pull`，再用 `docker image inspect --format '{{index .RepoDigests 0}}'` 查完整 digest，填入 `INSPECTFLOW_UPGRADE_TARGET_IMAGE_REF`）。4.5 的 `upgrade-copy` 會依 manifest 版本設定 `--allow-upgrade`；複本還原後仍是舊版資料，由第 5 步的 `migrate` 升級。若驗收失敗且舊資料夾仍保留，切回舊資料夾（第 8 步）。若舊資料夾已不存在，使用新版 image 工具依 4.5 還原升級前備份，再以備份當時的舊版 image 啟動；不要對資料庫執行 `alembic downgrade`。
 
 複本和舊資料各佔一份磁碟，空間依本節上方的估算表再加一份。
 
+第 1 步的 subshell 使用 Bash 的 `pipefail`；請在 Bash 維護 shell 執行，不能用 `sh`。後續指令接續 4.5 建立的 Bash 維護 shell。
+
 1. **停機前記 digest**（服務還在跑；`down` 之後查不到）：
 
-   ```sh
-   ( set -eu
-     docker image inspect "$(docker compose images -q app)" \
-       --format '{{index .RepoDigests 0}}' > image-ref.txt
-     chmod 600 image-ref.txt
+   ```bash
+   ( set -euo pipefail
+  test ! -e image-ref.txt || {
+    echo 'image-ref.txt 已存在；先核對舊記錄，不覆寫' >&2; exit 1;
+  }
+  test ! -e image-ref.txt.tmp || {
+    echo 'image-ref.txt.tmp 已存在；先核對舊記錄，不覆寫' >&2; exit 1;
+  }
+  docker image inspect "$(docker compose images -q app)" \
+    --format '{{index .RepoDigests 0}}' > image-ref.txt.tmp
+  grep -Eq '^.+@sha256:[0-9a-f]{64}$' image-ref.txt.tmp
+  chmod 600 image-ref.txt.tmp
+  mv image-ref.txt.tmp image-ref.txt
    )
    ```
 
-2. **停站、備份、取基準。** 先確認沒有報告正在產生（`RUNNING` 筆數為 0；不是 0 就等它完成再查）。開維護頁，照 4.2 的停機備份區塊執行（`down` 不加 `-v`，再做 `--keep-forever` 的備份；不要用 `flock` 包住，備份指令自己會取同一把維運鎖），並另存 `.env`、`compose.yaml`、設定資料夾與代理設定（4.2 的 `SAVE` 目錄）。**基準報告一律在停機後才取**：服務還在跑時有人登入失敗也會讓筆數不同，好備份會被誤判為不可用。備份完成、仍維持停機時立刻取：
+2. **停站、備份、取基準。** 先確認沒有報告正在產生；查詢結果必須為 0，否則等待完成後再查：
+
+   ```sh
+   RUNNING="$(docker compose exec -T app python -c \
+     "import sqlite3; c=sqlite3.connect('file:/data/inspectflow.db?mode=ro', uri=True); print(c.execute(\"select count(*) from report_generation_attempts where status = 'RUNNING'\").fetchone()[0])")"
+   test "$RUNNING" = 0 || {
+     echo '仍有報告正在產生，保持服務運作並稍後重查' >&2; exit 1;
+   }
+   ```
+
+   開維護頁，照 4.2 的停機備份區塊執行（`down` 不加 `-v`，再做 `--keep-forever` 的備份；不要用 `flock` 包住，備份指令自己會取同一把維運鎖），並另存 `.env`、`compose.yaml`、設定資料夾與代理設定（4.2 的 `SAVE` 目錄）。**基準報告一律在停機後才取**：服務還在跑時有人登入失敗也會讓筆數不同，好備份會被誤判為不可用。備份完成、仍維持停機時立刻取：
 
    ```sh
    docker compose run --rm --no-deps -T app \
@@ -880,9 +1141,11 @@ migration 失敗先看 `docker compose logs migrate`，再 `down`，還原完整
    ```sh
    TARGET_IMAGE='目標新版 registry/image:tag'
    docker pull "$TARGET_IMAGE"
-   export INSPECTFLOW_RESTORE_TOOL_IMAGE="$(docker image inspect "$TARGET_IMAGE" \
+   export INSPECTFLOW_UPGRADE_TARGET_IMAGE_REF="$(docker image inspect "$TARGET_IMAGE" \
      --format '{{index .RepoDigests 0}}')"
-   RESTORE_ALLOW=--allow-upgrade
+   printf '%s\n' "$INSPECTFLOW_UPGRADE_TARGET_IMAGE_REF" | \
+     grep -Eq '^.+@sha256:[0-9a-f]{64}$'
+   export INSPECTFLOW_UPGRADE_TARGET_IMAGE_REF
    ```
 
    `TARGET_IMAGE` 請換成實際目標 image tag。來源為 v0.8.0 以上時，沿用 4.5 預設的備份 image，`RESTORE_ALLOW` 留空。
@@ -899,7 +1162,7 @@ migration 失敗先看 `docker compose logs migrate`，再 `down`，還原完整
    新版 tag 只用 shell 變數指定，**這一步不改 `.env` 的 image tag**（切換前保持舊站設定，才能隨時切回）：
 
    ```sh
-   export INSPECTFLOW_IMAGE_TAG=新版tag或pilot-test@sha256:新版digest
+   export INSPECTFLOW_IMAGE_TAG="pilot-test@${INSPECTFLOW_UPGRADE_TARGET_IMAGE_REF##*@}"
    sudo test ! -e "$INSPECTFLOW_RESTORE_TARGET/data/.restore-in-progress.json"
    # 確認 migrate、initialize、app 掛的都是新資料夾（/data 與 /uploads 的來源路徑）
    normal config --format json | jq -r '.services | to_entries[] | .key as $k
@@ -922,6 +1185,18 @@ migration 失敗先看 `docker compose logs migrate`，再 `down`，還原完整
    ```sh
    normal run --rm --no-deps -T app \
      python -m app.cli.integrity_report --json > migrated.json
+   ```
+
+   升級操作應只連到新 target。再用 4.2 保存的原 image 對原 named volume 做唯讀完整性回讀，確認 SQL、照片參照與上傳檔數量／位元組仍與備份後基準相同；這同時驗證舊資料沒有被候選站改寫：
+
+   ```sh
+   ORIGINAL_IMAGE_TAG="pilot-test@${SAVED_IMAGE_REF##*@}"
+   INSPECTFLOW_IMAGE_TAG="$ORIGINAL_IMAGE_TAG" original run --rm \
+     --no-deps -T app python -m app.cli.integrity_report --json \
+     > original-named-after-migrate.json
+   KEEP='{alembic: .alembic.revisions, tables, photos, files: .uploads.file_count, bytes: .uploads.total_bytes}'
+   diff <(jq -S "$KEEP" baseline.json) \
+     <(jq -S "$KEEP" original-named-after-migrate.json)
    ```
 
    依第 6 步核對 `migrated.json` 的筆數與原上傳檔清單／雜湊；完成後才啟動。其他版本依各版 migration 說明，不要沿用這個重設旗標。
@@ -984,7 +1259,8 @@ migration 失敗先看 `docker compose logs migrate`，再 `down`，還原完整
    ```sh
    normal down                      # 不加 -v
    # 用第 2 步另存的副本還原切換前的 .env 與 compose.yaml（不要輸出內容）
-   SAVE="$(cat "$HOME/.inspectflow-upgrade-save-path")"   # 4.2 保存的目錄
+   SAVE="${SAVE:-$(sed -n '1p' \
+     "${INSPECTFLOW_UPGRADE_SAVE_PATH_FILE:-$HOME/.inspectflow-upgrade-save-path}")}"   # 4.2 保存的目錄
    sudo install -m 600 -o "$(id -u)" -g "$(id -g)" "$SAVE/.env" .env
    sudo install -m 600 -o "$(id -u)" -g "$(id -g)" "$SAVE/compose.yaml" compose.yaml
    unset COMPOSE_FILE INSPECTFLOW_RESTORE_TARGET INSPECTFLOW_IMAGE_TAG
