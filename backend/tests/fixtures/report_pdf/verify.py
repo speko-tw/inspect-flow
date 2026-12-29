@@ -329,12 +329,27 @@ def _font_embedded(line: str) -> bool:
     return line.split()[-5] == "yes"
 
 
+def _watermark_spid(shape) -> str | None:
+    """結構完整的浮水印才回 spid；缺文字、透明度或錨定就回 None。"""
+    vml = "{urn:schemas-microsoft-com:vml}"
+    text = shape.find(f"{vml}textpath")
+    if (
+        text is None
+        or text.get("string") != "預覽 PREVIEW"
+        or text.get("fitshape") != "t"
+        or shape.find(f"{vml}fill") is None
+        or shape.find("{urn:schemas-microsoft-com:office:word}wrap") is None
+    ):
+        return None
+    return shape.get("{urn:schemas-microsoft-com:office:office}spid")
+
+
 def _header_shapes(docx: bytes) -> dict[str, list[str | None]]:
     """各頁首檔內 VML shape 的 spid；逐檔列出才看得出分布錯誤。"""
     with ZipFile(io.BytesIO(docx)) as package:
         return {
             name: [
-                shape.get("{urn:schemas-microsoft-com:office:office}spid")
+                _watermark_spid(shape)
                 for shape in etree.fromstring(package.read(name)).iter(
                     "{urn:schemas-microsoft-com:vml}shape"
                 )
