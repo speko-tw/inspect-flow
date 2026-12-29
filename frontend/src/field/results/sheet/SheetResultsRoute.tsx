@@ -250,6 +250,17 @@ function SheetWork({
 
   const [sessionPaused, setSessionPaused] = useState(false)
   const [confirming, setConfirming] = useState(false)
+  // 預檢還沒回來就按「完成」：等它回來再決定，期間按鈕進行中。
+  const [finishChecking, setFinishChecking] = useState(false)
+  // 換單或離開檢視頁後，舊回應不得再開確認框。
+  const finishEpoch = useRef(0)
+  useEffect(() => {
+    const epoch = ++finishEpoch.current
+    return () => {
+      if (finishEpoch.current === epoch) finishEpoch.current += 1
+      setFinishChecking(false)
+    }
+  }, [taskId, review])
   const heading = useRef<HTMLHeadingElement>(null)
   const errorBox = useRef<HTMLDivElement>(null)
   const focusPath = useRef<string | undefined>(undefined)
@@ -500,6 +511,11 @@ function SheetWork({
     )
       return
     if (flow.blockPendingComparison()) return
+    if (finishChecking) return
+    if (!check) {
+      void finishAfterPrecheck()
+      return
+    }
     if (
       !check?.ready ||
       remaining(sheet) > 0 ||
@@ -513,6 +529,40 @@ function SheetWork({
       dateTouched.current = true
       setConfirming(true)
     }
+  }
+  /**
+   * 預檢還沒回來時按「完成」：等回應；通過且沒有缺項就直接開確認框，
+   * 否則照原本的補項流程。回應回來時若已換單、離開檢視頁就什麼都不做。
+   */
+  async function finishAfterPrecheck() {
+    const epoch = finishEpoch.current
+    setFinishChecking(true)
+    flow.setNotice('正在確認可否完成…')
+    let latest: Awaited<ReturnType<typeof flow.precheck>> | null = null
+    try {
+      latest = await flow.precheck()
+    } catch {
+      /* 失敗時交給補項流程自己重新預檢並顯示錯誤。 */
+    }
+    if (finishEpoch.current !== epoch) {
+      flow.setNotice('')
+      return
+    }
+    setFinishChecking(false)
+    flow.setNotice('')
+    if (
+      latest?.ready &&
+      remaining(sheet) === 0 &&
+      !flow.unconfirmedPointIds().length
+    ) {
+      if (validCompletion()) {
+        // 確認框顯示的日期就是送出的日期；跨午夜也不能悄悄換成另一天。
+        dateTouched.current = true
+        setConfirming(true)
+      }
+      return
+    }
+    finishPath()
   }
   function validCompletion() {
     if (
@@ -910,7 +960,7 @@ function SheetWork({
                 : undefined
             }
             review={review}
-            saving={actionSaving}
+            saving={actionSaving || finishChecking}
             conflict={conflict}
             confirming={confirming}
             pending={pending}
