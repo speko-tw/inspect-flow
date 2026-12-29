@@ -101,9 +101,7 @@ class UpgradeTests(unittest.TestCase):
                 (runner.output / "new-runtime-image.json").read_text()
             )
             self.assertEqual(identity["expected_source_commit"], revision)
-            self.assertEqual(
-                identity["container_image_id"], "sha256:image-id"
-            )
+            self.assertEqual(identity["container_image_id"], "sha256:image-id")
             with contextlib.redirect_stdout(io.StringIO()):
                 runner.finish("PASS")
 
@@ -614,9 +612,7 @@ class UpgradeTests(unittest.TestCase):
                     runner.config(Path(directory), "DEMO", "DEMO")
                     self.assertEqual(execute.call_args.kwargs["timeout"], 2)
                     response = contextlib.nullcontext(
-                        io.StringIO(
-                            '{"version":"DEMO","commit":"abc1234"}'
-                        )
+                        io.StringIO('{"version":"DEMO","commit":"abc1234"}')
                     )
                     with patch(
                         "upgrade_test.urllib.request.urlopen",
