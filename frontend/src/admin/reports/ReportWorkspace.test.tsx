@@ -154,6 +154,14 @@ it('loads report detail from the direct reportId route', async () => {
   await waitFor(() => expect(api.getReport).toHaveBeenCalledWith('p1', 'r1'))
 })
 
+it('報告詳情的實際畫面不在中文標點後多出空格', async () => {
+  vi.mocked(api.getReport).mockResolvedValue(generated)
+  render(page('/projects/p1/reports/r1'))
+  const preview = await screen.findByLabelText('預覽')
+  const renderedText = preview.textContent ?? ''
+  expect(renderedText).not.toMatch(/[，。；：！？、] [\p{Script=Han}]/u)
+})
+
 it('keeps the legacy report query entry working', async () => {
   vi.mocked(api.getReport).mockResolvedValue(detail)
   render(page('/projects/p1/reports?report=r1'))

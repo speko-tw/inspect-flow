@@ -462,7 +462,7 @@ export function ReportDetailView({
                 </div>
                 <div>
                   <p>
-                    以產製當時的資料為準，尚未核發。要列印請先下載 PDF， 再以
+                    以產製當時的資料為準，尚未核發。要列印請先下載 PDF，再以
                     PDF 閱讀器列印。
                   </p>
                 </div>
