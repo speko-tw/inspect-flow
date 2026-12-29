@@ -69,11 +69,11 @@ const WRITE_CONTROLS = {
   system: [
     { name: '重新命名', exact: true },
     { name: '刪除', exact: true },
-    { name: '新增檢查項目', exact: true },
+    { name: '新增檢查表', exact: true },
   ],
   item: [
-    { name: '編輯查核項目', exact: true },
-    { name: '刪除查核項目', exact: true },
+    { name: '編輯檢查表', exact: true },
+    { name: '刪除檢查表', exact: true },
   ],
 }
 
@@ -89,7 +89,7 @@ async function checkWriteControls(level, canWrite) {
 }
 
 /**
- * 實際走進範本庫的類別頁、系統頁與項次頁，逐層檢查寫入入口。
+ * 實際走進範本庫的類別頁、系統頁與檢查表頁，逐層檢查寫入入口。
  * canWrite=true 用來證明比對本身有效（找得到），canWrite=false 才有意義。
  */
 async function walkLibrary(canWrite) {
