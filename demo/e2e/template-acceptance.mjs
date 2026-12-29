@@ -69,7 +69,7 @@ const WRITE_CONTROLS = {
   system: [
     { name: '重新命名', exact: true },
     { name: '刪除', exact: true },
-    { name: '新增查核項目', exact: true },
+    { name: '新增檢查項目', exact: true },
   ],
   item: [
     { name: '編輯查核項目', exact: true },
