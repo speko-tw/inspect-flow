@@ -273,6 +273,16 @@ const PROGRAMMATIC_SCROLL_SETTLE_MS = 150
 /** 目的標題的短暫提示持續時間。 */
 const ANCHOR_HIT_MS = 1800
 const ANCHOR_HIT_CLASS = 'manual-anchor-hit'
+/** 會捲動頁面的按鍵；Enter 是啟動連結，不在其中。 */
+const SCROLL_KEYS = new Set([
+  'ArrowDown',
+  'ArrowUp',
+  'PageDown',
+  'PageUp',
+  'Home',
+  'End',
+  ' ',
+])
 
 /** 點目錄或直開網址後鎖定的項目；使用者自己再捲動才解除。 */
 type AnchorPin = {
@@ -412,8 +422,17 @@ function PageToc({ blocks, state }: { blocks: Block[]; state: unknown }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hashId, location.key, blocks])
   useEffect(() => {
+    // 解除鎖定：回到一般規則，先停在原項等閱讀線重算，避免跳回舊位置。
+    const release = () => {
+      const active = pin.current
+      if (!active) return
+      window.clearTimeout(active.timer)
+      pin.current = null
+      setCurrent(active.id)
+      setPinnedId(null)
+    }
     // 程式捲動期間每個 scroll 事件都延後「結束」判定；結束後的第一個
-    // scroll 事件才是使用者捲動，解除鎖定並回到一般規則。
+    // scroll 事件才是使用者捲動。
     const onScroll = () => {
       const active = pin.current
       if (!active) return
@@ -424,13 +443,29 @@ function PageToc({ blocks, state }: { blocks: Block[]; state: unknown }) {
         }, PROGRAMMATIC_SCROLL_SETTLE_MS)
         return
       }
-      pin.current = null
-      // 解除後先停在原項，等閱讀線重算，避免跳回舊位置。
-      setCurrent(active.id)
-      setPinnedId(null)
+      release()
+    }
+    // 使用者操作一發生就解除，包含中斷尚未停止的程式捲動；不必等 150ms。
+    // 目錄連結本身的按下與 Enter 不是捲動操作，只算捲動鍵與捲軸拖曳。
+    const onKey = (event: KeyboardEvent) => {
+      if (SCROLL_KEYS.has(event.key)) release()
+    }
+    const onPointerDown = (event: PointerEvent) => {
+      // 按在文件根節點上＝拖曳瀏覽器捲軸。
+      if (event.target === document.documentElement) release()
     }
     window.addEventListener('scroll', onScroll, { passive: true })
-    return () => window.removeEventListener('scroll', onScroll)
+    window.addEventListener('wheel', release, { passive: true })
+    window.addEventListener('touchmove', release, { passive: true })
+    window.addEventListener('keydown', onKey)
+    window.addEventListener('pointerdown', onPointerDown)
+    return () => {
+      window.removeEventListener('scroll', onScroll)
+      window.removeEventListener('wheel', release)
+      window.removeEventListener('touchmove', release)
+      window.removeEventListener('keydown', onKey)
+      window.removeEventListener('pointerdown', onPointerDown)
+    }
   }, [])
   const shown = pinnedId ?? current
   const active = headings.some((heading) => heading.id === shown)

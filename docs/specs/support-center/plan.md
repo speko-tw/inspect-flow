@@ -117,7 +117,7 @@ SUP-R13／R16、SUP-AC14 與 AUT-R58／R64 由 #966 承接；登入頁依郵件�
 | SUP-AC33 | pytest 載入範例檔斷言無錯誤無警告；內容掃描；CI |
 | SUP-AC34 | `python3 scripts/check-compose-config.py`；安裝說明逐項檢視（同 DPL-AC11～DPL-AC13） |
 | SUP-AC35 | 後端測試（不重啟不變、重啟後生效）；日誌斷言；文件檢視 |
-| SUP-AC36 | 真瀏覽器 1280／360 × 淺深截圖、200% 放大、鍵盤與輔助科技操作；元件幾何量測；`role` 與 `aria-live` 測試。T16 的 SUP-R43 以 `manual.styles.test.ts` 驗證僅 ≥60rem 的左右目錄可 sticky、既有 token／高度上限／內捲，並以 1280×800、1280×667 × 淺深色長文章底部截圖與 360／200% 等效單欄量測驗證；SUP-R45 以 `ManualPages.test.tsx` mock IntersectionObserver、段落幾何與捲動位置，涵蓋目前項唯一、上下／跨段／大幅跳捲、底部 2px 容差下最後可見標題、離頁清理與錨點焦點，以及點擊鎖定（已在底部點倒數第二節、重複點、點完再捲動才解除、直開錨點、上一頁與下一頁、Q&A 共用）；`manual.styles.test.ts` 驗證標題提示僅在允許動態時才有動畫；真瀏覽器確認目前項、預設捲動與 reduced-motion，並重拍 bottom 截圖 |
+| SUP-AC36 | 真瀏覽器 1280／360 × 淺深截圖、200% 放大、鍵盤與輔助科技操作；元件幾何量測；`role` 與 `aria-live` 測試。T16 的 SUP-R43 以 `manual.styles.test.ts` 驗證僅 ≥60rem 的左右目錄可 sticky、既有 token／高度上限／內捲，並以 1280×800、1280×667 × 淺深色長文章底部截圖與 360／200% 等效單欄量測驗證；SUP-R45 以 `ManualPages.test.tsx` mock IntersectionObserver、段落幾何與捲動位置，涵蓋目前項唯一、上下／跨段／大幅跳捲、底部 2px 容差下最後可見標題、離頁清理與錨點焦點，以及點擊鎖定（已在底部點倒數第二節、重複點、點完再捲動才解除、點擊後立刻以滾輪／觸控／捲動鍵／捲軸操作即解除、直開錨點、上一頁與下一頁、Q&A 共用）；`manual.styles.test.ts` 驗證標題提示僅在允許動態時才有動畫；真瀏覽器確認目前項、預設捲動與 reduced-motion，並重拍 bottom 截圖 |
 | SUP-AC37 | `backend/tests/test_licenses_script.py`（缺授權或全文、Windows 專屬邊排除、`--check` 對多、少、版本不符、全文 id 懸空與額外聲明未套用都失敗並指名）；解析、搜尋的單元測試（含壞資料與非 https 網址）；`LicensesSection` 元件測試（收合、延後載入、篩選、失敗重新載入、純文字）；`make check-licenses` 對故意不同步的清單失敗；真瀏覽器 1280／360 × 淺深截圖 |
 
 ## 延後

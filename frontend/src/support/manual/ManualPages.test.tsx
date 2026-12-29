@@ -904,6 +904,48 @@ describe('本頁目錄點擊鎖定（SUP-R45）', () => {
     expect(current(toc)).toHaveLength(1)
   })
 
+  it.each([
+    ['滑鼠滾輪', () => fireEvent.wheel(window)],
+    ['觸控滑動', () => fireEvent.touchMove(window)],
+    ['捲動鍵', () => fireEvent.keyDown(window, { key: 'PageDown' })],
+    ['拖曳捲軸', () => fireEvent.pointerDown(document.documentElement)],
+  ])(
+    '點擊後 40ms 內立刻自行操作（%s）：解除鎖定，不必等程式捲動停止',
+    async (_name, act1) => {
+      const update = stubObserver()
+      await renderAt(`/support/manual/${slug}`)
+      const toc = await screen.findByRole('navigation', { name: '本頁目錄' })
+      const links = within(toc).getAllByRole('link')
+      stubBottom(headingIds())
+      vi.useFakeTimers()
+      fireEvent.click(links[links.length - 2])
+      fireEvent.scroll(window)
+      act(() => vi.advanceTimersByTime(40))
+      act1()
+      // 緊接著的捲動（使用者造成）要結束後回到到底規則。
+      fireEvent.scroll(window)
+      act(() => vi.advanceTimersByTime(100))
+      update()
+      expect(links.at(-1)).toHaveAttribute('aria-current', 'location')
+      expect(current(toc)).toHaveLength(1)
+    },
+  )
+
+  it('點目錄連結本身的滑鼠按下與 Enter 不算使用者捲動', async () => {
+    const update = stubObserver()
+    await renderAt(`/support/manual/${slug}`)
+    const toc = await screen.findByRole('navigation', { name: '本頁目錄' })
+    const links = within(toc).getAllByRole('link')
+    stubBottom(headingIds())
+    vi.useFakeTimers()
+    fireEvent.pointerDown(links[links.length - 2])
+    fireEvent.keyDown(links[links.length - 2], { key: 'Enter' })
+    fireEvent.click(links[links.length - 2])
+    act(() => vi.advanceTimersByTime(500))
+    update()
+    expect(links.at(-2)).toHaveAttribute('aria-current', 'location')
+  })
+
   it('點擊後沒有任何捲動（已在底部）時，之後的第一次捲動即解除', async () => {
     const update = stubObserver()
     await renderAt(`/support/manual/${slug}`)
