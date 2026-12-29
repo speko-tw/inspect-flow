@@ -8,7 +8,6 @@ import pytest
 from sqlalchemy import event, func, select
 from sqlalchemy.orm import Session
 
-from app.api.v1.inspection_planning_task_views import _task_summaries
 from app.models import AuditLog, InspectionTask, ProjectZone
 from app.services.inspection_planning_open import create_sheets
 from app.services.inspection_sheets_open import delete_batch, save_batch
@@ -22,6 +21,8 @@ from app.services.project_zones import (
     update_project_zone,
 )
 from app.services.projects import create_project
+from app.services.sheet_scope import viewer_for_project
+from app.services.sheet_serialize import sheets_out
 from tests.db.test_sheets_open_core import (
     _request,
 )
@@ -136,13 +137,14 @@ def test_rename_ten_sheets_and_disable_restore(session, operator, setup_open):
     session.commit()
     update_project_zone(session, zone, name="DEMO 2F", floor="2F")
     session.commit()
-    payloads = _task_summaries(
+    payloads = sheets_out(
         session,
         list(
             session.scalars(
                 select(InspectionTask).where(InspectionTask.id.in_(ids))
             )
         ),
+        viewer_for_project(session, project),
     )
     assert len(payloads) == 10
     assert all(row["zone"]["name"] == "DEMO 2F" for row in payloads)
@@ -357,7 +359,9 @@ def test_zone_opening_concurrency(
     if change == "rename":
         task = session.scalar(select(InspectionTask))
         assert (
-            _task_summaries(session, [task])[0]["zone"]["name"]
+            sheets_out(
+                session, [task], viewer_for_project(session, task.project_id)
+            )[0]["zone"]["name"]
             == "DEMO changed"
         )
 

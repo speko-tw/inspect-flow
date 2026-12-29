@@ -5,7 +5,10 @@ import { fieldApi, SheetsApiError } from '../sheets'
 import TaskDetail from './TaskDetail'
 import { detail, mockApis, mountField } from './FieldPage.testSupport'
 
-vi.mock('./uploadQueue/UploadQueueProvider', () => ({
+vi.mock('./uploadQueue/UploadQueueProvider', async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import('./uploadQueue/UploadQueueProvider')
+  >()),
   useUploadCounts: () => ({ pending: 0, uploading: 0, failed: 0 }),
 }))
 // 將已完成寫入與父頁的回讀隔開，確認回讀失敗不會卸載已登記結果。

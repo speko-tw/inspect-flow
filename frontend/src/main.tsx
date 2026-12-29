@@ -3,7 +3,6 @@ import { createRoot } from 'react-dom/client'
 import { createBrowserRouter, RouterProvider } from 'react-router'
 
 import App from './App'
-import { installSheetsMockFromEnv } from './sheets'
 import { getBasePath } from './basePath'
 import './styles.css'
 
@@ -15,8 +14,6 @@ if (!rootElement) {
 const router = createBrowserRouter([{ path: '*', element: <App /> }], {
   basename: getBasePath() || '/',
 })
-
-await installSheetsMockFromEnv()
 
 createRoot(rootElement).render(
   <StrictMode>

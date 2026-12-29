@@ -5,6 +5,7 @@ import { vi } from 'vitest'
 import type { CurrentUser } from '../auth/api'
 import { CurrentUserProvider } from '../auth/useCurrentUser'
 import { fieldApi, resultsApi, sheetsApi } from '../sheets'
+import { UploadQueueRoot } from './uploadQueue/UploadQueueProvider'
 import type { FieldSheetDetail, FieldSheetPage } from '../sheets'
 import metadataFixture from '../sheets/fixtures/sheets.get.response.json'
 import startFixture from '../sheets/fixtures/sheets.start.response.json'
@@ -83,7 +84,14 @@ export function mountField(
     ],
     { initialEntries: [path] },
   )
-  return { ...render(<RouterProvider router={router} />), router }
+  return {
+    ...render(
+      <UploadQueueRoot currentUserId={async () => user.id}>
+        <RouterProvider router={router} />
+      </UploadQueueRoot>,
+    ),
+    router,
+  }
 }
 
 /** 每案用具名資料層設定成功基線；錯誤案例僅覆寫正在驗證的端點。 */

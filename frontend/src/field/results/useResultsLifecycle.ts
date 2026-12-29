@@ -1,7 +1,6 @@
 import { useEffect } from 'react'
 
 import {
-  fetchFieldResults,
   type FieldResultTable,
   fetchFieldWorkflowPermissions,
   type FieldTaskDetail,
@@ -19,7 +18,7 @@ export function useResultsLifecycle(
   task: FieldTaskDetail,
   s: ResultsState,
   callbacks: {
-    tableSource?: (id: string) => Promise<FieldResultTable>
+    tableSource: (id: string) => Promise<FieldResultTable>
     onScreenChange?: (screen: 'list' | 'work') => void
     onUnsavedChange?: (dirty: boolean) => void
   },
@@ -40,11 +39,7 @@ export function useResultsLifecycle(
     setLoadError,
     setLoading,
   } = s
-  const {
-    onScreenChange,
-    onUnsavedChange,
-    tableSource = fetchFieldResults,
-  } = callbacks
+  const { onScreenChange, onUnsavedChange, tableSource } = callbacks
 
   useEffect(() => {
     onScreenChange?.(screen === 'list' ? 'list' : 'work')

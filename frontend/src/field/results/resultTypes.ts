@@ -61,7 +61,7 @@ export type PhotoNotice = {
 export type FieldResultsProps = {
   task: FieldTaskDetail
   /** 新單資料層可提供相同更正畫面的結果 view model。 */
-  tableSource?: (id: string) => Promise<FieldResultTable>
+  tableSource: (id: string) => Promise<FieldResultTable>
   onCompleted: () => void
   /** 任務頁統一結果與照片草稿，避免重複註冊 blocker。 */
   onUnsavedChange?: (dirty: boolean) => void
