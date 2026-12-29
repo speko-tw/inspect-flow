@@ -96,7 +96,7 @@ it('觸控另一列刪除時，先完成刪除再收合正在編輯的列', asyn
 })
 
 it.each(['mouse', 'touch'])(
-  'N2：另一列刪除的 %s 按住期間不會先收合目前編輯列',
+  '另一列刪除的 %s 按住期間不會先收合目前編輯列',
   async (pointerType) => {
     const first = { ...blankRow(), name: 'DEMO 第一張', collapsed: false }
     const second = { ...blankRow(), name: 'DEMO 第二張', collapsed: false }
