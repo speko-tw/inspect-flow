@@ -195,7 +195,7 @@ export function PhotoList({
                           type="button"
                         >
                           {compact ? (
-                            <span aria-hidden="true">✎</span>
+                            <span>修改說明</span>
                           ) : (
                             '修改說明與檢查項目'
                           )}
