@@ -9,8 +9,6 @@ import {
   RowActions,
 } from '../../components'
 import {
-  installSheetsMockFromEnv,
-  sheetsMockControls,
   batchesApi,
   zonesApi,
   summaryApi,
@@ -95,11 +93,8 @@ export default function ManagementPage({
   const guard = useUnsavedNavigationGuard(dirty || Boolean(paste))
   useEffect(() => {
     let active = true
-    const initialize = async () => {
-      if (!sheetsMockControls()) await installSheetsMockFromEnv()
-      return summaryApi.get(projectId)
-    }
-    initialize()
+    summaryApi
+      .get(projectId)
       .then((next) => {
         if (!active) return
         setSummary(next)
@@ -114,13 +109,10 @@ export default function ManagementPage({
   }, [projectId, reloadSummary])
   useEffect(() => {
     let active = true
-    const initialize = async () => {
-      if (!sheetsMockControls()) await installSheetsMockFromEnv()
-      return batch
-        ? batchesApi.list(projectId)
-        : zonesApi.list(projectId, { include_inactive: true })
-    }
-    initialize()
+    const listRequest = batch
+      ? batchesApi.list(projectId)
+      : zonesApi.list(projectId, { include_inactive: true })
+    listRequest
       .then((list) => {
         if (!active) return
         setItems(list.items)

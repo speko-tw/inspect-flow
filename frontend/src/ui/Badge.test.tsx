@@ -31,7 +31,6 @@ describe('status badge table', () => {
       MODERATE: 'neutral',
       SEVERE: 'neutral',
       DRAFT: 'neutral',
-      PENDING: 'warning',
       IN_PROGRESS: 'info',
       COMPLETED: 'success',
       HAS_DEFECTS: 'danger',

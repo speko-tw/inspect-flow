@@ -1,7 +1,6 @@
 import { Button } from '../../components/Button'
 import { ConfirmBox } from '../../ui/ConfirmBox'
 import { Notice } from '../../ui/Notice'
-import { fetchFieldResults } from '../api'
 import { AnswerScreen } from './AnswerScreen'
 import { CompletionCheck } from './CompletionCheck'
 import { ConflictNotice } from './ConflictNotice'
@@ -33,7 +32,7 @@ import { useResultsState } from './useResultsState'
  */
 export default function FieldResults({
   task,
-  tableSource = fetchFieldResults,
+  tableSource,
   onCompleted,
   onUnsavedChange,
   coverage,

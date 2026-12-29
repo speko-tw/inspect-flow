@@ -1,8 +1,4 @@
-import {
-  FieldApiError,
-  fetchFieldResults,
-  type FieldResultTable,
-} from '../api'
+import { FieldApiError, type FieldResultTable } from '../api'
 import { HttpError } from '../../http'
 import { revealElement } from '../../ui/reveal'
 import { findFirstErrorField } from './errorFocus'
@@ -20,12 +16,12 @@ export function createFailureActions(
   d: ResultsDerived,
   deps: {
     taskId: string
-    tableSource?: (id: string) => Promise<FieldResultTable>
+    tableSource: (id: string) => Promise<FieldResultTable>
   },
 ) {
   const { setTable, setError, setFieldErrors, setConflictResult } = s
   const { current, changedFields } = d
-  const { taskId, tableSource = fetchFieldResults } = deps
+  const { taskId, tableSource } = deps
 
   function showFieldErrors(
     cause: unknown,

@@ -11,7 +11,10 @@ import {
   ListDetailLayout,
   ResourceState,
 } from '../../components/layout/LayoutPatterns'
-import { STATUS_BADGES } from '../../ui/statusBadge'
+import {
+  SHEET_STATUS_BADGES,
+  type SheetBadgeStatus,
+} from '../../ui/statusBadge'
 import { ROUTES } from '../../routes'
 import AccessDeniedPage from '../../components/layout/AccessDeniedPage'
 import {
@@ -44,7 +47,8 @@ function assigneeLabel(task: DashboardTask) {
 }
 
 function taskStatus(status: string) {
-  const known = STATUS_BADGES[status as keyof typeof STATUS_BADGES]
+  const badgeStatus = status === 'CANCELLED' ? 'VOIDED' : status
+  const known = SHEET_STATUS_BADGES[badgeStatus as SheetBadgeStatus]
   return {
     label: known?.label ?? status,
     variant: known?.variant ?? 'neutral',
@@ -287,9 +291,8 @@ export default function DashboardTaskPage() {
         <section aria-label="專案進度摘要">
           <h2>進度摘要</h2>
           <p>
-            待開始 {summary.pending_count} 筆、進行中{' '}
-            {summary.in_progress_count} 筆、已完成 {summary.completed_count}{' '}
-            筆。
+            待填 {summary.pending_count} 筆、進行中 {summary.in_progress_count}{' '}
+            筆、已完成 {summary.completed_count} 筆。
           </p>
           <p>
             完成率{' '}

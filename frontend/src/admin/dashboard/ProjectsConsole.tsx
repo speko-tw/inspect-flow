@@ -303,7 +303,7 @@ export default function ProjectsConsole({ user }: { user: CurrentUser }) {
                 [
                   ['進行中專案', overview?.active_project_count ?? '—'],
                   ['完成率', overview ? rate(overview.completion_rate) : '—'],
-                  ['待開始', overview?.pending_count ?? '—'],
+                  ['待填', overview?.pending_count ?? '—'],
                   ['進行中', overview?.in_progress_count ?? '—'],
                   ['已完成', overview?.completed_count ?? '—'],
                 ] as const

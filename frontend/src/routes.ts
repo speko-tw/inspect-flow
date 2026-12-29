@@ -378,21 +378,6 @@ export const ROUTES = {
   },
 } as const satisfies Record<string, ProductRoute>
 
-/**
- * v0.8.0 完整路由表中「頁面還沒掛上」的部分（SHT 路由表）。它們尚未註冊到
- * 任何 `<Route>`，直接輸入網址仍是找不到頁面；負責各頁的任務掛上頁面時，
- * 把該筆移進 `ROUTES` 與 `ACCESS_ROUTES`（`routes.test.ts` 要求 `ROUTES`
- * 與實際註冊的頁面一致，所以不能先放進 `ROUTES`）。路徑在這裡先定案，
- * 各任務與測試引用同一份，不各寫各的。
- */
-export const PLANNED_ROUTES = {
-  projectSheetEdit: {
-    path: '/projects/:projectId/sheets/:sheetId/edit',
-    title: '修改查驗單',
-    permission: 'project-access',
-  },
-} as const satisfies Record<string, ProductRoute>
-
 /** 路由權限判斷需要的使用者存取摘要。 */
 export type RouteAccessUser = {
   is_admin: boolean

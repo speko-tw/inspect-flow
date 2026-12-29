@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { listAllPages } from '../../../http'
 import {
-  installSheetsMockFromEnv,
   batchesApi,
   checklistsApi,
   sheetsApi,
@@ -13,9 +12,6 @@ import {
   type ZoneItem,
 } from '../../../sheets'
 import { emptyForm, fromSheet, selectType } from './openForm'
-
-// 同一模組生命週期只啟用一次，重開另一張時保留同一份開發資料。
-const sheetsReady = installSheetsMockFromEnv()
 
 /** 沿用既有的專案可指派成員端點，不依角色自行拼候選名單。 */
 export type Assignee = {
@@ -63,19 +59,16 @@ export function useOpenSheet(projectId: string, from: string | null) {
   const initialized = useRef(false)
   useEffect(() => {
     let active = true
-    sheetsReady
-      .then(() =>
-        Promise.all([
-          allChecklists(projectId),
-          zonesApi.list(projectId),
-          systemsApi.list(projectId),
-          batchesApi.list(projectId),
-          listAllPages<Assignee>(
-            `/projects/${projectId}/inspection-task-assignees`,
-          ),
-          from ? sheetsApi.get(from) : Promise.resolve(null),
-        ]),
-      )
+    void Promise.all([
+      allChecklists(projectId),
+      zonesApi.list(projectId),
+      systemsApi.list(projectId),
+      batchesApi.list(projectId),
+      listAllPages<Assignee>(
+        `/projects/${projectId}/inspection-task-assignees`,
+      ),
+      from ? sheetsApi.get(from) : Promise.resolve(null),
+    ])
       .then(([tables, locations, systemList, batchList, people, source]) => {
         if (!active) return
         if (source && source.project_id !== projectId) {

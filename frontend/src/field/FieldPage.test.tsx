@@ -24,7 +24,10 @@ const uploads = vi.hoisted(() => ({
   resend: vi.fn(),
   abandon: vi.fn(),
 }))
-vi.mock('./uploadQueue/UploadQueueProvider', () => ({
+vi.mock('./uploadQueue/UploadQueueProvider', async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import('./uploadQueue/UploadQueueProvider')
+  >()),
   useFailedUploads: () => uploads,
   useUploadCounts: () => uploads.counts,
 }))

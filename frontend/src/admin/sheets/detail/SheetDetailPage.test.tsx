@@ -1,12 +1,12 @@
 import {
   cleanup,
   fireEvent,
-  render,
   screen,
   waitFor,
   within,
 } from '@testing-library/react'
 import { Route, Routes } from 'react-router'
+import { renderWithUploadQueue as render } from '../../../testing/renderWithUploadQueue'
 import { listProjectMembers } from '../../projects/api'
 import { DataMemoryRouter } from '../../../testing/DataMemoryRouter'
 import { afterEach, describe, expect, it, vi } from 'vitest'

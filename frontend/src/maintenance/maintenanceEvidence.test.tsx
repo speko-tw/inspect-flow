@@ -9,6 +9,7 @@ import {
   type QueuedUpload,
   useUploadQueue,
 } from '../field/evidence/useUploadQueue'
+import { UploadQueueRoot } from '../field/uploadQueue/UploadQueueProvider'
 import { sendWithRetry } from '../field/evidence/uploadRetry'
 import {
   checkHealth,
@@ -170,7 +171,11 @@ describe('useUploadQueue：維護期間照片不遺失', () => {
     vi.stubGlobal('fetch', fetchMock)
     enterMaintenance('maintenance', 30)
     let api!: ReturnType<typeof useUploadQueue>
-    render(<Probe onReady={(value) => (api = value)} />)
+    render(
+      <UploadQueueRoot currentUserId={async () => 'user-1'}>
+        <Probe onReady={(value) => (api = value)} />
+      </UploadQueueRoot>,
+    )
     act(() =>
       api.enqueue({
         request: upload,

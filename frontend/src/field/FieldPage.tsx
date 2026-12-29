@@ -425,6 +425,7 @@ function SheetList({ positions }: { positions: Map<string, Position> }) {
             </span>
           </p>
         )}
+        {/* SHT-R88：摘要只有待補件數，尚無精確篩選；保留入口供查看已完成查驗單。 */}
         {Boolean(header?.needs_after_photos) && (
           <Button
             variant="text"
