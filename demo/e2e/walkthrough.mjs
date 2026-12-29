@@ -133,6 +133,10 @@ try {
 }
 
 async function assertDashboard(currentPage) {
+  // 等概況 API 完成，避免只依賴靜態標題就讀取尚未載入的數字。
+  await currentPage.locator('[aria-label="概況"][aria-busy="false"]').waitFor({
+    state: 'visible',
+  })
   await currentPage.getByText('已完成').first().waitFor()
   const progressFilter = currentPage
     .getByRole('group', { name: '檢視方式' })
