@@ -503,3 +503,70 @@
     white-space: nowrap;
   }
 }
+
+/* 所有系統沿用同一欄寬，表頭背景裁在既有圓角內。 */
+@media (min-width: 40.0625rem) {
+  .sheet-list .sheet-system > .data-table-container {
+    overflow: hidden;
+    border-radius: var(--radius-lg);
+  }
+  .sheet-list .sheet-system .data-table {
+    table-layout: fixed;
+    width: 100%;
+  }
+  .sheet-list .sheet-system th:nth-child(1) {
+    width: 35%;
+  }
+  .sheet-list .sheet-system th:nth-child(2) {
+    width: 7%;
+  }
+  .sheet-list .sheet-system th:nth-child(3) {
+    width: 10%;
+  }
+  .sheet-list .sheet-system th:nth-child(4) {
+    width: 10%;
+  }
+  .sheet-list .sheet-system th:nth-child(5) {
+    width: 13%;
+  }
+  .sheet-list .sheet-system th:nth-child(6) {
+    width: 25%;
+  }
+  .sheet-list .sheet-system td {
+    overflow-wrap: anywhere;
+  }
+  .sheet-list .sheet-system .data-table-fit {
+    white-space: normal;
+  }
+}
+.sheet-row-title > a {
+  display: inline-block;
+  min-width: 0;
+  text-decoration-skip-ink: auto;
+  text-decoration-thickness: from-font;
+}
+.sheet-list input[type='checkbox'] {
+  appearance: none;
+  background: var(--color-bg-surface);
+  border: 1px solid var(--color-border-control);
+  border-radius: var(--radius-sm);
+  width: 20px;
+  height: 20px;
+}
+.sheet-list input[type='checkbox']:checked {
+  background: var(--color-action-primary);
+  display: grid;
+  place-content: center;
+}
+.sheet-list input[type='checkbox']:checked::after {
+  content: '✓';
+  color: var(--color-text-on-primary);
+}
+@media (min-width: 40.0625rem) {
+  .sheet-list .bottom-bar {
+    padding: var(--space-3) var(--space-4);
+  }
+}
+.sheet-list .bottom-bar-note > span {
+  display: inline-block;
+}

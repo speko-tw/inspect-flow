@@ -1,3 +1,4 @@
+import { useWideSheetLayout } from '../ui/useWideSheetLayout'
 import { SHEET_STATUS_BADGES } from '../ui/statusBadge'
 import {
   useCallback,
@@ -54,7 +55,12 @@ import styles from './FieldPage.module.css'
 
 const pendingLabel = SHEET_STATUS_BADGES.PENDING.label
 
-type Position = { pages: number; scrollY: number; completedOpen: boolean }
+type Position = {
+  pages: number
+  scrollY: number
+  completedOpen: boolean
+  filterOpen: boolean
+}
 
 /** SHT-AC87、AC97：跨專案現場清單與單頁的共同外殼。 */
 export default function FieldPage({ children }: { children?: ReactNode }) {
@@ -93,6 +99,7 @@ export default function FieldPage({ children }: { children?: ReactNode }) {
 }
 
 function SheetList({ positions }: { positions: Map<string, Position> }) {
+  const wide = useWideSheetLayout()
   const [params, setParams] = useSearchParams()
   const location = useLocation()
   const navigate = useNavigate()
@@ -165,6 +172,18 @@ function SheetList({ positions }: { positions: Map<string, Position> }) {
       : query.view === 'DONE' || restore?.completedOpen === true
   const setCompletedOpen = useCallback(
     (open: boolean) => setCompletedState({ entryKey: location.key, open }),
+    [location.key],
+  )
+  const [filterState, setFilterState] = useState(() => ({
+    entryKey: location.key,
+    open: wide || restore?.filterOpen === true,
+  }))
+  const filterOpen =
+    filterState.entryKey === location.key
+      ? filterState.open
+      : wide || restore?.filterOpen === true
+  const setFilterOpen = useCallback(
+    (open: boolean) => setFilterState({ entryKey: location.key, open }),
     [location.key],
   )
   const loadMoreError =
@@ -265,6 +284,16 @@ function SheetList({ positions }: { positions: Map<string, Position> }) {
     [location.state, params, positions, setParams],
   )
 
+  function clearFilters() {
+    if (searchTimer.current) clearTimeout(searchTimer.current)
+    searchTimer.current = null
+    const next = new URLSearchParams(params)
+    for (const name of ['view', 'floor', 'q']) next.delete(name)
+    positions.delete(key)
+    positions.delete('')
+    setParams(next, { replace: true, state: location.state })
+  }
+
   function scheduleSearch(value: string) {
     if (searchTimer.current) clearTimeout(searchTimer.current)
     const originPath = location.pathname
@@ -284,6 +313,7 @@ function SheetList({ positions }: { positions: Map<string, Position> }) {
       pages: pages.current,
       scrollY: window.scrollY,
       completedOpen,
+      filterOpen,
     })
   }
 
@@ -351,6 +381,18 @@ function SheetList({ positions }: { positions: Map<string, Position> }) {
   const active =
     page?.items.filter((item) => item.status !== 'COMPLETED') ?? []
   const done = page?.items.filter((item) => item.status === 'COMPLETED') ?? []
+  const activeFilterSummary = [
+    !query.assigned_to_me ? '全部人員' : '',
+    query.view
+      ? query.view === 'WAITING'
+        ? pendingLabel
+        : query.view === 'INCOMPLETE'
+          ? SHEET_STATUS_BADGES.IN_PROGRESS.label
+          : '已完成'
+      : '',
+    query.floor ? (query.floor === 'NONE' ? '未設定樓層' : query.floor) : '',
+    urlSearch.trim() ? `關鍵字：${urlSearch.trim()}` : '',
+  ].filter(Boolean)
   const projectNames = new Map(
     (page?.items ?? []).map((item) => [item.project_id, item.project_name]),
   )
@@ -379,7 +421,7 @@ function SheetList({ positions }: { positions: Map<string, Position> }) {
             )}
             <span>
               有 {counts.WAITING} 張{SHEET_STATUS_BADGES.PENDING.label}
-              {counts.WAITING > 0 ? '，點第一張開始填寫' : ''}
+              {counts.WAITING > 0 ? '，選一張開始填寫' : ''}
             </span>
           </p>
         )}
@@ -407,74 +449,97 @@ function SheetList({ positions }: { positions: Map<string, Position> }) {
         </Notice>
       )}
       <FailedUploads />
-      <div className={styles.filters}>
-        <SegmentedFilter
-          label="查驗單範圍"
-          value={query.assigned_to_me ? 'mine' : 'all'}
-          options={[
-            { value: 'mine', label: '我的' },
-            { value: 'all', label: '全部人員' },
-          ]}
-          onChange={(value) => update('scope', value)}
-        />
-        <ChipFilter
-          label="查驗單狀態"
-          value={query.view ?? ''}
-          options={[
-            {
-              value: 'WAITING',
-              label: pendingLabel,
-              count: counts?.WAITING,
-            },
-            {
-              value: 'INCOMPLETE',
-              label: SHEET_STATUS_BADGES.IN_PROGRESS.label,
-              count: counts?.INCOMPLETE,
-            },
-            { value: 'DONE', label: '已完成', count: counts?.DONE },
-          ]}
-          onChange={(value) =>
-            update('view', value === query.view ? '' : value)
-          }
-        />
+      <div className={styles.filterSummaryRow}>
+        <details
+          className={styles.filterPanel}
+          open={wide || filterOpen}
+          onToggle={(event) => setFilterOpen(event.currentTarget.open)}
+        >
+          <summary>
+            查驗單篩選與搜尋
+            {activeFilterSummary.length > 0 &&
+              `（${activeFilterSummary.join('、')}）`}
+          </summary>
+          <div className={styles.filters}>
+            <SegmentedFilter
+              label="查驗單範圍"
+              value={query.assigned_to_me ? 'mine' : 'all'}
+              options={[
+                { value: 'mine', label: '我的' },
+                { value: 'all', label: '全部人員' },
+              ]}
+              onChange={(value) => update('scope', value)}
+            />
+            <ChipFilter
+              label="查驗單狀態"
+              value={query.view ?? ''}
+              options={[
+                {
+                  value: 'WAITING',
+                  label: pendingLabel,
+                  count: counts?.WAITING,
+                },
+                {
+                  value: 'INCOMPLETE',
+                  label: SHEET_STATUS_BADGES.IN_PROGRESS.label,
+                  count: counts?.INCOMPLETE,
+                },
+                { value: 'DONE', label: '已完成', count: counts?.DONE },
+              ]}
+              onChange={(value) =>
+                update('view', value === query.view ? '' : value)
+              }
+            />
+          </div>
+          <div className={styles.extraFilters}>
+            <label className={styles.search} ref={searchHost}>
+              <span className="visually-hidden">搜尋查驗單</span>
+              <Input
+                type="search"
+                defaultValue={urlSearch}
+                placeholder="搜尋分項名稱或位置"
+                onCompositionStart={() => {
+                  composing.current = true
+                  if (searchTimer.current) clearTimeout(searchTimer.current)
+                }}
+                onCompositionEnd={(event) => {
+                  composing.current = false
+                  scheduleSearch(event.currentTarget.value)
+                }}
+                onChange={(event) => {
+                  if (composing.current) return
+                  scheduleSearch(event.target.value)
+                }}
+              />
+            </label>
+            <ChipFilter
+              label="樓層"
+              value={query.floor ?? ''}
+              options={[
+                { value: '', label: '全部樓層', count: total },
+                ...floors
+                  .toSorted((a, b) => orderFloors(a.floor, b.floor))
+                  .map((item) => ({
+                    value: item.floor ?? 'NONE',
+                    label: item.floor ?? '未設定樓層',
+                    count: item.count,
+                  })),
+              ]}
+              onChange={(value) => update('floor', value)}
+            />
+          </div>
+        </details>
+        {(query.view || query.floor || urlSearch.trim()) && (
+          <Button
+            type="button"
+            variant="text"
+            aria-label="清除查驗單篩選"
+            onClick={clearFilters}
+          >
+            清除
+          </Button>
+        )}
       </div>
-      <label className={styles.search} ref={searchHost}>
-        <span className="visually-hidden">搜尋查驗單</span>
-        <Input
-          type="search"
-          defaultValue={urlSearch}
-          placeholder="搜尋分項名稱或位置"
-          onCompositionStart={() => {
-            composing.current = true
-            if (searchTimer.current) clearTimeout(searchTimer.current)
-          }}
-          onCompositionEnd={(event) => {
-            composing.current = false
-            const value = event.currentTarget.value
-            scheduleSearch(value)
-          }}
-          onChange={(event) => {
-            if (composing.current) return
-            const value = event.target.value
-            scheduleSearch(value)
-          }}
-        />
-      </label>
-      <ChipFilter
-        label="樓層"
-        value={query.floor ?? ''}
-        options={[
-          { value: '', label: '全部樓層', count: total },
-          ...floors
-            .toSorted((a, b) => orderFloors(a.floor, b.floor))
-            .map((item) => ({
-              value: item.floor ?? 'NONE',
-              label: item.floor ?? '未設定樓層',
-              count: item.count,
-            })),
-        ]}
-        onChange={(value) => update('floor', value)}
-      />
       {loading && !page && (
         <Notice variant="info" autoReveal={false}>
           正在載入查驗單…

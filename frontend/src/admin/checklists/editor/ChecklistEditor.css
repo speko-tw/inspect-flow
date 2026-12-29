@@ -608,3 +608,30 @@
   display: grid;
   gap: 8px;
 }
+
+/* 次要列操作收進原生選單，主入口不與四顆操作搶同一欄。 */
+.checklist-row-menu {
+  position: relative;
+}
+.checklist-row-menu > summary {
+  cursor: pointer;
+  min-height: 44px;
+  padding-inline: var(--space-3);
+  display: flex;
+  align-items: center;
+}
+.checklist-row-menu[open] .checklist-icon-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-6);
+  padding-block: var(--space-2);
+}
+.checklist-action-pair:has([data-action='移除']) {
+  gap: var(--space-6);
+}
+
+/* 來源標籤保持完整，長來源名稱在旁邊換行。 */
+.checklist-source > span:first-child {
+  flex-shrink: 0;
+  white-space: nowrap;
+}

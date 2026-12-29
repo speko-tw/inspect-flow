@@ -1,4 +1,4 @@
-import { memo, useCallback, useMemo, useState } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router'
 import {
   Button,
@@ -59,6 +59,9 @@ type ItemProps = {
   own: RowErrors
   duplicates: DuplicateMatch[] | undefined
   rowCount: number
+  pointerActive: { current: boolean }
+  pointerTarget: { current: Node | null }
+  pendingBlurRows: { current: Set<string> }
   onSet: (id: string, patch: Partial<ManyRow>) => void
   onRemove: (row: ManyRow, index: number) => void
   onDismissDuplicate: (rowId: string) => void
@@ -93,6 +96,9 @@ const ManyRowItem = memo(function ManyRowItem({
   own,
   duplicates,
   rowCount,
+  pointerActive,
+  pointerTarget,
+  pendingBlurRows,
   onSet,
   onRemove,
   onDismissDuplicate,
@@ -125,7 +131,17 @@ const ManyRowItem = memo(function ManyRowItem({
     : ''
   const count = sheetsOf(shared, row)
   const collapsed = row.collapsed && !bad && !!row.name.trim()
-  const moreOpen = row.more || !!own.assignee_id || !!own.checklist_id
+  const hasQuantity =
+    intake &&
+    (Object.values(row.qty).some((value) => value.trim() !== '') ||
+      row.received_qty_unit.trim() !== '')
+  const hasMoreError = Object.keys(own).some(
+    (key) =>
+      ['assignee_id', 'checklist_id', 'received_qty_unit'].includes(key) ||
+      key.startsWith('qty-'),
+  )
+  const forcedOpen = hasQuantity || hasMoreError
+  const moreOpen = row.more || forcedOpen
   const panel = `many-zones-${row.id}`
   const assigneeText = row.assignee_id
     ? (lists.assignees.find((person) => person.id === row.assignee_id)
@@ -178,11 +194,20 @@ const ManyRowItem = memo(function ManyRowItem({
       onBlur={(event) => {
         // 手機：離開這張且已填名稱，就自動收成一行。
         if (
-          !event.currentTarget.contains(event.relatedTarget as Node) &&
-          row.name.trim() &&
-          !row.collapsed
+          pointerTarget.current &&
+          event.currentTarget.contains(pointerTarget.current)
         )
-          onSet(row.id, { collapsed: true })
+          return
+        if (
+          event.currentTarget.contains(event.relatedTarget as Node) ||
+          !row.name.trim() ||
+          row.collapsed
+        )
+          return
+        if (pointerActive.current) {
+          // 跨列按住期間先記錄，等 pointerup 後 click 有機會完成再收合。
+          pendingBlurRows.current.add(row.id)
+        } else onSet(row.id, { collapsed: true })
       }}
     >
       <span className={styles.number}>
@@ -246,16 +271,27 @@ const ManyRowItem = memo(function ManyRowItem({
           type="button"
           className={styles.moreToggle}
           aria-expanded={moreOpen}
-          onClick={() => onSet(row.id, { more: !row.more })}
+          aria-controls={`many-more-${row.id}`}
+          disabled={forcedOpen}
+          onClick={() => onSet(row.id, { more: !moreOpen })}
         >
-          其他設定 {moreOpen ? '▴' : '▾'}
+          {forcedOpen
+            ? hasQuantity
+              ? '其他設定（已有資料）'
+              : '其他設定（有欄位待修正）'
+            : `其他設定 ${moreOpen ? '▴' : '▾'}`}
         </button>
         {!moreOpen && (
           <p className={`${styles.moreSummary} meta-data`}>
             {`派給：${assigneeText}｜檢查表：${checklistText}`}
+            {intake && <span>｜進貨數量與單位：按「其他設定」修改</span>}
           </p>
         )}
-        <div className={styles.moreBody} data-open={moreOpen || undefined}>
+        <div
+          className={styles.moreBody}
+          data-open={moreOpen || undefined}
+          id={`many-more-${row.id}`}
+        >
           {!intake && tagCell}
           <label className={styles.cell}>
             <span className={styles.cellLabel}>派給</span>
@@ -319,6 +355,24 @@ const ManyRowItem = memo(function ManyRowItem({
         </div>
       </div>
       <div className={`${styles.cell} ${styles.deleteCell}`}>
+        {intake && (
+          <Button
+            type="button"
+            variant="secondary"
+            className={styles.desktopQuantity}
+            aria-label={`第 ${index + 1} 列 進貨數量與單位`}
+            aria-expanded={moreOpen}
+            aria-controls={`many-quantity-${row.id}`}
+            disabled={forcedOpen}
+            onClick={() => onSet(row.id, { more: !moreOpen })}
+          >
+            {forcedOpen
+              ? hasQuantity
+                ? '數量已填'
+                : '有欄位待修正'
+              : `數量 ${moreOpen ? '▴' : '▾'}`}
+          </Button>
+        )}
         <Button
           type="button"
           variant="secondary"
@@ -330,7 +384,7 @@ const ManyRowItem = memo(function ManyRowItem({
         </Button>
       </div>
       {intake && (
-        <div className={styles.qtyBlock}>
+        <div className={styles.qtyBlock} id={`many-quantity-${row.id}`}>
           {zonesOfRow.map((zoneId, at, all) => {
             const label = zoneId ? zoneName(zoneId) : ''
             return (
@@ -451,6 +505,10 @@ export function ManyRows({
     row: ManyRow
     index: number
   } | null>(null)
+  const pointerActive = useRef(false)
+  const pointerTarget = useRef<Node | null>(null)
+  const pointerSequence = useRef(0)
+  const pendingBlurRows = useRef(new Set<string>())
   const intake = shared.inspection_type === 'INTAKE'
   const sortedZones = useMemo(
     () =>
@@ -469,6 +527,25 @@ export function ManyRows({
       ),
     [onChange],
   )
+  const finishPointer = useCallback(() => {
+    pointerActive.current = false
+    pointerTarget.current = null
+    const pending = [...pendingBlurRows.current]
+    pendingBlurRows.current.clear()
+    pending.forEach((id) => onSet(id, { collapsed: true }))
+  }, [onSet])
+  useEffect(() => {
+    const clear = () => {
+      pointerSequence.current += 1
+      finishPointer()
+    }
+    document.addEventListener('pointerdown', clear, true)
+    document.addEventListener('keydown', clear, true)
+    return () => {
+      document.removeEventListener('pointerdown', clear, true)
+      document.removeEventListener('keydown', clear, true)
+    }
+  }, [finishPointer])
   const onRemove = useCallback(
     (row: ManyRow, index: number) => {
       setDeleted({ row, index })
@@ -477,7 +554,25 @@ export function ManyRows({
     [onChange],
   )
   return (
-    <div className={styles.rows}>
+    <div
+      className={styles.rows}
+      onPointerDownCapture={(event) => {
+        pointerSequence.current += 1
+        pointerActive.current = true
+        pointerTarget.current = event.target as Node
+      }}
+      onPointerUpCapture={() => {
+        const sequence = pointerSequence.current
+        window.requestAnimationFrame(() => {
+          if (pointerSequence.current !== sequence) return
+          finishPointer()
+        })
+      }}
+      onPointerCancelCapture={() => {
+        pointerSequence.current += 1
+        finishPointer()
+      }}
+    >
       {listError && <Notice variant="error">{listError}</Notice>}
       <div className={styles.head} aria-hidden="true">
         <span>#</span>
@@ -501,6 +596,9 @@ export function ManyRows({
             own={errors[row.id] ?? NO_ERRORS}
             duplicates={duplicates[row.id]}
             rowCount={rows.length}
+            pointerActive={pointerActive}
+            pointerTarget={pointerTarget}
+            pendingBlurRows={pendingBlurRows}
             onSet={onSet}
             onRemove={onRemove}
             onDismissDuplicate={onDismissDuplicate}
