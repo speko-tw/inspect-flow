@@ -50,6 +50,13 @@ type Confirmation = {
   draftVersion: number | null
 }
 
+type PendingPromotion = {
+  pointId: string
+  value: SheetAnswer
+  resultRevision: number | null
+  draftVersion: number | null
+}
+
 /** SHT-R60～R72：輸入獨立於快照；慢回應只確認它提交的那個輸入版本。 */
 export function useSheetFlow(id: string, ownerId: string) {
   const [sheet, setSheet] = useState<FieldSheetDetail | null>(null)
@@ -63,6 +70,7 @@ export function useSheetFlow(id: string, ownerId: string) {
   const editsRef = useRef<SheetEdits>(edits)
   const retained = useRef(recoverAnswerInputs(id, ownerId))
   const confirmations = useRef<Record<string, Confirmation>>({})
+  const pendingPromotion = useRef<PendingPromotion | null>(null)
   const composing = useRef(new Set<string>())
   const composingTargets = useRef(new Map<string, Element>())
   const editedThisVisit = useRef(new Set<string>())
@@ -425,7 +433,14 @@ export function useSheetFlow(id: string, ownerId: string) {
         }
         if (cause.code?.includes('conflict')) {
           setConflict(true)
-          setError('內容剛被其他人改過。你填的內容還在，請先看過目前內容。')
+          const hasRetainedInput =
+            Boolean(pendingPromotion.current) ||
+            Object.keys(editsRef.current).length > 0
+          setError(
+            hasRetainedInput
+              ? '內容剛被其他人改過。你填的內容還在，請先看過目前內容。'
+              : '內容剛被其他人改過，請重新讀取目前內容。',
+          )
         } else {
           setError('查驗單或專案目前無法修改。輸入仍保留，請聯絡專案經理。')
         }
@@ -481,10 +496,18 @@ export function useSheetFlow(id: string, ownerId: string) {
       ) {
         await reloadConflict(
           cause.code?.startsWith('result_draft') ? 'draft' : 'result',
+          pendingPromotion.current?.pointId,
         ).catch(() => {
-          setError('內容已變動，但目前讀不到。輸入仍保留，請重新讀取內容。')
+          const hasRetainedInput =
+            Boolean(pendingPromotion.current) ||
+            Object.keys(editsRef.current).length > 0
+          setError(
+            hasRetainedInput
+              ? '內容已變動，但目前讀不到。輸入仍保留，請重新讀取內容。'
+              : '內容已變動，但目前讀不到。請重新讀取內容。',
+          )
         })
-      }
+      } else pendingPromotion.current = null
     } finally {
       busy.current = false
       backgroundRun.current = false
@@ -746,6 +769,13 @@ export function useSheetFlow(id: string, ownerId: string) {
     // 改重讀該單；不說失敗，也不再送一次。
     let unreadable = false
     let saved: ResultOut | DraftOut | null = null
+    if (promoteDraft)
+      pendingPromotion.current = {
+        pointId,
+        value,
+        resultRevision: point.result?.revision ?? null,
+        draftVersion: point.draft?.version ?? null,
+      }
     try {
       const response = complete
         ? await resultsApi.put(id, pointId, {
@@ -772,9 +802,13 @@ export function useSheetFlow(id: string, ownerId: string) {
       unreadable = true
     }
     if (unreadable) {
+      if (pendingPromotion.current?.pointId === pointId)
+        pendingPromotion.current = null
       delete confirmations.current[pointId]
       return settleUnreadableWrite(pointId, value, complete, generation)
     }
+    if (pendingPromotion.current?.pointId === pointId)
+      pendingPromotion.current = null
     const updated = complete
       ? {
           ...point,
@@ -936,6 +970,8 @@ export function useSheetFlow(id: string, ownerId: string) {
       const edits = { ...editsRef.current }
       delete edits[pointId]
       replaceEdits(edits)
+      if (pendingPromotion.current?.pointId === pointId)
+        pendingPromotion.current = null
       if (keepServerDraft || (choice === 'draft' && !chosenIsComplete))
         rememberDraftBase(pointId, point.result?.revision ?? null)
       else clearDraftBase(pointId)
@@ -1000,23 +1036,71 @@ export function useSheetFlow(id: string, ownerId: string) {
     await reload()
   }
 
-  async function reloadConflict(source: 'result' | 'draft' = 'result') {
+  async function reloadConflict(
+    source: 'result' | 'draft' = 'result',
+    requestedPointId?: string,
+  ) {
     setDraftConflictSource(source)
+    const promotion = pendingPromotion.current
+    const pointId =
+      requestedPointId ??
+      promotion?.pointId ??
+      Object.keys(editsRef.current)[0] ??
+      draftConflictPointId
+    if (
+      promotion &&
+      pointId === promotion.pointId &&
+      !editsRef.current[pointId]
+    ) {
+      const previous = sheetRef.current?.points.find(
+        (row) => row.point_id === pointId,
+      )
+      const value = promotion.value
+      const next = {
+        ...editsRef.current,
+        [pointId]: {
+          value,
+          baseline: previous ? answerFrom(previous) : value,
+          generation: 1,
+          resultRevision: promotion.resultRevision,
+          draftVersion: promotion.draftVersion,
+        },
+      }
+      replaceEdits(next)
+      retained.current = { ...retained.current, [pointId]: value }
+      rememberAnswerInputs(id, ownerId, retained.current)
+    }
     const latest = await reload()
     if (latest) {
       setComparison(latest)
       // 重讀不是採用：保留輸入時的兩個版本，重建後仍須明確選擇。
       setConflict(false)
-      const pointId = Object.keys(editsRef.current)[0] ?? draftConflictPointId
       if (pointId) {
         const point = latest.points.find((row) => row.point_id === pointId)
+        const promotedEdit = promotion && editsRef.current[pointId]
+        if (point && promotedEdit && pointId === promotion.pointId) {
+          replaceEdits({
+            ...editsRef.current,
+            [pointId]: {
+              ...promotedEdit,
+              baseline: answerFrom(point),
+              resultRevision: point.result?.revision ?? null,
+              draftVersion: point.draft?.version ?? null,
+            },
+          })
+        }
         if (point?.draft)
           rememberDraftBase(pointId, point.result?.revision ?? null)
         else clearDraftBase(pointId)
         setDraftConflictPointId(pointId)
       }
       setError('')
-      setNotice('已讀取目前內容。你填的內容還在，請選一份再繼續。')
+      const hasRetainedInput = Object.keys(editsRef.current).length > 0
+      setNotice(
+        hasRetainedInput
+          ? '已讀取目前內容。你填的內容還在，請選一份再繼續。'
+          : '已讀取目前內容，請核對後再繼續。',
+      )
     }
   }
 

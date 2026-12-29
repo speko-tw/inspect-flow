@@ -102,7 +102,9 @@ export function SheetConflict({ flow }: { flow: SheetFlow }) {
             disabled={saving}
             onClick={() => void flow.run(() => flow.reloadConflict())}
           >
-            重新讀取內容，保留我的輸入
+            {Object.keys(edits).length > 0
+              ? '重新讀取內容，保留我的輸入'
+              : '重新讀取目前內容'}
           </Button>
         </Notice>
       )}

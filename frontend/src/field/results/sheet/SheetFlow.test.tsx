@@ -2406,3 +2406,83 @@ it.each(['下一項', '暫存離開'])(
     )
   },
 )
+
+it('已存草稿升正式遇到他人结果時保留兩份內容供選擇', async () => {
+  snapshot.points[0]!.photo_count = 1
+  snapshot.points[0]!.draft = {
+    ...draft('PASS'),
+    measurements: [{ field_id: 'length', value: '0.5' }],
+  }
+  vi.spyOn(resultsApi, 'put').mockImplementationOnce(async () => {
+    snapshot.points[0]!.draft = null
+    snapshot.points[0]!.result = { ...resultFor('1.2'), revision: 4 }
+    throw new SheetsApiError(409, 'inspection_result.revision_conflict')
+  })
+  mount()
+  fireEvent.click(await screen.findByRole('button', { name: '下一項' }))
+  const comparison = await screen.findByRole('group', {
+    name: '兩份填寫內容',
+  })
+  expect(comparison).toHaveTextContent('1.2')
+  expect(comparison).toHaveTextContent('0.5')
+  expect(screen.getByRole('button', { name: '用對方的' })).toBeEnabled()
+  expect(screen.getByRole('button', { name: '用我填的' })).toBeEnabled()
+})
+
+it('完成入口遇已存草稿升正式衝突時先顯示可比較內容', async () => {
+  snapshot.points = [
+    {
+      ...point,
+      photo_count: 1,
+      draft: {
+        ...draft('PASS'),
+        measurements: [{ field_id: 'length', value: '0.5' }],
+      },
+    },
+  ]
+  snapshot.progress.point_count = 1
+  vi.spyOn(resultsApi, 'put').mockImplementationOnce(async () => {
+    snapshot.points[0]!.draft = null
+    snapshot.points[0]!.result = { ...resultFor('1.2'), revision: 4 }
+    throw new SheetsApiError(409, 'inspection_result.revision_conflict')
+  })
+  mount('/sheets/sheet-1/fill/point-1')
+  fireEvent.click(await screen.findByRole('button', { name: '完成查驗' }))
+  const comparison = await screen.findByRole('group', {
+    name: '兩份填寫內容',
+  })
+  expect(comparison).toHaveTextContent('1.2')
+  expect(comparison).toHaveTextContent('0.5')
+  expect(screen.getByRole('button', { name: '用我填的' })).toBeEnabled()
+})
+
+it('草稿升正式衝突讀取失敗後重試仍保留原值', async () => {
+  snapshot.points[0]!.photo_count = 1
+  snapshot.points[0]!.draft = {
+    ...draft('PASS'),
+    measurements: [{ field_id: 'length', value: '0.5' }],
+  }
+  const get = vi.mocked(fieldApi.get)
+  vi.spyOn(resultsApi, 'put').mockImplementationOnce(async () => {
+    snapshot.points[0]!.draft = null
+    snapshot.points[0]!.result = { ...resultFor('1.2'), revision: 4 }
+    throw new SheetsApiError(409, 'inspection_result.revision_conflict')
+  })
+  mount()
+  await screen.findByRole('button', { name: '下一項' })
+  get.mockImplementationOnce(async () => {
+    throw new Error('暫時讀取失敗')
+  })
+  fireEvent.click(screen.getByRole('button', { name: '下一項' }))
+  const retry = await screen.findByRole('button', {
+    name: '重新讀取內容，保留我的輸入',
+  })
+  expect(retry).toBeEnabled()
+  get.mockImplementation(async () => structuredClone(snapshot))
+  fireEvent.click(retry)
+  const comparison = await screen.findByRole('group', {
+    name: '兩份填寫內容',
+  })
+  expect(comparison).toHaveTextContent('1.2')
+  expect(comparison).toHaveTextContent('0.5')
+})
