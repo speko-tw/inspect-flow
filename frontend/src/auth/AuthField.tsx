@@ -26,7 +26,7 @@ export default function AuthField({
   const input = useRef<HTMLInputElement>(null)
   const errorId = `${id}-error`
   return (
-    <div>
+    <div className="form-pattern-field">
       <label htmlFor={id}>
         {label} {required ? <RequiredMark /> : null}
       </label>

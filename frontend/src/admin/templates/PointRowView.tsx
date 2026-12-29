@@ -15,7 +15,7 @@ import {
 
 /** 表格欄位順序與欄名；表頭、卡片標籤與錯誤摘要共用。 */
 export const POINT_COLUMNS: Array<{ key: PointCell; label: string }> = [
-  { key: 'title', label: '項次名稱' },
+  { key: 'title', label: '檢查項目名稱' },
   { key: 'judgment', label: '判定' },
   { key: 'standard', label: '標準內容' },
   { key: 'unit', label: '單位' },
@@ -50,7 +50,7 @@ type PointRowViewProps = {
   card: boolean
   /** 已達上限時，尚未填寫的列不能再開始輸入。 */
   blocked: boolean
-  /** 已達上限：複製會超過 200 項次，因此停用並以說明關聯。 */
+  /** 已達上限：複製會超過 200 檢查項目，因此停用並以說明關聯。 */
   atLimit: boolean
   limitHintId: string
   rowErrors: RowErrors
@@ -89,7 +89,7 @@ function PointRowViewBase({
   const accessibleRow = tail
     ? sheetFormat
       ? '新檢查項目'
-      : '新項次'
+      : '新檢查項目'
     : `第 ${index + 1} 項`
   const fields = POINT_COLUMNS.map((column) => {
     const label =
@@ -156,7 +156,7 @@ function PointRowViewBase({
               : key === 'title' && tail && !blocked
                 ? sheetFormat
                   ? '輸入檢查項目，自動新增下一列'
-                  : '輸入項次名稱，自動新增下一列'
+                  : '輸入檢查項目名稱，自動新增下一列'
                 : undefined
           }
           type={key === 'photos' ? 'number' : 'text'}
@@ -230,7 +230,7 @@ function PointRowViewBase({
         className={`point-grid__card${tail ? ' is-tail' : ''}`}
         onBlur={handleBlur}
       >
-        <header>{tail ? '＋ 新項次' : `第 ${index + 1} 項`}</header>
+        <header>{tail ? '＋ 新檢查項目' : `第 ${index + 1} 項`}</header>
         <div className="point-grid__card-fields">
           {fields
             .filter(({ column }) => {

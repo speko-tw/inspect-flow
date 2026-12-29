@@ -227,7 +227,11 @@ function Lists({ data }: { data: ShowcaseData }) {
             options={[
               { value: 'ALL', label: '全部', count: total },
               { value: 'PENDING', label: '待填', count: 7 },
-              { value: 'INCOMPLETE', label: '未完整', count: 4 },
+              {
+                value: 'INCOMPLETE',
+                label: SHEET_STATUS_BADGES.IN_PROGRESS.label,
+                count: 4,
+              },
               { value: 'DONE', label: '完成', count: 0 },
               { value: 'OFF', label: '停用的條件', count: 2, disabled: true },
             ]}

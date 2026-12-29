@@ -21,3 +21,42 @@
   grid-column: 2;
   margin-left: 0;
 }
+
+.tpl-nav-manage .tpl-tree-row.tpl-category-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+}
+
+.tpl-nav-manage .tpl-category-row > .tpl-selected-marker,
+.tpl-nav-manage .tpl-category-row > .tpl-tree-count {
+  grid-column: 2;
+  margin-left: 0;
+}
+
+.tpl-nav-manage .tpl-tree-row.tpl-item-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+}
+
+.tpl-nav-manage .tpl-item-row > span:nth-child(2),
+.tpl-nav-manage .tpl-item-row > .tpl-selected-marker,
+.tpl-nav-manage .tpl-item-row > .tpl-applied-status,
+.tpl-nav-manage .tpl-item-row > .tpl-item-open {
+  grid-column: 2;
+  justify-self: start;
+  margin-left: 0;
+}
+
+.tpl-nav-manage .tpl-tree-row > span:nth-child(2) {
+  color: var(--color-text-primary);
+  font-size: var(--font-size-name);
+  font-weight: 700;
+}
+
+.tpl-nav-manage .tpl-tree-count {
+  color: var(--color-text-primary);
+  font-size: var(--font-size-body);
+  font-weight: 500;
+  text-align: left;
+  white-space: nowrap;
+}

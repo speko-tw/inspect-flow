@@ -73,6 +73,11 @@
   color: var(--text-muted);
 }
 
+/* 狀態標籤維持文字寬度，不隨所在格線欄位拉寬。 */
+.suggestions .badge {
+  justify-self: start;
+}
+
 .suggestion-actions {
   display: flex;
   flex-wrap: wrap;

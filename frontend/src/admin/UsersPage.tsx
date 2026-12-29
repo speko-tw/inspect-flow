@@ -995,6 +995,17 @@ export default function UsersPage({
   const eligibleBatchCount = batchActivationPreview?.users.length ?? 0
 
   const detail = detailUserId ? detailUser : null
+  // 待接受邀請且已持有管理權的帳號，改用臨時密碼與更正 Email 只限
+  // 系統管理員（與重新啟用同一道限制）。
+  const pendingNeedsAdmin = Boolean(
+    detail &&
+    !currentUser.is_admin &&
+    detail.account_activation === 'pending_invitation' &&
+    (detail.is_admin ||
+      detail.management_rights?.people ||
+      detail.management_rights?.all_projects ||
+      detail.management_rights?.templates),
+  )
 
   if (
     detail &&
@@ -1155,6 +1166,7 @@ export default function UsersPage({
                         invitationError?.userId === detail.id &&
                         Boolean(invitationError.needsConfirmation)
                       }
+                      fallbackNeedsAdmin={pendingNeedsAdmin}
                       onCheckStatus={() => confirmInvitationStatus(detail.id)}
                       onFallback={() =>
                         runInvitation(detail, async () => {
@@ -1338,6 +1350,7 @@ export default function UsersPage({
                     <UserDetailsForm
                       key={`${detail.id}:${detail.email ?? ''}`}
                       busy={busyUser !== null}
+                      emailNeedsAdmin={pendingNeedsAdmin}
                       error={rowError(detail.id, 'details')}
                       errorFocusRequest={saveError?.request}
                       onCancel={() => {
@@ -2208,6 +2221,7 @@ function UsersNavigationGuard({
 function UserDetailsForm({
   user,
   busy,
+  emailNeedsAdmin = false,
   error,
   errorFocusRequest,
   onCancel,
@@ -2217,6 +2231,8 @@ function UserDetailsForm({
   user: User
   /** 任何一個動作進行中就停用儲存，與送出防護的範圍一致。 */
   busy: boolean
+  /** 待接受且已持有管理權的帳號，Email 只有系統管理員能更正。 */
+  emailNeedsAdmin?: boolean
   error: string
   errorFocusRequest: number | undefined
   onCancel: () => void
@@ -2366,6 +2382,7 @@ function UserDetailsForm({
           {(control) => (
             <input
               {...control}
+              disabled={emailNeedsAdmin}
               name="email"
               onChange={(event) => {
                 setEmail(event.target.value)
@@ -2380,8 +2397,9 @@ function UserDetailsForm({
           )}
         </FormField>
         <p>
-          若系統已啟用郵件，修改 Email
-          會寄確認信給本人，新信箱確認後才生效；確認前仍用舊信箱。
+          {emailNeedsAdmin
+            ? '此帳號具有管理權，更正 Email 請找系統管理員。'
+            : '若系統已啟用郵件，修改 Email 會寄確認信給本人，新信箱確認後才生效；確認前仍用舊信箱。'}
         </p>
         {user.pending_email ? (
           <p>待本人確認的新信箱：{user.pending_email}</p>

@@ -280,7 +280,7 @@
   }
 }
 
-.report-actions > a {
+.report-actions > a:not(.btn-primary) {
   display: inline-flex;
   align-items: center;
   min-height: 44px;

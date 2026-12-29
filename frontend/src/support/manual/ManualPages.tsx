@@ -1,3 +1,10 @@
+import {
+  NavigationDisclosure,
+  RouteLink,
+  RouteTabs,
+} from '../../components/RouteNavigation'
+import { Badge } from '../../components'
+import { Card } from '../../components'
 // 手冊與 Q&A 的頁面（SUP-R21～R23）：手冊首頁、手冊文章、Q&A 清單
 // 與 Q&A 文章，以及它們共用的版型。
 //
@@ -68,28 +75,28 @@ function Tabs({
 }) {
   const base = stripSearch(state)
   return (
-    <nav aria-label="說明分頁" className="manual-tabs">
-      <Link
+    <RouteTabs label="說明分頁" className="manual-tabs">
+      <RouteLink
         aria-current={active === 'manual' ? 'page' : undefined}
         state={base}
         to={ROUTES.supportManual.path}
       >
         手冊
-      </Link>
-      <Link
+      </RouteLink>
+      <RouteLink
         aria-current={active === 'faq' ? 'page' : undefined}
         state={base}
         to={ROUTES.supportFaq.path}
       >
         Q&amp;A
-      </Link>
-      <Link
+      </RouteLink>
+      <RouteLink
         state={base}
         to={{ hash: '#contact', pathname: ROUTES.support.path }}
       >
         聯絡與回報
-      </Link>
-    </nav>
+      </RouteLink>
+    </RouteTabs>
   )
 }
 
@@ -97,25 +104,27 @@ function Tabs({
 function StillStuck({ state }: { state: unknown }) {
   const base = stripSearch(state)
   return (
-    <section aria-labelledby="manual-help-heading" className="manual-help">
-      <h2 id="manual-help-heading">這篇沒有解決你的問題？</h2>
-      <p className="support-links">
-        <Link
-          className="btn"
-          state={base}
-          to={{ hash: '#contact', pathname: ROUTES.support.path }}
-        >
-          找你們公司的窗口
-        </Link>
-        <Link
-          className="btn"
-          state={base}
-          to={{ hash: '#report', pathname: ROUTES.support.path }}
-        >
-          回報給開發商
-        </Link>
-      </p>
-    </section>
+    <Card className="manual-help-surface">
+      <section aria-labelledby="manual-help-heading" className="manual-help">
+        <h2 id="manual-help-heading">這篇沒有解決你的問題？</h2>
+        <p className="support-links">
+          <Link
+            className="btn"
+            state={base}
+            to={{ hash: '#contact', pathname: ROUTES.support.path }}
+          >
+            找你們公司的窗口
+          </Link>
+          <Link
+            className="btn"
+            state={base}
+            to={{ hash: '#report', pathname: ROUTES.support.path }}
+          >
+            回報給開發商
+          </Link>
+        </p>
+      </section>
+    </Card>
   )
 }
 
@@ -127,23 +136,25 @@ function ContentUnavailable({ state }: { state: unknown }) {
   const base = stripSearch(state)
   return (
     <div className="support-empty">
-      <p>手冊暫時無法顯示，請先找聯絡窗口或回報問題。</p>
-      <p className="support-empty__actions">
-        <Link
-          className="btn"
-          state={base}
-          to={{ hash: '#contact', pathname: ROUTES.support.path }}
-        >
-          找你們公司的窗口
-        </Link>
-        <Link
-          className="btn"
-          state={base}
-          to={{ hash: '#report', pathname: ROUTES.support.path }}
-        >
-          回報給開發商
-        </Link>
-      </p>
+      <Card>
+        <p>手冊暫時無法顯示，請先找聯絡窗口或回報問題。</p>
+        <p className="support-empty__actions">
+          <Link
+            className="btn"
+            state={base}
+            to={{ hash: '#contact', pathname: ROUTES.support.path }}
+          >
+            找你們公司的窗口
+          </Link>
+          <Link
+            className="btn"
+            state={base}
+            to={{ hash: '#report', pathname: ROUTES.support.path }}
+          >
+            回報給開發商
+          </Link>
+        </p>
+      </Card>
     </div>
   )
 }
@@ -160,8 +171,10 @@ function Toc({ summary, children }: { summary: string; children: ReactNode }) {
   }
   const open = desktop || expanded
   return (
-    <details
+    <NavigationDisclosure
       className="manual-toc"
+      summary={summary}
+      hint={open ? '點選收合' : '點選展開'}
       onToggle={(event) => {
         // 原生開合也同步狀態，避免換篇後提示與實際目錄不一致。
         if (desktop && !event.currentTarget.open) {
@@ -172,14 +185,8 @@ function Toc({ summary, children }: { summary: string; children: ReactNode }) {
       }}
       open={open}
     >
-      <summary aria-expanded={open}>
-        {summary}
-        <span aria-hidden="true" className="manual-toc__hint">
-          {open ? '點選收合' : '點選展開'}
-        </span>
-      </summary>
       {children}
-    </details>
+    </NavigationDisclosure>
   )
 }
 
@@ -200,17 +207,17 @@ function ManualToc({
           if (pages.length === 0) return null
           return (
             <div className="manual-toc__group" key={section.key}>
-              <p className="manual-toc__title">{section.label}</p>
+              <p className="manual-toc__title text-note">{section.label}</p>
               <ul>
                 {pages.map((page) => (
                   <li key={page.slug}>
-                    <Link
+                    <RouteLink
                       aria-current={page.slug === current ? 'page' : undefined}
                       state={base}
                       to={`${ROUTES.supportManual.path}/${page.slug}`}
                     >
                       {page.title}
-                    </Link>
+                    </RouteLink>
                   </li>
                 ))}
               </ul>
@@ -239,17 +246,17 @@ function FaqToc({
           if (items.length === 0) return null
           return (
             <div className="manual-toc__group" key={category}>
-              <p className="manual-toc__title">{category}</p>
+              <p className="manual-toc__title text-note">{category}</p>
               <ul>
                 {items.map((item) => (
                   <li key={item.id}>
-                    <Link
+                    <RouteLink
                       aria-current={item.id === current ? 'page' : undefined}
                       state={base}
                       to={`${ROUTES.supportFaq.path}/${item.id}`}
                     >
                       {item.title}
-                    </Link>
+                    </RouteLink>
                   </li>
                 ))}
               </ul>
@@ -337,17 +344,17 @@ function PageToc({ blocks, state }: { blocks: Block[]; state: unknown }) {
   if (headings.length < 2) return null
   return (
     <nav aria-label="本頁目錄" className="manual-pagetoc">
-      <p className="manual-toc__title">本頁目錄</p>
+      <p className="manual-toc__title text-note">本頁目錄</p>
       <ul>
         {headings.map((heading) => (
           <li key={heading.id}>
-            <Link
+            <RouteLink
               aria-current={heading.id === active ? 'location' : undefined}
               state={state}
               to={{ hash: `#${heading.id}`, pathname: location.pathname }}
             >
               {heading.text}
-            </Link>
+            </RouteLink>
           </li>
         ))}
       </ul>
@@ -371,12 +378,12 @@ function BackToSearch({ state }: { state: unknown }) {
 
 function RoleChips({ roles }: { roles: ManualRole[] }) {
   return (
-    <p className="manual-meta">
+    <p className="manual-meta text-note">
       適用：
       {roles.map((role) => (
-        <span className="support-tag" key={role}>
+        <Badge className="support-tag" key={role}>
           {ROLE_LABELS[role]}
-        </span>
+        </Badge>
       ))}
     </p>
   )
@@ -432,74 +439,90 @@ function ManualHome({ deployment, from }: FrameProps) {
         <ContentUnavailable state={location.state} />
       ) : (
         <>
-          <section
-            aria-labelledby="manual-start-heading"
-            className="support-block"
-          >
-            <h2 id="manual-start-heading">依身分開始</h2>
-            <div className="support-grid">
-              {startPage ? (
-                <Link
-                  className="support-entry"
-                  state={base}
-                  to={`${ROUTES.supportManual.path}/${startPage.slug}`}
-                >
-                  <span className="support-tag">第一次來</span>
-                  <strong>{startPage.title}</strong>
-                  <small>{summaryOf(startPage.blocks)}</small>
+          <Card className="support-surface">
+            <section
+              aria-labelledby="manual-start-heading"
+              className="support-block"
+            >
+              <h2 id="manual-start-heading">依身分開始</h2>
+              <div className="support-grid">
+                {startPage ? (
+                  <Link
+                    className="support-entry"
+                    state={base}
+                    to={`${ROUTES.supportManual.path}/${startPage.slug}`}
+                  >
+                    <Card className="support-entry-body">
+                      <Badge className="support-tag">第一次來</Badge>
+                      <strong className="card-name">{startPage.title}</strong>
+                      <small className="text-note">
+                        {summaryOf(startPage.blocks)}
+                      </small>
+                    </Card>
+                  </Link>
+                ) : null}
+                {roleEntries.map(({ role, page }) => (
+                  <Link
+                    className="support-entry"
+                    key={role}
+                    state={base}
+                    to={`${ROUTES.supportManual.path}/${page!.slug}`}
+                  >
+                    <Card className="support-entry-body">
+                      <Badge className="support-tag">
+                        我是{ROLE_LABELS[role]}
+                      </Badge>
+                      <strong className="card-name">{page!.title}</strong>
+                      <small className="text-note">
+                        {summaryOf(page!.blocks)}
+                      </small>
+                    </Card>
+                  </Link>
+                ))}
+              </div>
+              <p className="support-muted text-note">
+                其他身分的入門篇會陸續補上。有問題也可以先看
+                <Link state={base} to={ROUTES.supportFaq.path}>
+                  常見問題 Q&amp;A
                 </Link>
-              ) : null}
-              {roleEntries.map(({ role, page }) => (
-                <Link
-                  className="support-entry"
-                  key={role}
-                  state={base}
-                  to={`${ROUTES.supportManual.path}/${page!.slug}`}
-                >
-                  <span className="support-tag">我是{ROLE_LABELS[role]}</span>
-                  <strong>{page!.title}</strong>
-                  <small>{summaryOf(page!.blocks)}</small>
-                </Link>
-              ))}
-            </div>
-            <p className="support-muted">
-              其他身分的入門篇會陸續補上。有問題也可以先看
-              <Link state={base} to={ROUTES.supportFaq.path}>
-                常見問題 Q&amp;A
-              </Link>
-              。
-            </p>
-          </section>
-          <section
-            aria-labelledby="manual-toc-heading"
-            className="support-block"
-          >
-            <h2 id="manual-toc-heading">章節目錄</h2>
-            {MANUAL_SECTIONS.map((section) => {
-              const pages = manual.filter(
-                (page) => page.section === section.key,
-              )
-              if (pages.length === 0) return null
-              return (
-                <div className="manual-chapter" key={section.key}>
-                  <h3>{section.label}</h3>
-                  <ul className="manual-chapter__list">
-                    {pages.map((page) => (
-                      <li key={page.slug}>
-                        <Link
-                          state={base}
-                          to={`${ROUTES.supportManual.path}/${page.slug}`}
-                        >
-                          {page.title}
-                        </Link>
-                        <small>{summaryOf(page.blocks)}</small>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              )
-            })}
-          </section>
+                。
+              </p>
+            </section>
+          </Card>
+          <Card className="support-surface">
+            <section
+              aria-labelledby="manual-toc-heading"
+              className="support-block"
+            >
+              <h2 id="manual-toc-heading">章節目錄</h2>
+              {MANUAL_SECTIONS.map((section) => {
+                const pages = manual.filter(
+                  (page) => page.section === section.key,
+                )
+                if (pages.length === 0) return null
+                return (
+                  <div className="manual-chapter" key={section.key}>
+                    <h3>{section.label}</h3>
+                    <ul className="manual-chapter__list">
+                      {pages.map((page) => (
+                        <li key={page.slug}>
+                          <Link
+                            state={base}
+                            to={`${ROUTES.supportManual.path}/${page.slug}`}
+                          >
+                            {page.title}
+                          </Link>
+                          <small className="text-note">
+                            {summaryOf(page.blocks)}
+                          </small>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )
+              })}
+            </section>
+          </Card>
         </>
       )}
     </SupportFrame>
@@ -522,29 +545,31 @@ function NotFound({
       title="找不到這篇說明"
     >
       <Tabs active={kind} state={location.state} />
-      <section className="support-block">
-        <p>可能是網址打錯了，或這篇說明還沒有上線。可以回到目錄找找看：</p>
-        <p className="support-links">
-          <Link
-            className="btn"
-            state={base}
-            to={
-              kind === 'faq'
-                ? ROUTES.supportFaq.path
-                : ROUTES.supportManual.path
-            }
-          >
-            {kind === 'faq' ? '看全部 Q&A' : '看手冊目錄'}
-          </Link>
-          <Link
-            className="btn"
-            state={base}
-            to={{ hash: '#contact', pathname: ROUTES.support.path }}
-          >
-            找你們公司的窗口
-          </Link>
-        </p>
-      </section>
+      <Card className="support-surface">
+        <section className="support-block">
+          <p>可能是網址打錯了，或這篇說明還沒有上線。可以回到目錄找找看：</p>
+          <p className="support-links">
+            <Link
+              className="btn"
+              state={base}
+              to={
+                kind === 'faq'
+                  ? ROUTES.supportFaq.path
+                  : ROUTES.supportManual.path
+              }
+            >
+              {kind === 'faq' ? '看全部 Q&A' : '看手冊目錄'}
+            </Link>
+            <Link
+              className="btn"
+              state={base}
+              to={{ hash: '#contact', pathname: ROUTES.support.path }}
+            >
+              找你們公司的窗口
+            </Link>
+          </p>
+        </section>
+      </Card>
     </SupportFrame>
   )
 }
@@ -569,14 +594,16 @@ function ManualArticle({
       <BackToSearch state={location.state} />
       <div className="manual-layout">
         <ManualToc current={page.slug} state={location.state} />
-        <article className="manual-article">
-          <RoleChips roles={page.roles} />
-          <ManualBlocks blocks={page.blocks} state={location.state} />
-          <p className="support-muted">
-            本頁依 v{page.updatedFor} 的畫面整理。
-          </p>
-          <StillStuck state={location.state} />
-        </article>
+        <Card>
+          <article className="manual-article">
+            <RoleChips roles={page.roles} />
+            <ManualBlocks blocks={page.blocks} state={location.state} />
+            <p className="support-muted text-note">
+              本頁依 v{page.updatedFor} 的畫面整理。
+            </p>
+            <StillStuck state={location.state} />
+          </article>
+        </Card>
         <PageToc blocks={page.blocks} state={location.state} />
       </div>
     </SupportFrame>
@@ -602,26 +629,29 @@ function FaqList({ deployment, from }: FrameProps) {
         const items = faq.filter((item) => item.category === category)
         if (items.length === 0) return null
         return (
-          <section
-            aria-labelledby={`faq-cat-${category}`}
-            className="support-block"
-            key={category}
-          >
-            <h2 id={`faq-cat-${category}`}>{category}</h2>
-            <ul className="manual-chapter__list">
-              {items.map((item) => (
-                <li key={item.id}>
-                  <Link
-                    state={base}
-                    to={`${ROUTES.supportFaq.path}/${item.id}`}
-                  >
-                    {item.title}
-                  </Link>
-                  <small>{summaryOf(item.blocks)}</small>
-                </li>
-              ))}
-            </ul>
-          </section>
+          <Card className="support-surface" key={category}>
+            <section
+              aria-labelledby={`faq-cat-${category}`}
+              className="support-block"
+            >
+              <h2 id={`faq-cat-${category}`}>{category}</h2>
+              <ul className="manual-chapter__list">
+                {items.map((item) => (
+                  <li key={item.id}>
+                    <Link
+                      state={base}
+                      to={`${ROUTES.supportFaq.path}/${item.id}`}
+                    >
+                      {item.title}
+                    </Link>
+                    <small className="text-note">
+                      {summaryOf(item.blocks)}
+                    </small>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          </Card>
         )
       })}
     </SupportFrame>
@@ -647,11 +677,13 @@ function FaqArticle({
       <BackToSearch state={location.state} />
       <div className="manual-layout">
         <FaqToc current={item.id} state={location.state} />
-        <article className="manual-article">
-          <RoleChips roles={item.roles} />
-          <ManualBlocks blocks={item.blocks} state={location.state} />
-          <StillStuck state={location.state} />
-        </article>
+        <Card>
+          <article className="manual-article">
+            <RoleChips roles={item.roles} />
+            <ManualBlocks blocks={item.blocks} state={location.state} />
+            <StillStuck state={location.state} />
+          </article>
+        </Card>
         <PageToc blocks={item.blocks} state={location.state} />
       </div>
     </SupportFrame>

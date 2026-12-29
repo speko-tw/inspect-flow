@@ -1,4 +1,5 @@
 import { request } from '../../api'
+import { withSuggestionWriteDeadline } from './deadline'
 import type { SuggestionContent } from './content'
 
 import { detailView, revisionView, summaryView } from './wire'
@@ -15,11 +16,23 @@ import type {
 /** 建議寫入成功後重讀頁籤的待審數，不在前端自行加減。 */
 export const SUGGESTIONS_CHANGED = 'template-suggestions-changed'
 
+/** TPL-R31～R36：期限與鎖狀態不依賴 HTTP API 模組。 */
+export {
+  SuggestionReadTimeoutError,
+  SuggestionWriteTimeoutError,
+  SUGGESTION_WRITE_TIMEOUT_MS,
+  type SuggestionWriteLockKind,
+  withSuggestionReadDeadline,
+} from './deadline'
+
+/** 期限內執行既有端點；逾時不派送成功事件、不自動重送。 */
 function suggestionWrite(
   path: string,
   options: { method: string; body: string },
 ): Promise<SuggestionResult> {
-  return request<SuggestionResult>(path, options).then((result) => {
+  return withSuggestionWriteDeadline((signal) =>
+    request<SuggestionResult>(path, { ...options, signal }),
+  ).then((result) => {
     window.dispatchEvent(new Event(SUGGESTIONS_CHANGED))
     return result
   })
@@ -152,7 +165,7 @@ export type SuggestionResult = Pick<
   'id' | 'status' | 'current_revision_id' | 'revision_no'
 >
 
-/** TPL-R29：從專案查核項目提出建議，建立即送審。 */
+/** TPL-R29：從專案檢查表提出建議，建立即送審。 */
 export function createSuggestion(
   projectId: string,
   projectInspectionItemId: string,

@@ -119,7 +119,19 @@ export default function SheetListPage({
   // 寫入逾時、結果未知：對話框改提示「重新載入核對」。
   const [dialogUncertain, setDialogUncertain] = useState(false)
   const [errorRequest, setErrorRequest] = useState(0)
-  const [notice, setNotice] = useState('')
+  const [notice, setNoticeText] = useState('')
+  const [noticeVariant, setNoticeVariant] = useState<
+    'success' | 'info' | 'warning'
+  >('success')
+  function setNotice(
+    text: string,
+    variant: 'success' | 'info' | 'warning' = 'success',
+  ) {
+    setNoticeText(text)
+    setNoticeVariant(variant)
+  }
+  // 寫入成功後，等清單讀回再宣告完成，避免成功提示旁仍是舊狀態。
+  const pendingNotice = useRef('')
   const [busy, setBusy] = useState(false)
   // 追加載入自己的忙碌狀態與請求序號：換條件後舊回應的成功、失敗與結束
   // 都不得影響新條件，也不與確認框的送出狀態互相覆蓋。
@@ -218,7 +230,16 @@ export default function SheetListPage({
         if (active) {
           if (page.status === 'rejected') {
             setError(readError(page.reason))
+            if (pendingNotice.current)
+              setNotice(
+                '派出已登記，但最新清單尚未讀到，請重新載入。',
+                'warning',
+              )
             return
+          }
+          if (pendingNotice.current) {
+            setNotice(pendingNotice.current)
+            pendingNotice.current = ''
           }
           setSelected((old) => reconcileSelection(old, page.value.items))
           setData({
@@ -432,9 +453,8 @@ export default function SheetListPage({
         setSelected(
           (old) => new Map([...old].filter(([id]) => !ids.includes(id))),
         )
-        setNotice(
-          `已派出 ${ids.length} 張查驗單。現場人員會在「我的查驗單」看到。`,
-        )
+        pendingNotice.current = `已派出 ${ids.length} 張查驗單。現場人員會在「我的查驗單」看到。`
+        setNotice('派出已登記，正在更新清單…', 'info')
       }
       clearSheetListMemory()
       setRestored(undefined)
@@ -659,11 +679,15 @@ export default function SheetListPage({
       <StatusLine
         now={
           stats &&
-          `共 ${stats.total} 張，${stats.by_view.PENDING} 張${PENDING_LABEL}`
+          `共 ${stats.total} 張` +
+            (stats.by_view.DRAFT
+              ? `（含 ${stats.by_view.DRAFT} 張草稿）`
+              : '') +
+            `，${stats.by_view.PENDING} 張${PENDING_LABEL}`
         }
         next={nextInstruction}
       />
-      {notice && <Notice variant="success">{notice}</Notice>}
+      {notice && <Notice variant={noticeVariant}>{notice}</Notice>}
       {error && !dialog && (
         <Notice
           variant="error"

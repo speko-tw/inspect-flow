@@ -1,4 +1,5 @@
-// 把搜尋詞命中的片段反白（SUP-R23）。用 `<mark>` 元素組出來，原文只當
+import { RouteMatch } from '../../components/RouteNavigation'
+// 把搜尋詞命中的片段反白（SUP-R23）。用 `<RouteMatch>` 元素組出來，原文只當
 // 文字節點，不經過 HTML 字串。
 
 import { Fragment, type ReactNode } from 'react'
@@ -38,7 +39,7 @@ export default function Highlight({
   let cursor = 0
   merged.forEach(([start, end], index) => {
     if (start > cursor) parts.push(text.slice(cursor, start))
-    parts.push(<mark key={index}>{text.slice(start, end)}</mark>)
+    parts.push(<RouteMatch key={index}>{text.slice(start, end)}</RouteMatch>)
     cursor = end
   })
   if (cursor < text.length) parts.push(text.slice(cursor))

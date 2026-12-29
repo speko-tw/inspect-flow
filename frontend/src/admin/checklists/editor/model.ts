@@ -192,12 +192,7 @@ export function validateRows(rows: EditorRow[]): Record<string, string> {
       }
     })
   }
-  return Object.fromEntries(
-    Object.entries(errors).map(([key, value]) => [
-      key,
-      value.replaceAll('項次', '檢查項目'), // old-terms-ok: 轉換未換詞的來源
-    ]),
-  )
+  return errors
 }
 
 /** 只送資料層契約欄位；數值標準綁定選定的實測欄（SHT-R09）。 */

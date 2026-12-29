@@ -9,6 +9,8 @@
 
 import type { ReactNode } from 'react'
 
+import { Card } from '../components'
+
 import './AuthLayout.css'
 
 import {
@@ -31,7 +33,7 @@ function DeploymentCardHeader({
   return (
     <>
       <DeploymentIdentity profile={profile} />
-      <p className="brand">
+      <p className="text-note auth-brand">
         {SYSTEM_TITLE}
         {environmentBadge && profile ? (
           <>
@@ -50,6 +52,7 @@ export default function AuthLayout({
   progress,
   back,
   wide = false,
+  embedded = false,
   deploymentIdentity = false,
   environmentBadge = false,
   children,
@@ -63,26 +66,29 @@ export default function AuthLayout({
   back?: ReactNode
   /** 內容較長的表單（例如新增使用者）用較寬的卡片。 */
   wide?: boolean
+  /** 已登入設定頁沿用外層 main，避免巢狀主要地標。 */
+  embedded?: boolean
   /** 在卡片頂端顯示使用單位的 Logo 與名稱（登入、首次設定）。 */
   deploymentIdentity?: boolean
   /** 同時顯示環境標籤徽章（登入卡片）；需搭配 `deploymentIdentity`。 */
   environmentBadge?: boolean
   children: ReactNode
 }) {
+  const Container = embedded ? 'section' : 'main'
   return (
-    <main className="auth-page">
-      <div className={wide ? 'auth-card auth-card-wide' : 'auth-card'}>
+    <Container className="auth-page">
+      <Card className={wide ? 'auth-card auth-card-wide' : 'auth-card'}>
         {back}
         {deploymentIdentity ? (
           <DeploymentCardHeader environmentBadge={environmentBadge} />
         ) : (
-          <p className="brand">{SYSTEM_TITLE}</p>
+          <p className="text-note auth-brand">{SYSTEM_TITLE}</p>
         )}
         {progress}
         <h1>{title}</h1>
         {lead ? <p className="lead">{lead}</p> : null}
         {children}
-      </div>
-    </main>
+      </Card>
+    </Container>
   )
 }

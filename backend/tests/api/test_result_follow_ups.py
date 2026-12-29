@@ -1070,6 +1070,30 @@ def test_deficiency_registration_is_idempotent_and_rejects_conflicts(
     )
 
 
+def test_deficiency_replay_is_bound_to_the_original_actor(
+    db_session, make_client, monkeypatch, tmp_path
+):
+    """重送保護綁登入者：原登記者重放得 200，其他登入者得 409。"""
+    world = _result_world(db_session, make_client)
+    _completed_defects(world, db_session, monkeypatch, tmp_path)
+    url = _url(world, world["points"][0].source_point_id)
+    headers = {"Idempotency-Key": str(uuid4())}
+    body = {"state": "IMPROVING", "method": "RETEST", "note": "DEMO"}
+    first = world["admin"].post(url, headers=headers, json=body)
+    assert first.status_code == 201, first.text
+
+    other = world["field"].post(url, headers=headers, json=body)
+
+    assert other.status_code == 409, other.text
+    assert other.json()["error"]["code"] == "deficiency.idempotency_conflict"
+    assert "Idempotent-Replay" not in other.headers
+    assert first.json()["id"] not in other.text
+    again = world["admin"].post(url, headers=headers, json=body)
+    assert again.status_code == 200, again.text
+    assert again.json() == first.json()
+    assert len(db_session.scalars(select(DeficiencyFollowUp)).all()) == 1
+
+
 @pytest.mark.parametrize("reader", ["reader", "field"])
 @pytest.mark.parametrize("voided", [False, True])
 def test_deficiency_history_http_respects_actual_role(

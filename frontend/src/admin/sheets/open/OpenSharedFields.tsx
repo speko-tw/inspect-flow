@@ -1,5 +1,9 @@
 import { Field, Input, SegmentedFilter } from '../../../components'
-import type { InspectionType, SystemOption } from '../../../sheets'
+import type {
+  ChecklistOut,
+  InspectionType,
+  SystemOption,
+} from '../../../sheets'
 import type { OpenForm } from './openForm'
 import styles from './open.module.css'
 
@@ -48,23 +52,39 @@ export function TypeField({
 export function SystemField({
   form,
   systems,
+  checklists = [],
   error,
   enterOther,
   onEnterOther,
   change,
-  hint = '預設跟著檢查表，可改選或自己輸入',
+  hint,
 }: {
   form: OpenForm
   systems: SystemOption[]
+  checklists?: ChecklistOut[]
   error?: string
   enterOther: boolean
   onEnterOther: (value: boolean) => void
   change: (next: Partial<OpenForm>) => void
   hint?: string
 }) {
+  const selected = checklists.find((item) => item.id === form.checklist_id)
+  const systemHint = selected?.default_system?.name.trim()
+    ? '這份表有預設系統，可自行修改。'
+    : selected?.last_system?.name.trim()
+      ? '沒有預設系統，沿用上次的選擇，可修改。'
+      : selected
+        ? '沒有預設系統，請自行選擇或輸入。'
+        : '請選擇或自行輸入這張單的系統。'
   return (
     <>
-      <Field id="open-system" label="系統" hint={hint} required error={error}>
+      <Field
+        id="open-system"
+        label="系統"
+        hint={hint ?? systemHint}
+        required
+        error={error}
+      >
         <select
           value={enterOther ? '__other' : form.system.name || ''}
           onChange={(e) => {

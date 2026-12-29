@@ -214,7 +214,7 @@ def test_mvp_selected_contents_photos_and_snapshot_unchanged(world):
     text = _texts(raw)
     assert "自主檢查表" in text and "查驗照片頁" in text
     assert "缺失複查" in text
-    assert "5 mm" in text and "厚度" in text
+    assert "5\u00a0mm" in text and "厚度" in text
     assert "measurement-id" not in text and "field-1" not in text
     assert "嚴重度：嚴重" in text
     assert "不適用" in text and "本次不適用" in text
@@ -1112,7 +1112,7 @@ def test_builtin_layout_keeps_item_task_tables_and_photo_groups_separate(
     assert "□ 不符合" in checklist_tables[0].rows[1].cells[4].text
     assert "2026/12/14" in text and "2026-12-14T" not in text
     assert "NA" not in text and "SEVERE" not in text
-    assert "厚度：0 mm" in text
+    assert "厚度：0\u00a0mm" in text
     assert "厚度" in text and "mm" in text
     assert "拍攝時間" in text and "上傳時間" in text
     assert "2026/12/16 18:00" in text

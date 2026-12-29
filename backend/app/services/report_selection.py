@@ -1318,6 +1318,15 @@ def detect_stale_previews(
     )
     now = utc_now()
     changed = False
+    # 封存專案的報告全部凍結（RPT-R25）：只回報判定結果，不寫入標記。
+    frozen_projects = set(
+        db.scalars(
+            select(Project.id).where(
+                Project.id.in_({report.project_id for report in candidates}),
+                Project.lifecycle_state == "ARCHIVED",
+            )
+        )
+    )
     for report in candidates:
         assert report.snapshot_id is not None
         snapshot = snapshots_by_id.get(report.snapshot_id)
@@ -1338,7 +1347,9 @@ def detect_stale_previews(
         )
         if (
             data_changed or system_updated or report.id in numbering_changed
-        ) and not report.preview_stale:
+        ) and not (
+            report.preview_stale or report.project_id in frozen_projects
+        ):
             report.preview_stale = True
             report.updated_at = now
             changed = True

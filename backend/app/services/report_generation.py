@@ -753,6 +753,7 @@ def recover_expired_attempts(
     report_id: UUID | None = None,
     template_version_id: UUID | None = None,
     commit: bool = True,
+    skip_archived: bool = False,
 ) -> int:
     """RPT-R11／R12：回收已過 lease 的 RUNNING attempt，回傳回收筆數。
 
@@ -764,6 +765,8 @@ def recover_expired_attempts(
     完全交給 `expire_preview`，不在此重寫。`commit=False` 供專案封存
     在持有生命週期鎖的同一交易內回收，由呼叫端一併提交。
     ``template_version_id`` 供移除樣板版本前，只回收使用該版的報告。
+    ``skip_archived`` 供讀取路徑使用：封存專案的報告全部凍結（RPT-R25），
+    讀取只回報狀態、不寫入。
     """
     now = utc_now()
     query = (
@@ -775,6 +778,12 @@ def recover_expired_attempts(
             Report.status == "GENERATING",
         )
     )
+    if skip_archived:
+        query = query.where(
+            Report.project_id.not_in(
+                select(Project.id).where(Project.lifecycle_state == "ARCHIVED")
+            )
+        )
     if project_id is not None:
         query = query.where(Report.project_id == project_id)
     if report_id is not None:

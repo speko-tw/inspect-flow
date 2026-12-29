@@ -24,7 +24,7 @@ describe('TemplateLibraryNav counts', () => {
     )
 
     expect(screen.queryByText(/個系統/)).not.toBeInTheDocument()
-    expect(screen.queryByText(/個查核項目/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/個檢查表/)).not.toBeInTheDocument()
     expect(screen.getByText('載入中…')).toBeInTheDocument()
   })
 
@@ -48,7 +48,7 @@ describe('TemplateLibraryNav counts', () => {
     )
 
     expect(screen.getByText('1 個系統')).toBeInTheDocument()
-    expect(screen.getByText('0 個查核項目')).toBeInTheDocument()
+    expect(screen.getByText('0 個檢查表')).toBeInTheDocument()
   })
 })
 
@@ -103,8 +103,8 @@ describe('TemplateLibraryNav counts from the list responses', () => {
 
     expect(screen.getByText('2 個系統')).toBeInTheDocument()
     expect(screen.getByText('0 個系統')).toBeInTheDocument()
-    expect(screen.getByText('3 個查核項目')).toBeInTheDocument()
-    expect(screen.getByText('1 個查核項目')).toBeInTheDocument()
+    expect(screen.getByText('3 個檢查表')).toBeInTheDocument()
+    expect(screen.getByText('1 個檢查表')).toBeInTheDocument()
   })
 
   it('prefers the loaded rows over the count from the list', () => {
@@ -137,7 +137,7 @@ describe('TemplateLibraryNav counts from the list responses', () => {
     )
 
     expect(screen.getByText('1 個系統')).toBeInTheDocument()
-    expect(screen.getByText('1 個查核項目')).toBeInTheDocument()
+    expect(screen.getByText('1 個檢查表')).toBeInTheDocument()
   })
 })
 
@@ -223,6 +223,156 @@ describe('TemplateLibraryNav item selection', () => {
     expect(within(appliedItem).getByText('已套用')).toBeInTheDocument()
     fireEvent.click(appliedItem)
     expect(onSelect).not.toHaveBeenCalled()
+  })
+})
+
+describe('TemplateLibraryNav manage presentation', () => {
+  it('keeps the add action in the heading for empty and populated lists', () => {
+    const base = {
+      categories: [],
+      systems: [],
+      items: [],
+      loadedCategoryIds: new Set<string>(),
+      loadedSystemIds: new Set<string>(),
+      selected: null,
+      expanded: new Set<string>(),
+      onSelect: vi.fn(),
+      onToggle: vi.fn(),
+      onAddCategory: vi.fn(),
+      readOnly: false,
+      mobile: true,
+      mode: 'manage' as const,
+    }
+    const { rerender } = render(<TemplateLibraryNav {...base} />)
+    const nav = screen.getByRole('complementary', { name: '範本庫導覽' })
+    const emptyAction = within(nav).getByRole('button', {
+      name: '新增工程類別',
+    })
+    expect(emptyAction.parentElement).toHaveClass('tpl-nav-heading')
+    expect(
+      within(nav).getAllByRole('button', { name: '新增工程類別' }),
+    ).toHaveLength(1)
+    expect(within(nav).getByText('還沒有工程類別。')).toBeVisible()
+
+    rerender(
+      <TemplateLibraryNav
+        {...base}
+        categories={[{ id: 'category-1', name: '土木工程', system_count: 1 }]}
+      />,
+    )
+    const populatedAction = within(nav).getByRole('button', {
+      name: '新增工程類別',
+    })
+    expect(populatedAction.parentElement).toHaveClass('tpl-nav-heading')
+    expect(
+      within(nav).getAllByRole('button', { name: '新增工程類別' }),
+    ).toHaveLength(1)
+  })
+
+  it('leaves select-mode count styling and selected markers unchanged', () => {
+    render(
+      <TemplateLibraryNav
+        categories={[{ id: 'category-1', name: '土木工程', system_count: 1 }]}
+        systems={[
+          {
+            id: 'system-1',
+            category_id: 'category-1',
+            code: 'CIVIL-001',
+            name: '護欄',
+            item_count: 1,
+          },
+        ]}
+        items={[]}
+        loadedCategoryIds={new Set()}
+        loadedSystemIds={new Set()}
+        selected={{ type: 'category', id: 'category-1' }}
+        expanded={new Set()}
+        onSelect={vi.fn()}
+        onToggle={vi.fn()}
+        onAddCategory={vi.fn()}
+        readOnly={false}
+        mobile
+        mode="select"
+      />,
+    )
+
+    expect(screen.getByText('1 個系統')).toHaveClass('muted-text')
+    expect(screen.getByRole('button', { name: '土木工程' })).not.toHaveClass(
+      'tpl-category-row',
+    )
+    expect(screen.queryByText('✓ 已選取')).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: '新增工程類別' }),
+    ).not.toBeInTheDocument()
+  })
+
+  it('uses primary text counts and checkmarks for each selected manage node', () => {
+    const props = {
+      categories: [{ id: 'category-1', name: '土木工程', system_count: 1 }],
+      systems: [
+        {
+          id: 'system-1',
+          category_id: 'category-1',
+          code: 'CIVIL-001',
+          name: '護欄',
+          item_count: 1,
+        },
+      ],
+      items: [
+        {
+          id: 'item-1',
+          system_id: 'system-1',
+          sequence: 1,
+          title: '欄杆尺寸',
+          instruction: '',
+          inspection_points: [],
+        },
+      ],
+      loadedCategoryIds: new Set(['category-1']),
+      loadedSystemIds: new Set(['system-1']),
+      expanded: new Set(['category-1', 'system-1']),
+      onSelect: vi.fn(),
+      onToggle: vi.fn(),
+      onAddCategory: vi.fn(),
+      readOnly: false,
+      mobile: false,
+      mode: 'manage' as const,
+    }
+    const { rerender } = render(
+      <TemplateLibraryNav
+        {...props}
+        selected={{ type: 'category', id: 'category-1' }}
+      />,
+    )
+    expect(screen.getByText('1 個系統')).not.toHaveClass('muted-text')
+    expect(screen.getByText('1 個檢查表')).not.toHaveClass('muted-text')
+    expect(screen.getByText('✓ 已選取')).toBeVisible()
+    expect(screen.getByRole('button', { name: '土木工程' })).toHaveClass(
+      'tpl-category-row',
+    )
+
+    rerender(
+      <TemplateLibraryNav
+        {...props}
+        selected={{ type: 'system', id: 'system-1' }}
+      />,
+    )
+    expect(
+      screen.getByRole('button', { name: 'CIVIL-001 護欄' }),
+    ).toHaveAttribute('aria-current', 'true')
+    expect(screen.getByText('✓ 已選取')).toBeVisible()
+
+    rerender(
+      <TemplateLibraryNav
+        {...props}
+        selected={{ type: 'item', id: 'item-1' }}
+      />,
+    )
+    expect(screen.getByRole('button', { name: '欄杆尺寸' })).toHaveAttribute(
+      'aria-current',
+      'true',
+    )
+    expect(screen.getByText('✓ 已選取')).toBeVisible()
   })
 })
 

@@ -1,3 +1,4 @@
+import { BottomBar } from '../components'
 // 重設密碼頁（#966、AUT-R57、AUT-R58）：信中連結開啟的公開頁。
 //
 // 開頁只讀 fragment 裡的 token 並立刻從網址移除，不呼叫 API（防信件
@@ -144,7 +145,11 @@ export default function ResetPasswordPage() {
             {problem.message}
           </FormError>
         ) : null}
-        <FormSubmitButton className="btn-primary">設定新密碼</FormSubmitButton>
+        <BottomBar desktopSticky>
+          <FormSubmitButton className="btn-primary">
+            設定新密碼
+          </FormSubmitButton>
+        </BottomBar>
       </Form>
       <AuthHelpLink from={ROUTES.resetPassword.path} />
     </AuthLayout>

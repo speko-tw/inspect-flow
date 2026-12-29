@@ -14,6 +14,8 @@ let mockReady: Promise<void> | null = null
  * false 時任務數字固定回 0，畫面不得當成真的 0 顯示（ADM-R16）。
  */
 export interface WorkflowSummary {
+  /** 沿用後端可見草稿數，概況只補說明，不重新計算。 */
+  draft_count?: SheetsSummary['draft_count']
   cards?: SheetsSummary['cards']
   matrix?: SheetsSummary['matrix']
   reports?: SheetsSummary['reports']

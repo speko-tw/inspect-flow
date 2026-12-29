@@ -1470,3 +1470,90 @@ def test_workflow_hint_tracks_successful_contents_after_selection_edits(
     assert reduced.status_code == 200, reduced.text
     assert contents() == {str(items[0].id)}
     assert count() == 2
+
+
+def test_unreported_hint_for_viewer_ignores_unissued_reports(db_session):
+    """SHT-R58：查閱人員的「尚未收進報告」只看已核發，不隨草稿與待核發變動。
+
+    查核人員以上看得到未核發報告，數量維持原口徑（草稿成功輸出就算收進）。
+    """
+    from app.services.report_selection import save_report_selections
+    from tests.services.test_report_selection import (
+        _workflow_generated_snapshot,
+    )
+
+    admin = create_root_user_with_company(db_session, "R-HINT-ADMIN")
+    make_system_admin(admin)
+    db_session.flush()
+    world = _world(db_session, admin)
+    project, report = world["project"], world["report"]
+    clients = {}
+    for role in ("viewer", "inspector", "engineer", "manager"):
+        actor = create_root_user_with_company(db_session, f"R-HINT-{role}")
+        clients[role] = _project_member(db_session, project, actor, role=role)
+    db_session.commit()
+    summary = f"/api/v1/projects/{project.id}/workflow-summary"
+
+    def waiting() -> dict[str, int]:
+        result = {}
+        for role, client in clients.items():
+            response = client.get(summary)
+            assert response.status_code == 200, response.text
+            steps = response.json()["next_steps"]
+            result[role] = next(
+                step["count"]
+                for step in steps
+                if step["code"] == "create_report"
+            )
+        return result
+
+    # 還沒有任何報告輸出：四個角色看到同一個數字。
+    assert waiting() == {
+        "viewer": 1,
+        "inspector": 1,
+        "engineer": 1,
+        "manager": 1,
+    }
+    save_report_selections(
+        db_session,
+        report.id,
+        admin.id,
+        [
+            {
+                "selection_type": "inspection_item",
+                "source_record_id": world["task_item"].id,
+                "selected": True,
+            }
+        ],
+    )
+    _workflow_generated_snapshot(db_session, report, admin)
+    db_session.commit()
+    # 草稿已成功輸出：只有看得到草稿的角色數字下降。
+    draft = {"viewer": 1, "inspector": 0, "engineer": 0, "manager": 0}
+    assert report.status == "DRAFT"
+    assert waiting() == draft
+    # 待核發同樣不影響查閱人員。
+    report.status = "PENDING_ISSUE"
+    db_session.commit()
+    assert waiting() == draft
+    # 核發後四個角色一致。
+    with db_session.no_autoflush:
+        report.status = "ISSUED"
+        report.issued_at = utc_now()
+        report.issued_by = admin.id
+        report.issued_by_name = "示範經理"
+        report.issued_docx_storage_key = "demo/issued.docx"
+        report.issued_pdf_storage_key = "demo/issued.pdf"
+        report.issued_docx_sha256 = "c" * 64
+        report.issued_pdf_sha256 = "d" * 64
+    db_session.commit()
+    assert waiting() == dict.fromkeys(clients, 0)
+    # 舊版被取代：查閱人員只認現行已核發版，被取代版不算收進報告。
+    report.status = "SUPERSEDED"
+    db_session.commit()
+    assert waiting() == {
+        "viewer": 1,
+        "inspector": 0,
+        "engineer": 0,
+        "manager": 0,
+    }

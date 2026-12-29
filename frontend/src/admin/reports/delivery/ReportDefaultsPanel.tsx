@@ -17,7 +17,7 @@ import {
 } from './types'
 import './delivery.css'
 
-/** F5：專案經理可設定新報告的預設值，不回收已配發號碼。 */
+/** 專案經理可設定新報告的預設值，不回收已配發號碼。 */
 export function ReportDefaultsPanel({
   value,
   templates,

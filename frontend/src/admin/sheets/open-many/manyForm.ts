@@ -12,6 +12,8 @@ export type ManyRow = {
   zone_ids: string[]
   /** 進料：送貨單號；施工、測試：批次（空字串＝不指定）。 */
   tag: string
+  /** 另一類型的送貨單號／批次，只留在表單，切回時恢復。 */
+  inactive_type_values?: { tag: string; new_batch: string }
   assignee_id: string | null
   checklist_id: string | null
   /** 進貨數量，依位置分開（鍵：位置 id；沒有位置時用 NO_ZONE）。 */
@@ -59,6 +61,8 @@ export function isFilled(row: ManyRow): boolean {
     row.zone_ids.length ||
     row.tag.trim() ||
     row.new_batch.trim() ||
+    row.inactive_type_values?.tag.trim() ||
+    row.inactive_type_values?.new_batch.trim() ||
     row.due_date ||
     row.location_text.trim() ||
     row.assignee_id ||
@@ -110,8 +114,9 @@ export function rowForm(shared: OpenForm, row: ManyRow): OpenForm {
     assignee_id: row.assignee_id ?? shared.assignee_id,
     due_date: row.due_date || shared.due_date,
     location_text: row.location_text.trim() || undefined,
-    batch_id: !intake && row.tag ? row.tag : null,
-    delivery_no: intake ? row.tag.trim() || null : null,
+    batch_id: (intake ? row.inactive_type_values?.tag : row.tag) || null,
+    delivery_no:
+      (intake ? row.tag : row.inactive_type_values?.tag)?.trim() || null,
     received_qty_unit: intake ? row.received_qty_unit : null,
     locations: zoneList(shared, row).map((zone_id) => ({
       zone_id,

@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import { OptionalDateInput } from '../../../ui/OptionalDateInput'
 import { JudgeButtons } from '../../../components/JudgeButtons'
 import { RequiredMark } from '../../../ui/Form'
 import { Notice } from '../../../ui/Notice'
@@ -17,7 +18,7 @@ export function SheetAnswerForm({
   point: SheetPoint
   value: SheetAnswer
   errors: Record<string, string>
-  onChange: (value: SheetAnswer) => void
+  onChange: (value: SheetAnswer, intent?: 'confirm') => void
   navigation?: ReactNode
 }) {
   const attributes = (path: string) => fieldAttributesFor(errors, path)
@@ -31,12 +32,15 @@ export function SheetAnswerForm({
   return (
     <div
       className="sheet-answer-form"
+      data-sheet-answer-point={point.point_id}
       data-error-path="/measurements"
       tabIndex={-1}
     >
       {value.outcome !== 'NA' &&
         point.measurement_fields.map((field, index) => {
           const path = `/measurements/${index}/value`
+          const Control =
+            field.field_type === 'datetime' ? OptionalDateInput : 'input'
           return (
             <label className="field-result-input" key={field.field_id}>
               <span>
@@ -48,7 +52,7 @@ export function SheetAnswerForm({
                   '（選填）'
                 )}
               </span>
-              <input
+              <Control
                 {...attributes(path)}
                 type={
                   field.field_type === 'datetime' ? 'datetime-local' : 'text'
@@ -87,10 +91,13 @@ export function SheetAnswerForm({
           value={value.outcome ?? undefined}
           error={fieldErrorText(errors, '/outcome')}
           onChange={(outcome) =>
-            onChange({
-              ...value,
-              outcome,
-            })
+            onChange(
+              {
+                ...value,
+                outcome,
+              },
+              'confirm',
+            )
           }
         />
       </div>
@@ -122,7 +129,7 @@ export function SheetAnswerForm({
                   name="severity"
                   value={severity}
                   checked={value.severity === severity}
-                  onChange={() => onChange({ ...value, severity })}
+                  onChange={() => onChange({ ...value, severity }, 'confirm')}
                 />
                 {label}
               </label>
@@ -151,7 +158,7 @@ export function SheetAnswerForm({
                 type="radio"
                 name="na-kind"
                 checked={value.na_kind === na_kind}
-                onChange={() => onChange({ ...value, na_kind })}
+                onChange={() => onChange({ ...value, na_kind }, 'confirm')}
               />
               {label}
             </label>

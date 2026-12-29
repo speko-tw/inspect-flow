@@ -33,8 +33,8 @@ const SEARCH_PAUSE_MS = 300
 const sameId = (a: string, b: string) =>
   a.replaceAll('-', '').toLowerCase() === b.replaceAll('-', '').toLowerCase()
 const anomalies = [
-  ['overdue', '逾期計畫', 'overdue_count'],
-  ['stalled', '停滯任務', 'stalled_count'],
+  ['overdue', '逾期查驗單', 'overdue_count'],
+  ['stalled', '停滯的查驗單', 'stalled_count'],
   ['undispatched', '待派出', 'undispatched_count'],
   ['no_manager', '沒有專案經理', 'no_manager_count'],
 ] as const
@@ -508,7 +508,7 @@ export default function ProjectsConsole({ user }: { user: CurrentUser }) {
                 },
                 {
                   key: 'overdue',
-                  label: '逾期計畫',
+                  label: '逾期查驗單',
                   numeric: true,
                   render: (p) => (
                     <span
@@ -522,7 +522,7 @@ export default function ProjectsConsole({ user }: { user: CurrentUser }) {
                 },
                 {
                   key: 'stalled',
-                  label: '停滯任務',
+                  label: '停滯的查驗單',
                   numeric: true,
                   render: (p) => (
                     <span
@@ -661,7 +661,7 @@ export default function ProjectsConsole({ user }: { user: CurrentUser }) {
                 },
                 {
                   key: 'overdue',
-                  label: '逾期計畫',
+                  label: '逾期查驗單',
                   numeric: true,
                   render: (p) => (
                     <span
@@ -675,7 +675,7 @@ export default function ProjectsConsole({ user }: { user: CurrentUser }) {
                 },
                 {
                   key: 'stalled',
-                  label: '停滯任務',
+                  label: '停滯的查驗單',
                   numeric: true,
                   render: (p) => (
                     <span
@@ -756,7 +756,7 @@ export default function ProjectsConsole({ user }: { user: CurrentUser }) {
                 },
                 {
                   key: 'overdue',
-                  label: '逾期任務',
+                  label: '逾期查驗單',
                   numeric: true,
                   render: (p) => (
                     <span
@@ -776,7 +776,7 @@ export default function ProjectsConsole({ user }: { user: CurrentUser }) {
                 },
                 {
                   key: 'stalled',
-                  label: '停滯任務',
+                  label: '停滯的查驗單',
                   numeric: true,
                   render: (p) => (
                     <span
@@ -796,7 +796,7 @@ export default function ProjectsConsole({ user }: { user: CurrentUser }) {
           )}
           {options.view === 'people' && (
             <p>
-              待開始與進行中依建議指派人，實際進行依開始者，累計完成依完成者；同件任務可能重複計入，不能加總。
+              待開始與進行中依建議指派人，實際進行依開始者，累計完成依完成者；同件查驗單可能重複計入，不能加總。
             </p>
           )}
           {moreError && (
@@ -818,10 +818,10 @@ export default function ProjectsConsole({ user }: { user: CurrentUser }) {
       <details className="console-help">
         <summary>數字怎麼算</summary>
         <p>
-          跨專案管理權只提供數字、異常及任務清單；照片、查核結果與報告仍須專案內容權限。
+          跨專案管理權只提供數字、異常及查驗單清單；照片、查核結果與報告仍須專案內容權限。
         </p>
         <p>
-          停滯指派出七天未開始，或開始七天未完成。待派出包含草稿任務及尚無任務的查核計畫。已結案仍計入工作量與逾期，已封存預設不列入。
+          停滯指派出七天未開始，或開始七天未完成。待派出只計草稿查驗單。已結案仍計入工作量與逾期，已封存預設不列入。
         </p>
       </details>
     </section>

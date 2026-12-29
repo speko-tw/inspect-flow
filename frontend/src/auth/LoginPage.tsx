@@ -1,3 +1,4 @@
+import { BottomBar } from '../components'
 // 登入頁（AUT-R29）。送出帳號名稱或 email 與密碼到登入 API；認證
 // 失敗時顯示通用訊息，不透露是哪種原因（呼應後端 AUT-R06 的一
 // 致回應）；伺服器忙碌時另提示稍後再試。
@@ -105,7 +106,7 @@ export default function LoginPage() {
         <Notice autoReveal={false}>{arrivalNotice}</Notice>
       ) : null}
       <Form onSubmit={handleSubmit} noValidate>
-        <div>
+        <div className="form-pattern-field">
           <label htmlFor="login-account">
             帳號名稱或 Email <RequiredMark />
           </label>
@@ -145,7 +146,7 @@ export default function LoginPage() {
             </FieldError>
           ) : null}
         </div>
-        <div>
+        <div className="form-pattern-field">
           <label htmlFor="login-password">
             密碼 <RequiredMark />
           </label>
@@ -187,7 +188,7 @@ export default function LoginPage() {
         </div>
         <div className="auth-help">
           <Link
-            className="auth-help__link"
+            className="btn btn-text auth-help__link"
             to={
               resetEnabled
                 ? ROUTES.forgotPassword.path
@@ -198,7 +199,7 @@ export default function LoginPage() {
             忘記密碼？
           </Link>
           <Link
-            className="auth-help__link"
+            className="btn btn-text auth-help__link"
             state={{ from: ROUTES.login.path }}
             to={ROUTES.support.path}
           >
@@ -210,7 +211,9 @@ export default function LoginPage() {
             {error}
           </FormError>
         ) : null}
-        <FormSubmitButton className="btn-primary">登入</FormSubmitButton>
+        <BottomBar desktopSticky>
+          <FormSubmitButton className="btn-primary">登入</FormSubmitButton>
+        </BottomBar>
       </Form>
     </AuthLayout>
   )

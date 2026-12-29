@@ -155,6 +155,7 @@ from app.services.report_layout import (
     WATERMARK_OFFSET_PT,
     WATERMARK_WIDTH_PT,
     configure_builtin_document,
+    keep_measurement_words,
     mark_cant_split,
     mark_header_row,
     set_cell_border,
@@ -639,6 +640,8 @@ def _render_paragraph(paragraph, context, fields, photos, preview):
                     "缺失說明": "deficiency.description",
                 }[name]
             replacement = field_value(path, context, preview=preview)
+            if path == "inspection_result.actual_condition":
+                keep_measurement_words(paragraph)
             if name in REQUIRED_FIELDS and not replacement.strip():
                 raise ReportRenderError("REQUIRED_FIELD_EMPTY")
         start, end = match.span()
@@ -1306,6 +1309,10 @@ def _render_builtin_report(
                     cell.paragraphs[0].alignment = WD_ALIGN_PARAGRAPH.CENTER
                 else:
                     cell.text = value or ""
+                if index == 3:
+                    # cell.text 會重建段落，必須在寫入之後設定。
+                    for paragraph in cell.paragraphs:
+                        keep_measurement_words(paragraph)
                 cell.vertical_alignment = WD_CELL_VERTICAL_ALIGNMENT.CENTER
                 set_cell_margins(
                     cell,

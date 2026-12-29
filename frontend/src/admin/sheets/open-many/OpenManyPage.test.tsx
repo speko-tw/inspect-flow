@@ -92,7 +92,7 @@ describe('一次開多張（T25 第一版）', () => {
     expect(screen.getAllByLabelText(/列 分項名稱/)).toHaveLength(3)
     await user.type(screen.getByLabelText('第 3 列 分項名稱'), 'DEMO 避震器')
     expect(screen.getAllByLabelText(/列 分項名稱/)).toHaveLength(4)
-    expect(barNote()).toMatch(/將建立 1 張查驗單（1 種）/)
+    expect(barNote()).toMatch(/將建立 1 張查驗單（1 個分項名稱）/)
   })
 
   it('一列選兩個位置＝兩張；兩列共三張，全部建立並派出後顯示結果', async () => {
@@ -167,14 +167,14 @@ describe('一次開多張（T25 第一版）', () => {
     await user.type(screen.getByLabelText('第 1 列 分項名稱'), 'DEMO 甲')
     await user.type(screen.getByLabelText('第 2 列 分項名稱'), 'DEMO 乙')
     // 兩列各沿用 2 個共用位置＝4 張。
-    // 種＝不同的分項名稱（兩列＝2 種），張數依位置計。
-    expect(barNote()).toMatch(/將建立 4 張查驗單（2 種）/)
+    // 分項名稱數＝不同的分項名稱（兩列＝2 個分項名稱），張數依位置計。
+    expect(barNote()).toMatch(/將建立 4 張查驗單（2 個分項名稱）/)
     // 第 2 列自己另選 1 個位置＝1 張，合計 3 張。
     await user.click(screen.getByRole('button', { name: /第 2 列 位置/ }))
     await user.click(
       screen.getByRole('button', { name: `${zones[2].name}`, hidden: true }),
     )
-    expect(barNote()).toMatch(/將建立 3 張查驗單（2 種）/)
+    expect(barNote()).toMatch(/將建立 3 張查驗單（2 個分項名稱）/)
   })
 
   it('刪除一列可復原；其他設定沿用時有一行摘要', async () => {
@@ -191,7 +191,7 @@ describe('一次開多張（T25 第一版）', () => {
     expect(screen.getByDisplayValue('DEMO 乙')).toBeVisible()
   })
 
-  it('種＝不同的分項名稱：4 個名稱各兩個共用位置＝8 張（4 種），上下兩處同一個數字', async () => {
+  it('分項名稱數＝不同的分項名稱：4 個名稱各兩個共用位置＝8 張（4 個分項名稱），上下兩處同一個數字', async () => {
     const { user } = await open()
     const zones = controls.world().zones.filter((z) => z.is_active)
     await user.click(screen.getByRole('button', { name: '選位置' }))
@@ -206,7 +206,7 @@ describe('一次開多張（T25 第一版）', () => {
     }
     // 底部列的文字被拆成多個節點（數字加單位不斷行），改比對整句文字內容。
     expect(document.querySelector('.bottom-bar-note')?.textContent).toMatch(
-      /將建立 8 張查驗單（4 種）/,
+      /將建立 8 張查驗單（4 個分項名稱）/,
     )
   })
 
@@ -538,7 +538,13 @@ describe('MANYFIX：複查必修六項', () => {
     expect(screen.getByText(/將新增批次「新批次 X」/)).toBeVisible()
     await user.click(screen.getByRole('button', { name: '進料' }))
     expect(screen.queryByText(/將新增批次/)).toBeNull()
-    expect(await screen.findByText(/批次不能帶到進料/)).toBeVisible()
+    expect(
+      await screen.findByText(/第 1 列的待新增批次在進料不適用，已保留/),
+    ).toBeVisible()
+    await user.click(screen.getByRole('button', { name: '施工' }))
+    expect(screen.getByText(/將新增批次「新批次 X」/)).toBeVisible()
+    await user.click(screen.getByRole('button', { name: '進料' }))
+    expect(screen.queryByText(/將新增批次/)).toBeNull()
     const batches = controls.world().batches.length
     const before = controls.world().sheets.length
     await user.click(screen.getByRole('button', { name: '全部建立並派出' }))
@@ -628,7 +634,7 @@ describe('MANYFIX：複查必修六項', () => {
     expect(screen.getByLabelText('第 2 列 分項名稱')).toHaveValue('DEMO 乙')
   })
 
-  it('F1. 往返不改任何欄位：待新增批次還在；明確選了批次才覆寫', async () => {
+  it('往返不改任何欄位：待新增批次還在；明確選了批次才覆寫', async () => {
     const { user } = await open()
     await user.click(screen.getByRole('button', { name: '施工' }))
     await assign(user)
@@ -647,7 +653,7 @@ describe('MANYFIX：複查必修六項', () => {
     expect(screen.getByText(/將新增批次「新批次 DEMO」/)).toBeVisible()
   })
 
-  it('F2. 單張改了共用的系統：切回多張改到共用設定並說明每一列都套用', async () => {
+  it('單張改了共用的系統：切回多張改到共用設定並說明每一列都套用', async () => {
     const { user } = await open()
     await user.type(screen.getByLabelText('第 1 列 分項名稱'), 'DEMO 甲')
     await user.type(screen.getByLabelText('第 2 列 分項名稱'), 'DEMO 乙')
@@ -670,7 +676,7 @@ describe('MANYFIX：複查必修六項', () => {
     expect(screen.getByLabelText('第 2 列 分項名稱')).toHaveValue('DEMO 乙')
   })
 
-  it('F3. 預覽時底列次要在左、主要在右（取消在左、帶入在右）', async () => {
+  it('預覽時底列次要在左、主要在右（取消在左、帶入在右）', async () => {
     const { user } = await open()
     await paste(user, `DEMO\t${names()[0]}`)
     const apply = await screen.findByRole('button', { name: /帶入 1 列/ })
@@ -699,4 +705,98 @@ describe('MANYFIX：複查必修六項', () => {
       ),
     )
   })
+})
+
+it('#1305：使用者先選系統再改類型，系統保留', async () => {
+  const { user } = await open()
+  const system = screen.getByRole('combobox', {
+    name: /^系統/,
+  }) as HTMLSelectElement
+  const option = Array.from(system.options).find(
+    (item) => item.value && item.value !== '__other',
+  )!
+  await user.selectOptions(system, option.value)
+  await user.click(screen.getByRole('button', { name: '測試' }))
+  expect(system).toHaveValue(option.value)
+})
+
+it('#1305：每列下拉旁完整顯示沿用的檢查表名稱', async () => {
+  const { user } = await open()
+  await user.click(screen.getByRole('button', { name: '換一張' }))
+  const option = screen.getAllByRole('radio')[0] as HTMLInputElement
+  const title = option.closest('label')!.textContent!.replace('✓', '').trim()
+  await user.click(option)
+  await user.click(screen.getByRole('button', { name: '用這份' }))
+  const row = screen.getByRole('combobox', { name: '第 1 列 檢查表' })
+  const id = row.getAttribute('aria-describedby')
+  expect(id).toBeTruthy()
+  const checklist = controls
+    .world()
+    .checklists.find((item) => item.id === option.value)!
+  expect(document.getElementById(id!)?.textContent).toContain(checklist.title)
+  expect(title).toContain(checklist.title)
+})
+
+it.each(['施工', '測試'])(
+  '#1305：直接切換進料與%s，欄位依類型保留且提示有值列',
+  async (type) => {
+    const { user } = await open()
+    await user.click(screen.getByRole('button', { name: '進料' }))
+    await user.type(screen.getByLabelText('第 1 列 分項名稱'), 'DEMO row')
+    await user.type(screen.getByLabelText('第 1 列 送貨單號'), 'DEMO-DELIVERY')
+    await user.click(screen.getByRole('button', { name: type }))
+    expect(
+      await screen.findByText(/第 1 列的送貨單號.*不適用，已保留/),
+    ).toBeVisible()
+    const batch = controls.world().batches[0]!
+    expect(screen.getByLabelText('第 1 列 批次')).toHaveValue('')
+    await user.selectOptions(screen.getByLabelText('第 1 列 批次'), batch.id)
+    await user.click(screen.getByRole('button', { name: '進料' }))
+    expect(screen.getByLabelText('第 1 列 送貨單號')).toHaveValue(
+      'DEMO-DELIVERY',
+    )
+    expect(
+      await screen.findByText(/第 1 列的批次在進料不適用，已保留/),
+    ).toBeVisible()
+    await user.click(screen.getByRole('button', { name: type }))
+    expect(screen.getByLabelText('第 1 列 批次')).toHaveValue(batch.id)
+  },
+)
+
+it('#1305：直接切類型沒有填值，不提示不適用欄位', async () => {
+  const { user } = await open()
+  await user.click(screen.getByRole('button', { name: '進料' }))
+  await user.click(screen.getByRole('button', { name: '施工' }))
+  expect(screen.queryByText(/不適用，已保留/)).toBeNull()
+})
+
+it('目前選用的檢查表完整顯示，換一張才開選擇框', async () => {
+  const { user } = await open()
+  expect(screen.queryByRole('combobox', { name: '檢查表' })).toBeNull()
+  const chosen = screen.getByRole('group', { name: '檢查表（選一張，必填）' })
+  expect(chosen).toHaveTextContent(/目前選用/)
+  expect(chosen).toHaveTextContent(/個檢查項目/)
+  await user.click(within(chosen).getByRole('button', { name: '換一張' }))
+  const dialog = screen.getByRole('dialog', { name: '選擇檢查表' })
+  expect(dialog).toHaveAttribute('aria-modal', 'true')
+  expect(
+    within(dialog).getByRole('textbox', { name: '搜尋檢查表' }),
+  ).toBeVisible()
+  await user.click(within(dialog).getAllByRole('radio')[0])
+  await user.click(within(dialog).getByRole('button', { name: '用這份' }))
+  expect(screen.queryByRole('dialog')).toBeNull()
+})
+
+it('張數說明以分項名稱取代種，既有算法不變', async () => {
+  const { user } = await open()
+  await user.type(screen.getByLabelText('第 1 列 分項名稱'), 'DEMO')
+  expect(barNote()).toContain('（1 個分項名稱）')
+})
+
+it('空白列明示新增，不看成已開的第四張', async () => {
+  const { user } = await open()
+  expect(screen.getAllByText('新增查驗單')).toHaveLength(3)
+  await user.type(screen.getByLabelText('第 3 列 分項名稱'), 'DEMO 第三列')
+  expect(screen.getAllByLabelText(/列 分項名稱/)).toHaveLength(4)
+  expect(screen.getAllByText('新增查驗單')).toHaveLength(3)
 })

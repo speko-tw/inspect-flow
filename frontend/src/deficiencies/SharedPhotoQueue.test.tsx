@@ -260,3 +260,45 @@ describe('改善照片使用原現場佇列', () => {
     )
   })
 })
+
+it.each([false, true])(
+  '#1305：改善後讀回失敗=%s，完成提示等待單頁',
+  async (readFails) => {
+    const { user, view, sheet } = await start()
+    let release!: () => void
+    let reject!: (error: Error) => void
+    const gate = new Promise<void>((resolve, fail) => {
+      release = resolve
+      reject = fail
+    })
+    const changed = vi.fn(() => gate)
+    view.rerender(
+      <Root>
+        <DeficienciesTab sheet={sheet} userId="demo" onChanged={changed} />
+      </Root>,
+    )
+    await upload(user)
+    await screen.findByText('已上傳')
+    await user.click(screen.getByRole('button', { name: '確認登記' }))
+    await waitFor(() => expect(changed).toHaveBeenCalledTimes(1))
+    expect(screen.queryByText('已登記：已改善')).toBeNull()
+    expect(screen.getByText('處理已登記，正在更新查驗單狀態…')).toHaveClass(
+      'notice-info',
+    )
+    await act(async () => {
+      if (readFails) reject(new Error('DEMO read failed'))
+      else release()
+    })
+    if (readFails) {
+      expect(
+        await screen.findByText(
+          '處理已登記，但最新狀態尚未讀到，請重新載入。',
+        ),
+      ).toHaveClass('notice-warning')
+      expect(screen.queryByText('已登記：已改善')).toBeNull()
+    } else
+      expect(await screen.findByText('已登記：已改善')).toHaveClass(
+        'notice-success',
+      )
+  },
+)

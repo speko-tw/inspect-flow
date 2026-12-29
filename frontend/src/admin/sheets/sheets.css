@@ -15,7 +15,9 @@
   display: block;
   overflow-wrap: anywhere;
 }
+/* Flex 子項的預設最小尺寸會被單列晶片撐大，必須允許收縮。 */
 .sheet-filters {
+  min-width: 0;
   margin: var(--space-2) 0;
 }
 .sheet-filter-layout > [role='group'] {

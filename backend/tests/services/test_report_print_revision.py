@@ -4,6 +4,7 @@ import re
 from copy import deepcopy
 from io import BytesIO
 
+import pytest
 from docx import Document
 from docx.oxml.ns import qn
 
@@ -142,3 +143,70 @@ def test_continuation_header_is_short_and_main_info_is_compact(world):
     assert section.first_page_footer.paragraphs[0].text == (
         section.footer.paragraphs[0].text
     )
+
+
+@pytest.mark.parametrize(
+    "value, unit",
+    [
+        ("0.8", "MPa"),
+        ("123.45", "MPa"),
+        ("0", "mm"),
+        ("-12.5", "°C"),
+        ("1234.5", "kg/m²"),
+        ("0.80", "MPa"),
+    ],
+)
+def test_short_measurement_value_and_unit_stay_together(world, value, unit):
+    """#1305：數值與單位組成不可斷行的片段，長標籤仍可換行。"""
+    model, assets = _document(world)
+    point = model["inspection_items"][0]["points"][0]
+    point["measurement_fields"] = [
+        {"id": "DEMO-pressure", "name": "DEMO 試壓保壓壓力", "unit": unit}
+    ]
+    point["result"]["measurements"] = [
+        {"field_id": "DEMO-pressure", "value": value}
+    ]
+    doc = Document(BytesIO(render_report_docx(model, photo_bytes=assets)))
+    table = next(t for t in doc.tables if len(t.columns) == 6)
+    actual = table.rows[1].cells[3]
+    assert f"\n{value}\u00a0{unit}" in actual.text
+    for paragraph in actual.paragraphs:
+        properties = paragraph._p.pPr
+        assert properties is not None
+        wrap = properties.find(qn("w:wordWrap"))
+        assert wrap is not None and wrap.get(qn("w:val")) == "0"
+    # 長名稱可換行，不能靠整格禁止換行擠寬表格。
+    cell_properties = actual._tc.tcPr
+    assert cell_properties is not None
+    assert cell_properties.find(qn("w:noWrap")) is None
+
+
+def test_format_one_measurement_paragraph_retains_word_wrap_setting(world):
+    """#1305：檢查最終 DOCX，不能只在被 cell.text 取代前設定。"""
+    model, assets = world
+    doc = Document(BytesIO(render_report_docx(model, photo_bytes=assets)))
+    table = next(t for t in doc.tables if len(t.columns) == 7)
+    paragraph = table.rows[1].cells[3].paragraphs[0]
+    properties = paragraph._p.pPr
+    assert properties is not None
+    wrap = properties.find(qn("w:wordWrap"))
+    assert wrap is not None and wrap.get(qn("w:val")) == "0"
+
+
+def test_long_measurements_leave_break_opportunities(world):
+    """#1305：長數值與單位不強制整組不可斷行，以免超出窄欄。"""
+    model, assets = _document(world)
+    point = model["inspection_items"][0]["points"][0]
+    point["result"]["measurements"][0].update(
+        value="123456789012345678901234.5", unit="MPa"
+    )
+    doc = Document(BytesIO(render_report_docx(model, photo_bytes=assets)))
+    table = next(t for t in doc.tables if len(t.columns) == 6)
+    actual = table.rows[1].cells[3]
+    assert "\u00a0MPa" not in actual.text
+    assert "\nMPa" in actual.text
+    # 只檢查數值段；單位前必有的換行不能充作數值內的斷點。
+    numeric, unit = actual.text.split("：", 1)[1].lstrip("\n").rsplit("\n", 1)
+    assert unit == "MPa"
+    assert "\u200b" in numeric
+    assert numeric.replace("\u200b", "") == "123456789012345678901234.5"

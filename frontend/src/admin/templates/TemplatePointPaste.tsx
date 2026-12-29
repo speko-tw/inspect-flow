@@ -6,7 +6,7 @@ import { MAX_INSPECTION_POINTS, rowToPoint } from './batchRows'
 import { PastePreviewDialog } from './PastePreviewDialog'
 import './PointGrid.css'
 
-/** 舊式項次編輯器沿用共用貼上預覽；不覆蓋既有項次或其穩定身分。 */
+/** 舊式檢查項目編輯器沿用共用貼上預覽；不覆蓋既有檢查項目或其穩定身分。 */
 export function TemplatePointPaste({
   count,
   disabled,
@@ -27,7 +27,9 @@ export function TemplatePointPaste({
       >
         貼上表格資料
       </button>
-      {count >= MAX_INSPECTION_POINTS && <p>最多 200 個項次，無法再加入。</p>}
+      {count >= MAX_INSPECTION_POINTS && (
+        <p>最多 200 個檢查項目，無法再加入。</p>
+      )}
       {open && !disabled && (
         <PastePreviewDialog
           text={text}

@@ -724,3 +724,128 @@ class TestCandidates:
         )
         after = client.get(path).json()["items"]
         assert [item["id"] for item in after] == [uid]
+
+
+RIGHTS = (
+    "can_manage_people",
+    "can_manage_all_projects",
+    "can_manage_templates",
+)
+
+
+def people_manager_client(db_session, make_client, number="I30"):
+    manager = make_local_user(db_session, number)
+    manager.can_manage_people = True
+    db_session.commit()
+    return login_client(db_session, make_client, manager)
+
+
+def grant(db_session, uid, right):
+    user = db_session.get(User, UUID(uid))
+    setattr(user, right, True)
+    db_session.commit()
+
+
+class TestPendingAccountWithManagementRight:
+    """待接受帳號已持有管理權時，改密碼與改信箱重寄只限 Admin。"""
+
+    @pytest.mark.parametrize("right", RIGHTS)
+    def test_people_manager_cannot_switch_to_temporary_password(
+        self, db_session, make_client, mail_on, right
+    ):
+        _admin_client, uid, token = invite(db_session, make_client, mail_on)
+        grant(db_session, uid, right)
+        manager = people_manager_client(db_session, make_client)
+
+        response = manager.post(f"{USERS}/{uid}/invitation-fallback")
+
+        assert response.status_code == 403
+        assert response.json()["error"]["code"] == (
+            "user.pending_management_requires_admin"
+        )
+        user = db_session.get(User, UUID(uid))
+        db_session.refresh(user)
+        assert user.account_activation == "pending_invitation"
+        accepted = make_client().post(
+            ACCEPT, json={"token": token, "password": NEW_PASSWORD}
+        )
+        assert accepted.status_code == 204
+
+    @pytest.mark.parametrize("right", RIGHTS)
+    def test_people_manager_cannot_change_email_and_reissue(
+        self, db_session, make_client, mail_on, right
+    ):
+        _admin_client, uid, token = invite(db_session, make_client, mail_on)
+        grant(db_session, uid, right)
+        manager = people_manager_client(db_session, make_client)
+
+        response = manager.patch(
+            f"{USERS}/{uid}", json={"email": "other@example.test"}
+        )
+
+        assert response.status_code == 403
+        user = db_session.get(User, UUID(uid))
+        db_session.refresh(user)
+        assert user.email == "newbie@example.test"
+        rows = list(db_session.scalars(select(UserInvitation)))
+        assert {row.state for row in rows} == {"active"}
+        # 舊邀請仍有效，沒有被作廢。
+        accepted = make_client().post(
+            ACCEPT, json={"token": token, "password": NEW_PASSWORD}
+        )
+        assert accepted.status_code == 204
+
+    def test_people_manager_can_still_edit_other_fields(
+        self, db_session, make_client, mail_on
+    ):
+        _admin_client, uid, _token = invite(db_session, make_client, mail_on)
+        grant(db_session, uid, "can_manage_templates")
+        manager = people_manager_client(db_session, make_client)
+
+        same = manager.patch(
+            f"{USERS}/{uid}",
+            json={"email": "newbie@example.test", "name_zh": "改名"},
+        )
+
+        assert same.status_code == 200, same.text
+        assert same.json()["name_zh"] == "改名"
+
+    def test_people_manager_keeps_the_rule_for_accounts_without_rights(
+        self, db_session, make_client, mail_on
+    ):
+        _admin_client, uid, _token = invite(db_session, make_client, mail_on)
+        manager = people_manager_client(db_session, make_client)
+
+        fixed = manager.patch(
+            f"{USERS}/{uid}", json={"email": "other@example.test"}
+        )
+        switched = manager.post(f"{USERS}/{uid}/invitation-fallback")
+
+        assert fixed.status_code == 200, fixed.text
+        assert switched.status_code == 200, switched.text
+
+    @pytest.mark.parametrize("right", RIGHTS)
+    def test_admin_can_change_email_and_switch(
+        self, db_session, make_client, mail_on, right
+    ):
+        admin, uid, _token = invite(db_session, make_client, mail_on)
+        grant(db_session, uid, right)
+
+        fixed = admin.patch(
+            f"{USERS}/{uid}", json={"email": "other@example.test"}
+        )
+        switched = admin.post(f"{USERS}/{uid}/invitation-fallback")
+
+        assert fixed.status_code == 200, fixed.text
+        assert switched.status_code == 200, switched.text
+
+    @pytest.mark.parametrize("right", RIGHTS)
+    def test_admin_temporary_password_reset_is_unchanged(
+        self, db_session, make_client, mail_on, right
+    ):
+        admin, uid, _token = invite(db_session, make_client, mail_on)
+        grant(db_session, uid, right)
+
+        response = admin.post(f"{USERS}/{uid}/temporary-password")
+
+        assert response.status_code == 200, response.text

@@ -5,8 +5,8 @@ import type { InspectionPoint, MeasurementField, TemplateItem } from './api'
 /** TPL-R24 欄位錯誤碼；共用表單錯誤仍交給 `fieldErrorMessage` 處理。 */
 export const TEMPLATE_FIELD_ERROR_MESSAGES: Readonly<Record<string, string>> =
   {
-    'template.sequence_duplicate': '項次順序重複，請檢查項次。',
-    'template.photo_requirement_count': '每個項次必須設定一筆照片需求。',
+    'template.sequence_duplicate': '檢查項目順序重複，請檢查檢查項目。',
+    'template.photo_requirement_count': '每個檢查項目必須設定一筆照片需求。',
     'template.client_id_duplicate': '實測欄位識別重複，請重新設定欄位。',
     'template.numeric_field_unbound': '請選擇有效的數字欄位。',
     'template.numeric_unit_required': '請填寫數字欄位的單位。',
@@ -25,7 +25,7 @@ export function templateFieldErrorMessage(key: string, code: string): string {
 }
 
 /**
- * 建立空白查核項次；需在增刪項次後維持錯誤與 React key 時產生 clientKey。
+ * 建立空白檢查項目；需在增刪檢查項目後維持錯誤與 React key 時產生 clientKey。
  */
 export function blankPoint(
   sequence: number,
@@ -51,8 +51,8 @@ export function rangeForm(
 }
 
 /**
- * 將項次欄位轉成編輯器使用的 clientKey 關聯；持久 ID 只留在子項欄位。
- * `stablePointKeys` 用於會重排項次的專案編輯，`fillBoundFieldUnit` 用於
+ * 將檢查項目欄位轉成編輯器使用的 clientKey 關聯；持久 ID 只留在子項欄位。
+ * `stablePointKeys` 用於會重排檢查項目的專案編輯，`fillBoundFieldUnit` 用於
  * 範本 API 對綁定欄位回傳空單位的情形。
  */
 export function localizeInspectionPoints(
@@ -170,9 +170,9 @@ export function addNumberField(point: InspectionPoint): InspectionPoint {
 }
 
 /**
- * 切換為數值標準：回傳帶標準草稿的項次，已有的標準值會沿用。
+ * 切換為數值標準：回傳帶標準草稿的檢查項目，已有的標準值會沿用。
  *
- * 項次沒有數字欄位時先新增一個；只有一個數字欄位時自動綁定，多個時
+ * 檢查項目沒有數字欄位時先新增一個；只有一個數字欄位時自動綁定，多個時
  * 留空由管理者選擇（TPL-R16）。新標準的預設條件為範圍、形式為區間。
  */
 export function numberStandard(point: InspectionPoint): InspectionPoint {
@@ -291,7 +291,7 @@ export function forWire(
 /**
  * 把後端欄位錯誤的 JSON pointer 對到畫面的錯誤 key。
  * `stablePointErrorKeys` 為 true（專案項目編輯）時以 clientKey／id 取代
- * 索引：項次可被刪除或新增，索引會位移，錯誤就會顯示在錯的項次上。
+ * 索引：檢查項目可被刪除或新增，索引會位移，錯誤就會顯示在錯的檢查項目上。
  */
 export function templateFieldErrorBindings(
   item: TemplateItem,

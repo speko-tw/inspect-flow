@@ -145,7 +145,7 @@ describe('validateItemFields', () => {
     })
   })
 
-  it('穩定項次識別不受索引改變影響，欄位必填與照片錯誤一併收集', () => {
+  it('穩定檢查項目識別不受索引改變影響，欄位必填與照片錯誤一併收集', () => {
     const item = draft()
     item.title = ''
     item.inspection_points[0].title = ''
@@ -153,8 +153,8 @@ describe('validateItemFields', () => {
     expect(
       validateItemFields(item, { '0': '0' }, { stablePointErrorKeys: true }),
     ).toMatchObject({
-      title: '請填寫查核項目名稱',
-      'point:stable-point:title': '請填寫項次標題',
+      title: '請填寫檢查表名稱',
+      'point:stable-point:title': '請填寫檢查項目標題',
       'point:stable-point:field:0:unit': '請填寫單位',
       'point:stable-point:photos': '照片至少需要 1 張',
     })

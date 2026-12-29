@@ -242,7 +242,11 @@ def register_follow_up(
         )
     )
     if previous is not None:
-        if previous.request_fingerprint != fingerprint:
+        # 重送保護綁登入者，與其他入口一致。
+        if (
+            previous.created_by != user.id
+            or previous.request_fingerprint != fingerprint
+        ):
             raise APIError(ErrorCode.DEFICIENCY_IDEMPOTENCY_CONFLICT, 409)
         return previous.response, True
     photos = db.scalars(

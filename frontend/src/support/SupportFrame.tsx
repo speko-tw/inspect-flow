@@ -1,3 +1,4 @@
+import { PageHeader } from '../components/PageHeader'
 // 支援頁的外框：頁首、返回連結與使用單位識別（SUP-R02、R05、R17）。
 //
 // 已登入與未登入的差異只有外框與預設值：已登入用共用頁首、返回
@@ -74,10 +75,7 @@ export default function SupportFrame({
           profile={readyProfile(deployment)}
           showEnvironmentBadge
         />
-        <h1 ref={titleRef} tabIndex={titleRef ? -1 : undefined}>
-          {title}
-        </h1>
-        <p className="support-lead">{lead}</p>
+        <PageHeader title={title} titleRef={titleRef} description={lead} />
         {children}
       </main>
     </div>

@@ -14,7 +14,7 @@ describe('固定角色說明（#1081）', () => {
     ['inspector', '查看資料並執行查核、拍照與填寫結果，適合現場人員。'],
     [
       'engineer',
-      '查看資料、執行查核，並開查驗單與派出任務、產生報告，適合內業人員。',
+      '查看資料、執行查核，並開查驗單、派出、產生報告，適合內業人員。',
     ],
     [
       'manager',
@@ -92,7 +92,7 @@ it.each(Object.entries(ROLE_LABELS))(
   },
 )
 
-it('SHT-R91：舊目錄說明換成檢查表與查驗單', () => {
+it('SHT-R91：現行後端角色描述直接顯示', () => {
   render(
     <MemberRoleFields
       roles={[
@@ -101,7 +101,7 @@ it('SHT-R91：舊目錄說明換成檢查表與查驗單', () => {
           role_key: 'engineer',
           name: 'DEMO',
           description: projectMemberRoleDescription(
-            '包含查核人員的能力；可規劃查核項目與分區、新增計畫與任務並派出、內業編修。',
+            '包含查核人員的能力；可編修檢查表與位置、開查驗單並派出、內業編修、修改專案資料、套用範本與產生報告。',
           ),
         },
       ]}
@@ -111,8 +111,8 @@ it('SHT-R91：舊目錄說明換成檢查表與查驗單', () => {
   )
   expect(
     screen.getByText(
-      '查看資料、執行查核，並開查驗單與派出任務、產生報告，適合內業人員。',
+      '查看資料、執行查核，並開查驗單、派出、產生報告，適合內業人員。',
     ),
   ).toBeVisible()
-  expect(screen.queryByText(/新增計畫與任務/)).toBeNull()
+  expect(screen.queryByText(/查核計畫|項次/)).toBeNull()
 })

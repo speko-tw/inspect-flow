@@ -49,6 +49,7 @@ def queue(
     email="demo@example.test",
     mode="on",
     images=None,
+    ip=None,
 ):
     """每個並發呼叫使用獨立連線與交易。"""
     archive, used = encode_images(images or [], 15 * 1024 * 1024)
@@ -67,7 +68,7 @@ def queue(
             used,
             MailSettings(mode=mode),
             limits or SupportSettings(),
-            ip=None,
+            ip=ip,
             agent="Chrome/120",
             site_code="DEMO-01",
         )
@@ -232,6 +233,38 @@ def test_global_capacity_concurrency_is_atomic(factory):
             sum(row.image_bytes for row in db.scalars(select(SupportContent)))
             == size * 2
         )
+
+
+def test_each_source_has_its_own_image_capacity(factory):
+    """SUP-R49：單一來源有自己的圖片容量上限，其他來源與純文字不受影響。"""
+    from PIL import Image
+
+    output = io.BytesIO()
+    Image.new("RGB", (20, 20)).save(output, format="PNG")
+    images = [output.getvalue()]
+    archive, _ = encode_images(images, 100000)
+    size = len(archive)
+    limits = SupportSettings(
+        pending_limit=size * 10,
+        ip_image_bytes_per_hour=size * 2,
+        ip_per_hour=100,
+    )
+    first, second = "203.0.113.10", "203.0.113.20"
+
+    for index in range(2):
+        queue(factory, index, limits=limits, images=images, ip=first)
+    with pytest.raises(support.SupportLimitError) as refused:
+        queue(factory, 2, limits=limits, images=images, ip=first)
+    assert 0 < refused.value.seconds <= 3600
+    # 被拒絕的請求不留下內容與占額。
+    with factory() as db:
+        assert len(list(db.scalars(select(SupportContent)))) == 2
+    # 其他來源與同來源的純文字回報照常受理。
+    assert (
+        queue(factory, 3, limits=limits, images=images, ip=second)["status"]
+        == "queued"
+    )
+    assert queue(factory, 4, limits=limits, ip=first)["status"] == "queued"
 
 
 def test_account_mail_rate_does_not_consume_report_quota(factory):

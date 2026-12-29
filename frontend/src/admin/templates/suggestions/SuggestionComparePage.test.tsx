@@ -112,8 +112,8 @@ describe('TPL-AC36 管理者比較相鄰兩版', () => {
     const summary = screen.getByRole('heading', {
       name: '差異摘要',
     }).nextElementSibling!
-    expect(summary).toHaveTextContent('修改 查核項目名稱')
-    expect(summary).toHaveTextContent('刪除 查核項次')
+    expect(summary).toHaveTextContent('修改 檢查表名稱')
+    expect(summary).toHaveTextContent('刪除 檢查項目')
     expect(summary).toHaveTextContent('前：續接器檢查')
     expect(summary).toHaveTextContent('後：（已移除）')
   })
@@ -149,12 +149,12 @@ describe('TPL-AC36 管理者比較相鄰兩版', () => {
         .getAllByRole('heading', { level: 5, hidden: true })
         .map((h) => h.textContent)
     expect(headings(sides[0])).toEqual([
-      '項次 1：鋼筋間距',
-      '項次 2：續接器檢查',
+      '檢查項目 1：鋼筋間距',
+      '檢查項目 2：續接器檢查',
     ])
     expect(headings(sides[1])).toEqual([
-      '項次 1：續接器檢查',
-      '項次 2：鋼筋間距',
+      '檢查項目 1：續接器檢查',
+      '檢查項目 2：鋼筋間距',
     ])
   })
 
@@ -169,7 +169,7 @@ describe('TPL-AC36 管理者比較相鄰兩版', () => {
     expect(side).toHaveTextContent('鋼筋綁紮')
   })
 
-  it('「看後版」展開該版並跳到同一穩定項次，缺側回項目內容', async () => {
+  it('「看後版」展開該版並跳到同一穩定檢查項目，缺側回項目內容', async () => {
     const descriptor = Object.getOwnPropertyDescriptor(
       HTMLElement.prototype,
       'scrollIntoView',

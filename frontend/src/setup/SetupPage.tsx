@@ -1,3 +1,4 @@
+import { BottomBar } from '../components'
 // 首次設定頁（AUT-R29、AUT-R44）。三步：
 // (1) 輸入首次登入碼；
 // (2) 設定 admin 密碼（兩次確認，長度依 AUT-R04），此時才把碼與
@@ -330,7 +331,7 @@ export default function SetupPage() {
           onSubmit={submitCode}
           noValidate
         >
-          <div>
+          <div className="form-pattern-field">
             <label htmlFor="setup-code">
               首次登入碼 <RequiredMark />
             </label>
@@ -376,7 +377,9 @@ export default function SetupPage() {
               需要協助？
             </Link>
           </p>
-          <FormSubmitButton className="btn-primary">下一步</FormSubmitButton>
+          <BottomBar desktopSticky>
+            <FormSubmitButton className="btn-primary">下一步</FormSubmitButton>
+          </BottomBar>
         </Form>
       </AuthLayout>
     )
@@ -396,7 +399,7 @@ export default function SetupPage() {
         onSubmit={submitPassword}
         noValidate
       >
-        <div>
+        <div className="form-pattern-field">
           <label htmlFor="setup-password">
             新密碼 <RequiredMark />
           </label>
@@ -430,7 +433,7 @@ export default function SetupPage() {
             </FieldError>
           ) : null}
         </div>
-        <div>
+        <div className="form-pattern-field">
           <label htmlFor="setup-password-confirm">
             再次輸入新密碼 <RequiredMark />
           </label>
@@ -467,7 +470,7 @@ export default function SetupPage() {
           ) : null}
         </div>
         {completed && <Link to="/login">前往登入頁</Link>}
-        <div className="auth-actions">
+        <BottomBar desktopSticky className="auth-actions">
           <FormActionButton
             onClick={() => {
               setError('')
@@ -480,7 +483,7 @@ export default function SetupPage() {
             上一步
           </FormActionButton>
           <FormSubmitButton {...submitButtonProps}>設定密碼</FormSubmitButton>
-        </div>
+        </BottomBar>
       </Form>
     </AuthLayout>
   )

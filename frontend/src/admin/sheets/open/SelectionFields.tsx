@@ -1,8 +1,7 @@
 import { useState } from 'react'
-import { Link } from 'react-router'
 import { Button, ChipFilter, Field, Input } from '../../../components'
-import { ChoiceName } from './OpenFields'
-import { selectChecklist, type OpenForm } from './openForm'
+import { ChecklistField } from './ChecklistField'
+import type { OpenForm } from './openForm'
 import type { useOpenSheet } from './useOpenSheet'
 import styles from './open.module.css'
 
@@ -28,101 +27,19 @@ export function ChecklistLocationFields({
   const { form } = data
   const [showAll, setShowAll] = useState(false)
   const [search, setSearch] = useState('')
-  const visibleChecklists = data.checklists.filter(
-    (item) =>
-      showAll ||
-      item.inspection_type === form.inspection_type ||
-      item.inspection_type === null ||
-      item.id === form.checklist_id,
-  )
-  if (part === 'checklist') {
-    const label = { INTAKE: '進料', BUILD: '施工', TEST: '測試' }[
-      form.inspection_type
-    ]
-    const matching = data.checklists.some(
-      (item) => item.inspection_type === form.inspection_type,
-    )
+  if (part === 'checklist')
     return (
-      <div className={styles.stack}>
-        {!matching && (
-          <p className="field-hint">這個專案還沒有「{label}」的檢查表</p>
-        )}
-        <fieldset
-          className={styles.group}
-          id="open-checklist_id"
-          tabIndex={-1}
-          aria-invalid={!!errors.checklist_id || undefined}
-          aria-describedby={
-            errors.checklist_id ? 'checklist-error' : undefined
-          }
-        >
-          <legend>檢查表（選一張，必填）</legend>
-          <div className={`${styles.options} tpl-option-buttons`}>
-            {visibleChecklists.map((item) => (
-              <label className="tpl-radio-option" key={item.id}>
-                <input
-                  type="radio"
-                  name="checklist"
-                  value={item.id}
-                  checked={form.checklist_id === item.id}
-                  onChange={() => {
-                    onSystemChange()
-                    change(selectChecklist(form, item))
-                  }}
-                />
-                <span className="tpl-option-mark" aria-hidden="true">
-                  ✓
-                </span>
-                <span className={styles.optionText}>
-                  <ChoiceName className="card-name">{item.title}</ChoiceName>
-                  <span className="meta-data">
-                    {item.point_count} 個檢查項目
-                    {item.last_used_at ? ' · 最近用過' : ''}
-                  </span>
-                </span>
-              </label>
-            ))}
-          </div>
-          {errors.checklist_id && (
-            <p id="checklist-error" className={styles.error}>
-              {errors.checklist_id}
-            </p>
-          )}
-        </fieldset>
-        <div className={styles.choiceActions}>
-          {canApplyTemplates && (
-            <Button
-              type="button"
-              variant="secondary"
-              onClick={() => onDialog('template')}
-            >
-              從檢查表範本挑一份
-            </Button>
-          )}
-          <Link
-            className="btn btn-secondary"
-            to={`/projects/${data.projectId}/checklists/new`}
-          >
-            自己建立新的檢查表
-          </Link>
-        </div>
-        {data.checklists.some(
-          (item) =>
-            item.inspection_type &&
-            item.inspection_type !== form.inspection_type,
-        ) && (
-          <label className={styles.compactCheck}>
-            <input
-              type="checkbox"
-              checked={showAll}
-              onChange={(event) => setShowAll(event.target.checked)}
-            />
-            <span>顯示其他類型的檢查表</span>
-          </label>
-        )}
-      </div>
+      <ChecklistField
+        form={form}
+        items={data.checklists}
+        projectId={data.projectId}
+        error={errors.checklist_id}
+        change={change}
+        onSystemChange={onSystemChange}
+        canApplyTemplates={canApplyTemplates}
+        onTemplate={() => onDialog('template')}
+      />
     )
-  }
   const selected = form.locations.filter((location) => location.zone_id)
   const locations = selected.length
     ? selected

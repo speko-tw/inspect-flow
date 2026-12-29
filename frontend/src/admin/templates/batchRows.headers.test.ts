@@ -94,7 +94,7 @@ describe('#1254 R1 不遺失欄位與引號內容', () => {
       }).rows[0].instruction,
     ).toBe('保留')
   })
-  it('一欄相符時可確認表頭，表名前置列不變假項次', () => {
+  it('一欄相符時可確認表頭，表名前置列不變假檢查項目', () => {
     const text = '檢查項目\t自訂欄\n管路\t無漏水'
     const parsed = parseBatchRows(text, {
       firstRowIsHeader: true,

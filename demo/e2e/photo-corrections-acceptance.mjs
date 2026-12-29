@@ -138,9 +138,16 @@ async function assertAboveActions(control, name) {
   checks.push({ name, bounds })
 }
 
-/** 重複同文錯誤與照片區外的重送列，覆蓋 #1006 第4、5項。 */
+/**
+ * 重複同文錯誤與照片區外的重送列，覆蓋 #1006 第4、5項。
+ * 回傳改動前的原值；重新整理後新輸入會保留為「還沒確認」，
+ * 呼叫端要在完成前檢視確認並改回原值。
+ */
 async function checkFieldFeedback() {
   const input = page.locator('.sheet-answer-form input[type="text"]').first()
+  await input.waitFor()
+  const original = await input.inputValue()
+  assert.ok(original, 'the first point has a real persisted text value')
   // 已答過的項目改值走正式結果端點，未答過的走草稿端點；兩條都中斷，
   // 才能測兩次同文錯誤與輸入保留，不依賴這個項目原本有沒有答案。
   await page.route(
@@ -183,7 +190,8 @@ async function checkFieldFeedback() {
   }
   assert.equal(await input.inputValue(), 'E2E 改動')
   await page.unroute('**/api/v1/inspection-tasks/*/{result-drafts,results}/*')
-  // 重新讀取放棄這份草稿；不覆寫作答 fixture。
+  // 重新整理後新輸入仍保留，但標為「還沒確認」，不會默默存成正式結果；
+  // 完成前檢視會擋下，改由呼叫端確認並改回原值。
   page.once('dialog', (dialog) => dialog.accept())
   await page.reload()
   await page.route('**/api/v1/inspection-tasks/*/photos', (route) =>
@@ -226,6 +234,7 @@ async function checkFieldFeedback() {
   await page
     .getByRole('button', { name: '手動重送' })
     .waitFor({ state: 'hidden' })
+  return original
 }
 
 async function openFirstResult(target) {
@@ -286,7 +295,33 @@ try {
     .points[0].point_id
   const taskUrl = `${base}/sheets/${taskId}/fill/${firstPoint}`
   await page.goto(taskUrl)
-  await checkFieldFeedback()
+  const originalText = await checkFieldFeedback()
+  let completeRequests = 0
+  page.on('request', (request) => {
+    if (request.method() === 'POST' && request.url().endsWith(':complete'))
+      completeRequests += 1
+  })
+  // 清單頁與完成前檢視一致：未確認的項目不算完成。
+  await page.getByRole('button', { name: '完成查驗（還剩 1 項）' }).click()
+  await page.getByRole('heading', { name: '完成前，先看一眼' }).waitFor()
+  await page.getByText('這 1 項還沒確認', { exact: true }).first().waitFor()
+  // 還有未確認的草稿時不能直接完成：不會跳出最後確認框，也不送出完成請求。
+  await page.getByRole('button', { name: '完成查驗（還剩 1 項）' }).click()
+  await page.getByText('請先逐項確認草稿，再完成這張單。').first().waitFor()
+  assert.equal(
+    await page.getByRole('dialog', { name: '確認完成這張查驗單？' }).count(),
+    0,
+    'unconfirmed draft blocks the final confirmation',
+  )
+  assert.equal(completeRequests, 0, 'no complete request while unconfirmed')
+  // 去確認，把內容改回原本的值並確認；回到清單後剩餘項數歸零。
+  await page.getByRole('button', { name: /^前往確認：/ }).click()
+  const restored = page
+    .locator('.sheet-answer-form input[type="text"]')
+    .first()
+  assert.equal(await restored.inputValue(), 'E2E 改動')
+  await restored.fill(originalText)
+  await page.getByRole('button', { name: '項目清單', exact: true }).click()
   await page.getByRole('button', { name: '完成查驗（還剩 0 項）' }).click()
   await page.getByRole('heading', { name: '完成前，先看一眼' }).waitFor()
   // 檢視頁底部同一顆「完成查驗」才會跳出最後確認框。
@@ -297,7 +332,7 @@ try {
       r.url().endsWith(taskPath + ':complete'),
   )
   await page
-    .getByRole('group', { name: '確認完成這張查驗單？' })
+    .getByRole('dialog', { name: '確認完成這張查驗單？' })
     .getByRole('button', { name: '確認完成查驗', exact: true })
     .click()
   assert.equal((await completed).status(), 200)

@@ -3,6 +3,15 @@ import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 
 const css = readFileSync('src/support/manual/manual.css', 'utf8')
+const navigationCss = readFileSync(
+  'src/components/RouteNavigation.module.css',
+  'utf8',
+)
+const navigationSource = readFileSync(
+  'src/components/RouteNavigation.tsx',
+  'utf8',
+)
+const manualSource = readFileSync('src/support/manual/ManualPages.tsx', 'utf8')
 
 describe('手冊目錄樣式（SUP-R43、R44）', () => {
   it('只有桌機斷點能 sticky，兩側均限制視窗高度並可內捲', () => {
@@ -36,9 +45,23 @@ describe('手冊目錄樣式（SUP-R43、R44）', () => {
   })
 
   it('目前段落沿用選中樣式，沒有引入平滑捲動', () => {
-    expect(css).toMatch(
-      /\.manual-pagetoc li a\[aria-current='location'\]\s*\{[^}]*var\(--color-selected-bg\)/,
+    expect(manualSource).toMatch(
+      /<RouteLink[\s\S]*?aria-current=\{heading\.id === active \? 'location'/,
     )
-    expect(css).not.toMatch(/scroll-behavior:\s*smooth/)
+    expect(navigationSource).toContain("props['aria-current']")
+    expect(navigationCss).toMatch(
+      /\.selected\s*\{[^}]*background: var\(--color-selected-fill\)/,
+    )
+    expect(navigationCss).toMatch(
+      /\.selected\s*\{[^}]*color: var\(--color-selected-text\)/,
+    )
+    expect(navigationCss).toMatch(/\.selected\s*\{[^}]*font-weight: 700/)
+    expect(navigationCss).toMatch(
+      /\.selected \.mark::before\s*\{[^}]*content: '✓'/,
+    )
+    expect(css + navigationCss).not.toMatch(/scroll-behavior:\s*smooth/)
+    expect(css).not.toMatch(
+      /^\s*(?:color|background|font-size|border-radius):/m,
+    )
   })
 })

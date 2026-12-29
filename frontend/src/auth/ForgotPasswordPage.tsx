@@ -1,3 +1,4 @@
+import { BottomBar } from '../components'
 // 忘記密碼頁（#966、AUT-R58、SUP-R16）。
 //
 // 只收一個帳號名稱或 Email；不論帳號是否存在、停用或超限，畫面都顯示
@@ -119,9 +120,11 @@ export default function ForgotPasswordPage() {
               {formError}
             </FormError>
           ) : null}
-          <FormSubmitButton className="btn-primary">
-            寄出重設信
-          </FormSubmitButton>
+          <BottomBar desktopSticky>
+            <FormSubmitButton className="btn-primary">
+              寄出重設信
+            </FormSubmitButton>
+          </BottomBar>
         </Form>
       )}
       <div className="auth-help">

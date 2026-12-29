@@ -911,3 +911,73 @@ def test_complete_story_task_rejects_unknown_point_names(monkeypatch):
     task = {"point_results": {"不存在的項次": {}}, "photos": []}
     with pytest.raises(RuntimeError, match="對不到"):
         seed.complete_story_task(Api(), Api(), "task", task)
+
+
+def test_demo_checklist_types_are_explicit_and_match_sheet_examples():
+    """#1305：進料、施工與測試可直接在開單類型下找到。"""
+    data = load_seed_data()
+    types = {row["title"]: row["inspection_type"] for row in data["templates"]}
+    for title, kind in types.items():
+        assert kind in {"INTAKE", "BUILD", "TEST"}
+        if title.startswith("進料查驗"):
+            assert kind == "INTAKE"
+        if title.startswith("施工中查驗"):
+            assert kind == "BUILD"
+        if any(word in title for word in ("漏風測試", "水壓試驗", "氣壓試驗")):
+            assert kind == "TEST"
+    for project in data["projects"]:
+        for task in seed_tasks(project):
+            assert task["inspection_type"] == types[task["item"]]
+
+
+def test_seed_template_payload_obeys_existing_api_contract():
+    """#1305：類型由專案檢查表流程設定，不送範本 API 未支援的欄位。"""
+    from uuid import UUID
+
+    from app.template_structure import TemplateBody
+
+    seed = load_seed_module()
+    bodies = []
+
+    class RecordingApi:
+        def call(self, method, path, body):
+            if path == "/templates":
+                TemplateBody.model_validate(body)
+                bodies.append(body)
+            return {"id": str(UUID(int=1))}
+
+    seed.create_templates(RecordingApi(), load_seed_data()["templates"])
+    assert len(bodies) == len(load_seed_data()["templates"])
+
+
+def test_seed_sets_type_for_checklists_without_example_tasks():
+    """#1305：未被示範單使用的表也可由進料或施工類型直接找到。"""
+    seed = load_seed_module()
+    data = load_seed_data()
+    project = next(p for p in data["projects"] if p["key"] == "E")
+    rows = [
+        {
+            "id": str(index),
+            "title": t["title"],
+            "inspection_type": None,
+            "content_version": "DEMO",
+        }
+        for index, t in enumerate(data["templates"])
+        if t.get("system", "給排水") in project["template_systems"]
+    ]
+    patched = {}
+
+    class RecordingApi:
+        def call(self, method, path, body):
+            if method == "PATCH":
+                patched[path.rsplit("/", 1)[-1]] = body["inspection_type"]
+            return {"preview_token": "DEMO"}
+
+    seed.set_checklist_types(RecordingApi(), "DEMO", project, rows)
+    assert len(patched) == len(rows)
+    for row in rows:
+        kind = patched[row["id"]]
+        if row["title"].startswith("進料查驗"):
+            assert kind == "INTAKE"
+        elif row["title"].startswith("施工中查驗"):
+            assert kind == "BUILD"

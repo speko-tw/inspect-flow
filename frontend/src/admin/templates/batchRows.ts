@@ -14,7 +14,7 @@ import {
   type NumericCondition,
 } from '../../ui/inspectionStandard'
 
-/** IP-R35：專案查核項次建立上限，貼上預覽與送出驗證共用。 */
+/** IP-R35：專案檢查項目建立上限，貼上預覽與送出驗證共用。 */
 export const MAX_INSPECTION_POINTS = 200
 
 /** 後端支援的明確判定值；空字串代表尚未選擇。 */
@@ -106,7 +106,7 @@ const COMPARISONS: Record<string, NumericCondition> = {
   '=': '=',
 }
 
-/** 將表格標準文法轉成項次結構；不把連字號猜成區間。 */
+/** 將表格標準文法轉成檢查項目結構；不把連字號猜成區間。 */
 export function parseInspectionStandard(
   raw: string,
   unit = '',
@@ -309,7 +309,7 @@ export function parseBatchRows(
     : new Set(imported).size !== imported.length
       ? duplicateMessage(columns)
       : !columns.includes('title')
-        ? '請選擇哪一欄是項次名稱。'
+        ? '請選擇哪一欄是檢查項目名稱。'
         : undefined
   const data = records
     .slice(headerSkips)
@@ -378,7 +378,7 @@ export function parseBatchRows(
       issues.push({
         row: rowIndex,
         field: 'title',
-        message: '請輸入項次名稱',
+        message: '請輸入檢查項目名稱',
         severity: 'error',
       })
     if (!row.judgment)
@@ -496,12 +496,13 @@ function duplicateMessage(columns: PasteColumn[]): string {
 export function validatePointRows(rows: PointRow[]): Record<string, string> {
   const result: Record<string, string> = {}
   const filled = filledPointRows(rows)
-  if (!filled.length) result['item:rows'] = '請至少填寫一個項次（名稱與判定）'
+  if (!filled.length)
+    result['item:rows'] = '請至少填寫一個檢查項目（名稱與判定）'
   if (filled.length > MAX_INSPECTION_POINTS) {
-    result['item:rows'] = '最多可建立 200 個項次'
+    result['item:rows'] = '最多可建立 200 個檢查項目'
   }
   for (const row of filled) {
-    if (!row.title.trim()) result[`${row.id}:title`] = '請輸入項次名稱'
+    if (!row.title.trim()) result[`${row.id}:title`] = '請輸入檢查項目名稱'
     if (!row.judgment)
       result[`${row.id}:judgment`] = '請明確選擇無、文字或數值'
     if (

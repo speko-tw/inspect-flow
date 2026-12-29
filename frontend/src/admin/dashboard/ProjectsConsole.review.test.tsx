@@ -115,7 +115,7 @@ it('概況說明用白話講清楚：異常按鈕只篩清單、各按鈕算的�
 })
 it('R5：晶片讀取期間保持掛載與焦點', async () => {
   setup()
-  const chip = await screen.findByRole('button', { name: /逾期計畫 2/ })
+  const chip = await screen.findByRole('button', { name: /逾期查驗單 2/ })
   api.listConsole.mockReturnValue(new Promise(() => {}))
   chip.focus()
   fireEvent.click(chip)
@@ -186,7 +186,7 @@ it('R62：封存不顯示概況數字，全部狀態標明排除封存', async (
   })
   expect(await screen.findByText('概況不含已封存')).toBeVisible()
   await waitFor(() =>
-    expect(screen.getByRole('button', { name: /逾期計畫/ })).toBeVisible(),
+    expect(screen.getByRole('button', { name: /逾期查驗單/ })).toBeVisible(),
   )
 })
 
@@ -412,7 +412,7 @@ it('必修 12：組字結束後馬上點異常晶片，晶片與搜尋字都保�
   // 點別處時組字才結束：compositionend 先於點擊。
   fireEvent.compositionEnd(input, { data: '走查' })
   fireEvent.change(input, { target: { value: '走查' } })
-  fireEvent.click(screen.getByRole('button', { name: /逾期計畫/ }))
+  fireEvent.click(screen.getByRole('button', { name: /逾期查驗單/ }))
   await pause()
   // 計時器與重新查詢都在 effect 裡，負載高時會晚於固定等待；
   // 先等停頓期過去（上面的 pause），再用 waitFor 等結果落定。
@@ -420,7 +420,7 @@ it('必修 12：組字結束後馬上點異常晶片，晶片與搜尋字都保�
     const url = screen.getByLabelText('網址').textContent ?? ''
     expect(url).toContain('anomaly=overdue')
     expect(url).toContain('q=%E8%B5%B0%E6%9F%A5')
-    expect(screen.getByRole('button', { name: /逾期計畫/ })).toHaveAttribute(
+    expect(screen.getByRole('button', { name: /逾期查驗單/ })).toHaveAttribute(
       'aria-pressed',
       'true',
     )

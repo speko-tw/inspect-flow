@@ -203,8 +203,10 @@ describe('單張開單（AC20～AC31、AC94）', () => {
       is_active: true,
     })
     expect(
-      document.querySelector('input[name="checklist"]:checked'),
-    ).not.toBeNull()
+      screen.getByRole('group', {
+        name: '檢查表（選一張，必填）',
+      }),
+    ).toHaveTextContent(/目前選用[\s\S]*個檢查項目/)
     expect(screen.getByLabelText(/^系統/)).not.toHaveValue('')
     await fill(user)
     await user.click(screen.getByRole('button', { name: '建立並派出' }))
@@ -381,15 +383,14 @@ describe('單張開單（AC20～AC31、AC94）', () => {
 
   it('就地挑範本後選好新增檢查表', async () => {
     const { user } = await open()
+    await user.click(screen.getByRole('button', { name: '換一張' }))
     await user.click(
       screen.getByRole('button', { name: '從檢查表範本挑一份' }),
     )
     const dialog = screen.getByRole('dialog')
     const options = await within(dialog).findAllByRole('radio')
     await user.click(options[0])
-    await user.click(
-      within(dialog).getByRole('button', { name: '加入並選用' }),
-    )
+    await user.click(within(dialog).getByRole('button', { name: '用這份' }))
     await waitFor(() =>
       expect(screen.queryByRole('dialog')).not.toBeInTheDocument(),
     )
@@ -398,26 +399,31 @@ describe('單張開單（AC20～AC31、AC94）', () => {
     )
     expect(apply).toBeDefined()
     expect(
-      document.querySelector('input[name="checklist"]:checked'),
-    ).not.toBeNull()
+      screen.getByRole('group', {
+        name: '檢查表（選一張，必填）',
+      }),
+    ).toHaveTextContent(/目前選用[\s\S]*個檢查項目/)
   })
 
-  it('套用範本等待期間後填的名稱仍保留', async () => {
+  it('套用範本等待期間背景停用，既有名稱仍保留', async () => {
     const { user } = await open()
+    await user.type(
+      screen.getByLabelText('分項名稱', { exact: false }),
+      'DEMO 等待時填入',
+    )
     const gate = pauseEndpoint('checklists.apply_template')
+    await user.click(screen.getByRole('button', { name: '換一張' }))
     await user.click(
       screen.getByRole('button', { name: '從檢查表範本挑一份' }),
     )
     const dialog = screen.getByRole('dialog')
     await user.click((await within(dialog).findAllByRole('radio'))[0])
-    await user.click(
-      within(dialog).getByRole('button', { name: '加入並選用' }),
-    )
+    await user.click(within(dialog).getByRole('button', { name: '用這份' }))
     await gate.called
-    await user.type(
-      screen.getByLabelText('分項名稱', { exact: false }),
-      'DEMO 等待時填入',
-    )
+    expect(
+      document.getElementById('open-name')?.closest('[inert]'),
+    ).not.toBeNull()
+    expect(dialog).toHaveAttribute('aria-modal', 'true')
     await act(async () => gate.release())
     await waitFor(() =>
       expect(screen.queryByRole('dialog')).not.toBeInTheDocument(),
@@ -429,15 +435,14 @@ describe('單張開單（AC20～AC31、AC94）', () => {
 
   it('範本已新增但重讀失敗，重試只讀清單、不再次新增', async () => {
     const { user } = await open()
+    await user.click(screen.getByRole('button', { name: '換一張' }))
     await user.click(
       screen.getByRole('button', { name: '從檢查表範本挑一份' }),
     )
     const dialog = screen.getByRole('dialog')
     await user.click((await within(dialog).findAllByRole('radio'))[0])
     controls.failNext('checklists.list', { status: 503 })
-    await user.click(
-      within(dialog).getByRole('button', { name: '加入並選用' }),
-    )
+    await user.click(within(dialog).getByRole('button', { name: '用這份' }))
     await screen.findByText(/檢查表已加入，清單暫時無法載入/)
     await user.click(screen.getByRole('button', { name: '重新載入並選用' }))
     await waitFor(() =>
@@ -643,7 +648,8 @@ describe('單張開單（AC20～AC31、AC94）', () => {
   })
 
   it('沒有套用範本權限時不顯示挑範本入口', async () => {
-    await open(undefined, true, false, false)
+    const { user } = await open(undefined, true, false, false)
+    await user.click(screen.getByRole('button', { name: '換一張' }))
     expect(
       screen.queryByRole('button', { name: '從檢查表範本挑一份' }),
     ).toBeNull()
@@ -680,7 +686,11 @@ describe('單張開單（AC20～AC31、AC94）', () => {
     const { user } = await open()
     const back = screen.getByRole('link', { name: '返回查驗單清單' })
     expect(back).toHaveClass('back-link')
-    expect(screen.queryByText(/無位置|未設定|尚未填寫/)).toBeNull()
+    expect(screen.queryByText(/無位置|尚未填寫/)).toBeNull()
+    // 的日期空值提示是裝飾；其他空資料仍不得冒出未設定文字。
+    for (const hint of screen.queryAllByText(/未設定/)) {
+      expect(hint).toHaveAttribute('aria-hidden', 'true')
+    }
     await user.type(
       screen.getByLabelText('分項名稱', { exact: false }),
       'DEMO 預覽',
@@ -697,6 +707,7 @@ describe('單張開單（AC20～AC31、AC94）', () => {
 
   it('原則 3：選中的檢查表與位置有勾號標記', async () => {
     const { user } = await open()
+    await user.click(screen.getByRole('button', { name: '換一張' }))
     const checklist = screen
       .getAllByRole('radio', { name: /檢查表/ })
       .find((radio) => (radio as HTMLInputElement).checked)
@@ -704,6 +715,7 @@ describe('單張開單（AC20～AC31、AC94）', () => {
     expect(
       within(checklist!.closest('label')!).getByText('✓'),
     ).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: '關閉' }))
     const zone = controls.world().zones[0]
     await user.click(chip(zone.name))
     expect(chip(zone.name)).toHaveAttribute('aria-pressed', 'true')
@@ -1175,4 +1187,17 @@ describe('單張開單（AC20～AC31、AC94）', () => {
       expect(new Set(seen).size).toBe(1)
     })
   })
+})
+
+it('#1305：使用者先選系統再改類型，系統保留', async () => {
+  const { user } = await open()
+  const system = screen.getByRole('combobox', {
+    name: /^系統/,
+  }) as HTMLSelectElement
+  const option = Array.from(system.options).find(
+    (item) => item.value && item.value !== '__other',
+  )!
+  await user.selectOptions(system, option.value)
+  await user.click(screen.getByRole('button', { name: '測試' }))
+  expect(system).toHaveValue(option.value)
 })

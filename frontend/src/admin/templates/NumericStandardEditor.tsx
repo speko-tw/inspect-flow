@@ -11,7 +11,7 @@ import {
 type Props = {
   point: InspectionPoint
   pointIndex: number
-  /** 錯誤 key 的項次前綴；專案項目編輯改用穩定識別而非索引。 */
+  /** 錯誤 key 的檢查項目前綴；專案項目編輯改用穩定識別而非索引。 */
   errorPointKey?: string
   errors: Record<string, string>
   updatePoint: (index: number, changes: Partial<InspectionPoint>) => void
@@ -24,9 +24,9 @@ type Props = {
 }
 
 /**
- * 編輯單一查核項次的判定標準：無、文字或數值（TPL-R11、TPL-R13）。
+ * 編輯單一檢查項目的判定標準：無、文字或數值（TPL-R11、TPL-R13）。
  *
- * 數值標準必須綁定該項次的一個數字實測欄位，單位由該欄位帶入、在此
+ * 數值標準必須綁定該檢查項目的一個數字實測欄位，單位由該欄位帶入、在此
  * 唯讀顯示（TPL-R17）；錯誤依 `errors` 的 key 顯示在對應欄位旁
  * （TPL-R18）。
  */
@@ -73,7 +73,7 @@ export function NumericStandardEditor({
                   if (kind === 'numeric') {
                     const next = numberStandard(point)
                     updatePoint(index, next)
-                    // 項次原本沒有數字欄位時會自動新增一個（TPL-R16），
+                    // 檢查項目原本沒有數字欄位時會自動新增一個（TPL-R16），
                     // 焦點移到它的名稱欄；欄位要等這次更新 render 後才
                     // 存在，所以延後一拍再聚焦。
                     if (!numberFields(point).length) {
@@ -177,11 +177,11 @@ export function NumericStandardEditor({
               </p>
             ) : (
               <p
-                className="tpl-hint muted-text"
+                className="field-hint muted-text"
                 data-error-key={`${key}:binding`}
                 tabIndex={-1}
               >
-                請先在「實測欄位」新增數字欄位。
+                先新增「數字」實測欄位。
               </p>
             )}
             {inputError(`${key}:binding`) && (
@@ -387,7 +387,7 @@ export function NumericStandardEditor({
               {boundField(point)?.unit || standard.unit || '單位未填'}
               （由綁定欄位帶入）
             </p>
-            <p className="tpl-hint muted-text">
+            <p className="field-hint muted-text">
               {standard.condition === 'range'
                 ? '量測值要落在一段範圍內。'
                 : '量測值依所選條件與標準值判定。'}

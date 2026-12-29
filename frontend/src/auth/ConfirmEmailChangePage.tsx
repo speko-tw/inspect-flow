@@ -1,3 +1,4 @@
+import { BottomBar } from '../components'
 // 確認變更登入信箱（#1210、AUT-R60）。
 //
 // 需要登入：只憑新信箱的連結不能生效，必須由本人登入、再輸入現密碼。
@@ -117,9 +118,11 @@ export default function ConfirmEmailChangePage() {
             {problem.message}
           </FormError>
         ) : null}
-        <FormSubmitButton className="btn-primary">
-          確認變更信箱
-        </FormSubmitButton>
+        <BottomBar desktopSticky>
+          <FormSubmitButton className="btn-primary">
+            確認變更信箱
+          </FormSubmitButton>
+        </BottomBar>
       </Form>
       <AuthHelpLink from={ROUTES.confirmEmailChange.path} />
     </AuthLayout>

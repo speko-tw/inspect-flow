@@ -13,6 +13,7 @@ import {
   matchPath,
   useLocation,
   useNavigate,
+  useNavigation,
   useNavigationType,
   useSearchParams,
 } from 'react-router'
@@ -43,6 +44,7 @@ import {
 } from './FieldPage.shared'
 import StartAction from './StartAction'
 import { SheetSaveNotice } from './results/sheet/SheetSaveNotice'
+import { NextSheetNotice } from './results/sheet/NextSheetNotice'
 import TaskDetail from './TaskDetail'
 import {
   useFailedUploads,
@@ -73,6 +75,7 @@ export default function FieldPage({ children }: { children?: ReactNode }) {
       />
       <main className={styles.page}>
         <SheetSaveNotice />
+        <NextSheetNotice />
         {!canAccessRoute(user, ROUTES.fieldTasks) ? (
           <AccessDeniedPage />
         ) : children ? (
@@ -93,11 +96,30 @@ function SheetList({ positions }: { positions: Map<string, Position> }) {
   const [params, setParams] = useSearchParams()
   const location = useLocation()
   const navigate = useNavigate()
-  const key = location.search
+  const navigation = useNavigation()
+  const pendingPath = navigation.location?.pathname
+  const completedId = (
+    location.state as { sheetCompleted?: { id: string } } | null
+  )?.sheetCompleted?.id
+  const cleanParams = new URLSearchParams(params)
+  if (completedId)
+    for (const name of ['q', 'floor', 'view']) cleanParams.delete(name)
+  const key = completedId
+    ? cleanParams.size
+      ? `?${cleanParams}`
+      : ''
+    : location.search
   const navigationType = useNavigationType()
   const searchHost = useRef<HTMLLabelElement>(null)
-  const urlSearch = params.get('q') ?? ''
-  const query = fieldQuery(params)
+  const urlSearch = completedId ? '' : (params.get('q') ?? '')
+  const query = fieldQuery(new URLSearchParams(key))
+  useLayoutEffect(() => {
+    if (completedId && key !== location.search)
+      setParams(new URLSearchParams(key), {
+        replace: true,
+        state: location.state,
+      })
+  }, [completedId, key, location.search, location.state, setParams])
   const restoreCandidate = useMemo(() => {
     const entryKey = location.key
     return { entryKey, position: positions.get(key) }
@@ -126,6 +148,13 @@ function SheetList({ positions }: { positions: Map<string, Position> }) {
   const request = useRef(0)
   const composing = useRef(false)
   const searchTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const route = useRef({
+    pathname: location.pathname,
+    pendingPath: undefined as string | undefined,
+  })
+  useLayoutEffect(() => {
+    route.current = { pathname: location.pathname, pendingPath }
+  }, [location.pathname, pendingPath])
   const [completedState, setCompletedState] = useState(() => ({
     entryKey: location.key,
     open: query.view === 'DONE' || restore?.completedOpen === true,
@@ -236,6 +265,20 @@ function SheetList({ positions }: { positions: Map<string, Position> }) {
     [location.state, params, positions, setParams],
   )
 
+  function scheduleSearch(value: string) {
+    if (searchTimer.current) clearTimeout(searchTimer.current)
+    const originPath = location.pathname
+    searchTimer.current = setTimeout(() => {
+      searchTimer.current = null
+      if (
+        route.current.pathname !== originPath ||
+        (route.current.pendingPath && route.current.pendingPath !== originPath)
+      )
+        return
+      update('q', value)
+    }, 250)
+  }
+
   function remember() {
     positions.set(key, {
       pages: pages.current,
@@ -303,7 +346,7 @@ function SheetList({ positions }: { positions: Map<string, Position> }) {
     }
   }, [page, params, query.assigned_to_me, update, urlSearch])
 
-  const header = page?.header ?? lastHeader
+  const header = page?.header ?? (completedId ? null : lastHeader)
   const counts = header?.counts
   const active =
     page?.items.filter((item) => item.status !== 'COMPLETED') ?? []
@@ -336,7 +379,7 @@ function SheetList({ positions }: { positions: Map<string, Position> }) {
             )}
             <span>
               有 {counts.WAITING} 張{SHEET_STATUS_BADGES.PENDING.label}
-              ，點第一張開始填寫
+              {counts.WAITING > 0 ? '，點第一張開始填寫' : ''}
             </span>
           </p>
         )}
@@ -356,7 +399,7 @@ function SheetList({ positions }: { positions: Map<string, Position> }) {
           </Button>
         )}
       </div>
-      {typeof notice === 'string' && (
+      {typeof notice === 'string' && !completedId && (
         <Notice>
           {notice.includes('已暫存') && unuploadedCount > 0
             ? `還有${unuploadedCount}張照片未上傳`
@@ -370,7 +413,7 @@ function SheetList({ positions }: { positions: Map<string, Position> }) {
           value={query.assigned_to_me ? 'mine' : 'all'}
           options={[
             { value: 'mine', label: '我的' },
-            { value: 'all', label: '全部' },
+            { value: 'all', label: '全部人員' },
           ]}
           onChange={(value) => update('scope', value)}
         />
@@ -385,7 +428,7 @@ function SheetList({ positions }: { positions: Map<string, Position> }) {
             },
             {
               value: 'INCOMPLETE',
-              label: '未完整',
+              label: SHEET_STATUS_BADGES.IN_PROGRESS.label,
               count: counts?.INCOMPLETE,
             },
             { value: 'DONE', label: '已完成', count: counts?.DONE },
@@ -408,14 +451,12 @@ function SheetList({ positions }: { positions: Map<string, Position> }) {
           onCompositionEnd={(event) => {
             composing.current = false
             const value = event.currentTarget.value
-            if (searchTimer.current) clearTimeout(searchTimer.current)
-            searchTimer.current = setTimeout(() => update('q', value), 250)
+            scheduleSearch(value)
           }}
           onChange={(event) => {
             if (composing.current) return
-            if (searchTimer.current) clearTimeout(searchTimer.current)
             const value = event.target.value
-            searchTimer.current = setTimeout(() => update('q', value), 250)
+            scheduleSearch(value)
           }}
         />
       </label>
@@ -423,12 +464,12 @@ function SheetList({ positions }: { positions: Map<string, Position> }) {
         label="樓層"
         value={query.floor ?? ''}
         options={[
-          { value: '', label: '全部', count: total },
+          { value: '', label: '全部樓層', count: total },
           ...floors
             .toSorted((a, b) => orderFloors(a.floor, b.floor))
             .map((item) => ({
               value: item.floor ?? 'NONE',
-              label: item.floor ?? '其他',
+              label: item.floor ?? '未設定樓層',
               count: item.count,
             })),
         ]}
@@ -565,7 +606,7 @@ function GroupedSheets({
         .map(([key, sheets]) => (
           <section key={key} className={styles.group}>
             <h2 className="group-heading">
-              <span>{sheets[0].zone?.floor ?? '其他'}</span>
+              <span>{sheets[0].zone?.floor ?? '未設定樓層'}</span>
               <span className="group-heading-count">· {sheets.length} 張</span>
               {showProjectName && (
                 <span className="group-heading-count">
