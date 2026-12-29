@@ -49,12 +49,7 @@ import {
   sheetBadgeStatus,
   VOIDED_LABEL,
 } from '../sheetFacts'
-import {
-  isUncertainWrite,
-  readError,
-  sheetError,
-  sheetsReady,
-} from '../resources'
+import { isUncertainWrite, readError, sheetError } from '../resources'
 import '../sheets.css'
 import { useWideSheetLayout } from '../useWideSheetLayout'
 import SheetActionDialog from './SheetActionDialog'
@@ -227,8 +222,8 @@ export default function SheetDetailPage({
   useEffect(() => {
     let active = true
     if (loaded.current) setRefreshing(true)
-    void sheetsReady
-      .then(() => sheetsApi.get(sheetId))
+    void sheetsApi
+      .get(sheetId)
       .then((value) => {
         if (active) {
           if (value.project_id !== projectId) {

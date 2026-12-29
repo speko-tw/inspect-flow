@@ -1,14 +1,10 @@
 import {
-  installSheetsMockFromEnv,
   readFailureOr,
   readFailureText,
   SheetsApiError,
   SheetsShapeError,
   SheetsTimeoutError,
 } from '../../sheets'
-
-// T23/T24 共用資料層的開關只安裝一次，換頁不重設記憶體中的異動。
-export const sheetsReady = installSheetsMockFromEnv()
 
 /** 保留伺服器拒絕的事實，讓使用者重新載入或找有權限的人。 */
 export function sheetError(error: unknown): string {
