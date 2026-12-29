@@ -1,3 +1,4 @@
+import { PhotoImage } from '../../components'
 import { Notice } from '../../ui/Notice'
 import {
   Fragment,
@@ -731,8 +732,9 @@ function OfficeEvidenceContent({
                               }}
                               type="button"
                             >
-                              <img
+                              <PhotoImage
                                 alt={`內業版，${photoIdentity(photo)}`}
+                                interactive={false}
                                 src={officeImageUrl(
                                   taskId,
                                   photo.id,
@@ -747,7 +749,7 @@ function OfficeEvidenceContent({
                           </figure>
                           {canCompare && comparing.includes(photo.id) && (
                             <figure>
-                              <img
+                              <PhotoImage
                                 alt={`現場版，${photoIdentity(photo)}`}
                                 src={officeImageUrl(
                                   taskId,
@@ -763,7 +765,7 @@ function OfficeEvidenceContent({
                       ) : (
                         <div className="office-comparison">
                           <figure>
-                            <img
+                            <PhotoImage
                               alt={`現場版，${photoIdentity(photo)}`}
                               src={officeImageUrl(
                                 taskId,
@@ -775,7 +777,7 @@ function OfficeEvidenceContent({
                             <figcaption>現場版</figcaption>
                           </figure>
                           <figure>
-                            <img
+                            <PhotoImage
                               alt={`內業版，${photoIdentity(photo)}`}
                               src={officeImageUrl(
                                 taskId,

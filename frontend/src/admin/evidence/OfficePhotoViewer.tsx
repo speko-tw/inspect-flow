@@ -1,5 +1,6 @@
 import { useEffect, useRef, type RefObject } from 'react'
 
+import { PhotoImage } from '../../components'
 import { officeImageUrl, type OfficePhoto } from './api'
 import { photoDownloadName } from './downloadName'
 import './office-photo-viewer.css'
@@ -76,7 +77,7 @@ export function OfficePhotoViewer({
             {photo.variants.field.height} px
           </p>
           <figure>
-            <img
+            <PhotoImage
               alt={`現場版原尺寸，${identity}`}
               src={officeImageUrl(
                 taskId,
@@ -107,7 +108,7 @@ export function OfficePhotoViewer({
             {photo.variants.office.height} px
           </p>
           <figure>
-            <img
+            <PhotoImage
               alt={`內業版原尺寸，${identity}`}
               src={officeImageUrl(
                 taskId,
