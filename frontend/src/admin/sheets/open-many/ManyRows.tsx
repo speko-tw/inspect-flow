@@ -61,6 +61,7 @@ type ItemProps = {
   rowCount: number
   pointerActive: { current: boolean }
   pointerTarget: { current: Node | null }
+  pendingBlurRows: { current: Set<string> }
   onSet: (id: string, patch: Partial<ManyRow>) => void
   onRemove: (row: ManyRow, index: number) => void
   onDismissDuplicate: (rowId: string) => void
@@ -97,6 +98,7 @@ const ManyRowItem = memo(function ManyRowItem({
   rowCount,
   pointerActive,
   pointerTarget,
+  pendingBlurRows,
   onSet,
   onRemove,
   onDismissDuplicate,
@@ -203,8 +205,8 @@ const ManyRowItem = memo(function ManyRowItem({
         )
           return
         if (pointerActive.current) {
-          // WebKit 觸控可能先失焦；等按鈕 click 完成後再收合。
-          window.setTimeout(() => onSet(row.id, { collapsed: true }), 0)
+          // 跨列按住期間先記錄，等 pointerup 後 click 有機會完成再收合。
+          pendingBlurRows.current.add(row.id)
         } else onSet(row.id, { collapsed: true })
       }}
     >
@@ -506,19 +508,7 @@ export function ManyRows({
   const pointerActive = useRef(false)
   const pointerTarget = useRef<Node | null>(null)
   const pointerSequence = useRef(0)
-  useEffect(() => {
-    const clear = () => {
-      pointerActive.current = false
-      pointerTarget.current = null
-      pointerSequence.current += 1
-    }
-    document.addEventListener('pointerdown', clear, true)
-    document.addEventListener('keydown', clear, true)
-    return () => {
-      document.removeEventListener('pointerdown', clear, true)
-      document.removeEventListener('keydown', clear, true)
-    }
-  }, [])
+  const pendingBlurRows = useRef(new Set<string>())
   const intake = shared.inspection_type === 'INTAKE'
   const sortedZones = useMemo(
     () =>
@@ -537,6 +527,25 @@ export function ManyRows({
       ),
     [onChange],
   )
+  const finishPointer = useCallback(() => {
+    pointerActive.current = false
+    pointerTarget.current = null
+    const pending = [...pendingBlurRows.current]
+    pendingBlurRows.current.clear()
+    pending.forEach((id) => onSet(id, { collapsed: true }))
+  }, [onSet])
+  useEffect(() => {
+    const clear = () => {
+      pointerSequence.current += 1
+      finishPointer()
+    }
+    document.addEventListener('pointerdown', clear, true)
+    document.addEventListener('keydown', clear, true)
+    return () => {
+      document.removeEventListener('pointerdown', clear, true)
+      document.removeEventListener('keydown', clear, true)
+    }
+  }, [finishPointer])
   const onRemove = useCallback(
     (row: ManyRow, index: number) => {
       setDeleted({ row, index })
@@ -556,18 +565,12 @@ export function ManyRows({
         const sequence = pointerSequence.current
         window.requestAnimationFrame(() => {
           if (pointerSequence.current !== sequence) return
-          pointerActive.current = false
-          pointerTarget.current = null
+          finishPointer()
         })
       }}
       onPointerCancelCapture={() => {
-        pointerActive.current = false
-        pointerTarget.current = null
         pointerSequence.current += 1
-      }}
-      onClickCapture={() => {
-        pointerActive.current = false
-        pointerTarget.current = null
+        finishPointer()
       }}
     >
       {listError && <Notice variant="error">{listError}</Notice>}
@@ -595,6 +598,7 @@ export function ManyRows({
             rowCount={rows.length}
             pointerActive={pointerActive}
             pointerTarget={pointerTarget}
+            pendingBlurRows={pendingBlurRows}
             onSet={onSet}
             onRemove={onRemove}
             onDismissDuplicate={onDismissDuplicate}

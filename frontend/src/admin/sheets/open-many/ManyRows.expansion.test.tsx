@@ -79,7 +79,7 @@ it.each(['click', 'Enter', 'Space'])(
   },
 )
 
-it('R8：觸控另一列刪除時，先完成刪除再收合正在編輯的列', async () => {
+it('觸控另一列刪除時，先完成刪除再收合正在編輯的列', async () => {
   const first = { ...blankRow(), name: 'DEMO 第一張' }
   const second = { ...blankRow(), name: 'DEMO 第二張' }
   render(<Example initialRows={[first, second]} />)
@@ -95,8 +95,28 @@ it('R8：觸控另一列刪除時，先完成刪除再收合正在編輯的列',
   await waitFor(() => expect(row).toHaveAttribute('data-collapsed', 'true'))
 })
 
+it.each(['mouse', 'touch'])(
+  'N2：另一列刪除的 %s 按住期間不會先收合目前編輯列',
+  async (pointerType) => {
+    const first = { ...blankRow(), name: 'DEMO 第一張', collapsed: false }
+    const second = { ...blankRow(), name: 'DEMO 第二張', collapsed: false }
+    render(<Example initialRows={[first, second]} />)
+    const input = screen.getByRole('textbox', { name: '第 1 列 分項名稱' })
+    const row = input.closest('li')!
+    const remove = screen.getByRole('button', { name: '刪除第 2 列' })
+    input.focus()
+    fireEvent.pointerDown(remove, { pointerType })
+    fireEvent.blur(input, { relatedTarget: null })
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    expect(row).not.toHaveAttribute('data-collapsed', 'true')
+    fireEvent.pointerUp(remove, { pointerType })
+    fireEvent.click(remove)
+    await screen.findByText('已刪除第 2 張')
+  },
+)
+
 it.each(['外部點按', '鍵盤離列', '沒有 click 的 pointer 結束'])(
-  'R8：%s 會清理未完成的觸控狀態',
+  '%s 會清理未完成的觸控狀態',
   async (exitPath) => {
     render(<Example row={{ ...blankRow(), name: 'DEMO 第一張' }} />)
     const input = screen.getByRole('textbox', { name: '第 1 列 分項名稱' })

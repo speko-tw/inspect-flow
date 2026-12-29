@@ -926,6 +926,33 @@ it('引導自己選單，樓層篩選可收起', async () => {
   }
 })
 
+it('手機篩選每次單擊只切換一次', async () => {
+  const user = userEvent.setup()
+  const originalWidth = window.innerWidth
+  Object.defineProperty(window, 'innerWidth', {
+    configurable: true,
+    value: 375,
+  })
+  try {
+    mountField(<FieldPage />)
+    const panel = await screen.findByText(/查驗單篩選與搜尋/).then((item) =>
+      item.closest('details')!,
+    )
+    const summary = panel.querySelector('summary')!
+    for (let cycle = 0; cycle < 3; cycle += 1) {
+      await user.click(summary)
+      await waitFor(() => expect(panel).toHaveAttribute('open'))
+      await user.click(summary)
+      await waitFor(() => expect(panel).not.toHaveAttribute('open'))
+    }
+  } finally {
+    Object.defineProperty(window, 'innerWidth', {
+      configurable: true,
+      value: originalWidth,
+    })
+  }
+})
+
 it('收合篩選列出條件並可清除', async () => {
   const originalWidth = window.innerWidth
   Object.defineProperty(window, 'innerWidth', {
@@ -953,7 +980,24 @@ it('收合篩選列出條件並可清除', async () => {
   }
 })
 
+it('清除查詢後保留全部人員範圍並隱藏無效清除按鈕', async () => {
+  const { router } = mountField(<FieldPage />, '/sheets?scope=all&q=DEMO')
+  await screen.findByRole('heading', { name: '全部查驗單', level: 1 })
+  const summary = screen.getByText(/查驗單篩選與搜尋/)
+  expect(summary).toHaveTextContent('全部人員')
+  expect(summary).toHaveTextContent('關鍵字：DEMO')
+
+  fireEvent.click(screen.getByRole('button', { name: '清除查驗單篩選' }))
+
+  await waitFor(() => expect(router.state.location.search).toBe('?scope=all'))
+  expect(summary).toHaveTextContent('全部人員')
+  expect(
+    screen.queryByRole('button', { name: '清除查驗單篩選' }),
+  ).not.toBeInTheDocument()
+})
+
 it('回到現場清單時保留篩選面板展開狀態與捲動位置', async () => {
+  const user = userEvent.setup()
   const originalWidth = window.innerWidth
   Object.defineProperty(window, 'innerWidth', {
     configurable: true,
@@ -965,8 +1009,8 @@ it('回到現場清單時保留篩選面板展開狀態與捲動位置', async (
     const card = await screen.findByRole('link', { name: /DEMO 查驗單/ })
     const panel = screen.getByText('查驗單篩選與搜尋').closest('details')!
     expect(panel).not.toHaveAttribute('open')
-    fireEvent.click(panel.querySelector('summary')!)
-    expect(panel).toHaveAttribute('open')
+    await user.click(panel.querySelector('summary')!)
+    await waitFor(() => expect(panel).toHaveAttribute('open'))
     Object.defineProperty(window, 'scrollY', {
       configurable: true,
       value: 420,

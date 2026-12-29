@@ -86,7 +86,11 @@ export function EditorPointRow({
       setMenuOpen(false)
     }
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') close(true)
+      if (
+        event.key === 'Escape' &&
+        menuRef.current?.contains(event.target as Node)
+      )
+        close(true)
     }
     const onPointerDown = (event: PointerEvent) => {
       if (!menuRef.current?.contains(event.target as Node)) close()

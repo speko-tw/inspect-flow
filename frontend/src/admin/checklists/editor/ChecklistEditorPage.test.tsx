@@ -9,6 +9,7 @@ import {
 import { createMemoryRouter, MemoryRouter, RouterProvider } from 'react-router'
 import { CurrentUserProvider } from '../../../auth/useCurrentUser'
 import { currentUserFixture } from '../../../testing/contractFixtures'
+import { waitForFocus } from '../../../testing/focus'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import {
   setSheetsTransport,
@@ -320,7 +321,7 @@ it('列內實測入口展開在同一項目，排序與複製移除同一組', a
   ).toBeNull()
 })
 
-it('R9：編輯列更多操作一次只開一個，Escape 與點外面會關閉', async () => {
+it('編輯列更多操作一次只開一個，Escape 與點外面會關閉', async () => {
   mount(true)
   await screen.findByLabelText('檢查表名稱', { exact: false })
   const menus = [...document.querySelectorAll('details.checklist-row-menu')]
@@ -339,9 +340,15 @@ it('R9：編輯列更多操作一次只開一個，Escape 與點外面會關閉'
   menuItem.focus()
   fireEvent.keyDown(menuItem, { key: 'Escape' })
   await waitFor(() => expect(second).not.toHaveAttribute('open'))
-  expect(summary).toHaveFocus()
+  await waitForFocus(summary)
+  const outside = await screen.findByLabelText('檢查表名稱', { exact: false })
   fireEvent.click(second.querySelector('summary')!)
   await waitFor(() => expect(second).toHaveAttribute('open'))
+  outside.focus()
+  await waitForFocus(outside)
+  fireEvent.keyDown(outside, { key: 'Escape' })
+  await waitFor(() => expect(second).toHaveAttribute('open'))
+  await waitForFocus(outside)
   fireEvent.pointerDown(document.body)
   await waitFor(() => expect(second).not.toHaveAttribute('open'))
 })

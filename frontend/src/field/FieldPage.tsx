@@ -288,7 +288,7 @@ function SheetList({ positions }: { positions: Map<string, Position> }) {
     if (searchTimer.current) clearTimeout(searchTimer.current)
     searchTimer.current = null
     const next = new URLSearchParams(params)
-    for (const name of ['scope', 'view', 'floor', 'q']) next.delete(name)
+    for (const name of ['view', 'floor', 'q']) next.delete(name)
     positions.delete(key)
     positions.delete('')
     setParams(next, { replace: true, state: location.state })
@@ -455,7 +455,7 @@ function SheetList({ positions }: { positions: Map<string, Position> }) {
           open={wide || filterOpen}
           onToggle={(event) => setFilterOpen(event.currentTarget.open)}
         >
-          <summary onClick={() => setFilterOpen(!filterOpen)}>
+          <summary>
             查驗單篩選與搜尋
             {activeFilterSummary.length > 0 &&
               `（${activeFilterSummary.join('、')}）`}
@@ -529,7 +529,7 @@ function SheetList({ positions }: { positions: Map<string, Position> }) {
             />
           </div>
         </details>
-        {activeFilterSummary.length > 0 && (
+        {(query.view || query.floor || urlSearch.trim()) && (
           <Button
             type="button"
             variant="text"
