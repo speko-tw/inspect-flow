@@ -81,8 +81,7 @@ export function EditorPointRow({
     if (!menuOpen) return
     const close = (restoreFocus = false) => {
       if (menuRef.current) menuRef.current.open = false
-      if (restoreFocus)
-        menuRef.current?.querySelector('summary')?.focus()
+      if (restoreFocus) menuRef.current?.querySelector('summary')?.focus()
       setMenuOpen(false)
     }
     const onKeyDown = (event: KeyboardEvent) => {

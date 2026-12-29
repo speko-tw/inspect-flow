@@ -935,9 +935,9 @@ it('手機篩選每次單擊只切換一次', async () => {
   })
   try {
     mountField(<FieldPage />)
-    const panel = await screen.findByText(/查驗單篩選與搜尋/).then((item) =>
-      item.closest('details')!,
-    )
+    const panel = await screen
+      .findByText(/查驗單篩選與搜尋/)
+      .then((item) => item.closest('details')!)
     const summary = panel.querySelector('summary')!
     for (let cycle = 0; cycle < 3; cycle += 1) {
       await user.click(summary)
