@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 
 /**
  * 分頁放不下時，在還有內容的那一端淡出，提示可以左右滑。
@@ -8,7 +8,8 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 export default function ScrollHint({ children }: { children: ReactNode }) {
   const root = useRef<HTMLDivElement>(null)
   const [more, setMore] = useState({ start: false, end: false })
-  useEffect(() => {
+  // 和畫面同時掛上監聽；晚一步的話，剛出現就捲動會漏掉提示。
+  useLayoutEffect(() => {
     const list = root.current?.querySelector<HTMLElement>('[role="tablist"]')
     if (!list) return
     const update = () =>
