@@ -454,10 +454,12 @@ try {
   const searchRaceName = '搜尋後立刻點單並停在明細'
   await step('manager', searchRaceName, async (page) => {
     await tab(page, '查驗單')
+    // 先等清單可互動；填入查詢後仍立即點擊以驗 debounce 競態。
+    await page
+      .getByRole('heading', { name: '查驗單', exact: true })
+      .waitFor({ state: 'visible' })
     const search = page.getByLabel('搜尋', { exact: true })
-    if (!(await search.isVisible())) {
-      await page.locator('summary', { hasText: '篩選' }).first().click()
-    }
+    await search.waitFor({ state: 'visible' })
     const targetLink = page.getByRole('link', {
       name: manyTwo,
       exact: true,
@@ -556,6 +558,7 @@ try {
     await page.getByLabel(/系統/).first().selectOption({ label: '給排水' })
     await selectChecklist(page, '施工', '止水閥標示檢查', 1)
     await page.getByLabel(/分項名稱/).fill(draftName)
+    await page.getByRole('button', { name: '一樓', exact: true }).click()
     await page.getByRole('button', { name: '先存草稿' }).click()
     await page.getByRole('region', { name: '開單結果' }).waitFor()
     await shot(page, 'engineer-draft-saved')
