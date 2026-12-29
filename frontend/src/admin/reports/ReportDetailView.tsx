@@ -11,6 +11,7 @@ import { Notice } from '../../ui/Notice'
 import * as api from './api'
 import {
   formatContent,
+  defectSummary,
   formatTime,
   formatReportDate,
   statusLabel,
@@ -111,6 +112,12 @@ export function ReportDetailView({
   const [deliveryDirty, setDeliveryDirty] = useState(false)
   const [modalRoot, setModalRoot] = useState<HTMLElement | null>(null)
   const formal = ['ISSUED', 'SUPERSEDED'].includes(detail.status)
+  // 舊版先引導到現行版；舊版仍可用的送出動作降為次要。
+  const prioritizeWorkingDraft = Boolean(
+    detail.status === 'SUPERSEDED' ||
+    detail.working ||
+    detail.has_working_revision,
+  )
   const hasPreview = Boolean(detail.downloads.docx || detail.downloads.pdf)
   const old = detail.preview_form
   const issues = detail.selection_issues ?? []
@@ -154,15 +161,23 @@ export function ReportDetailView({
                 )
               }
             />
-            <p>
-              <NoBreak>{detail.document_number}</NoBreak>｜
-              <NoBreak>版次 {api.reportLetter(detail)}</NoBreak>
-            </p>
+            <div className="report-detail-identity">
+              <p>
+                <NoBreak>{detail.document_number}</NoBreak>｜
+                <NoBreak>版次 {api.reportLetter(detail)}</NoBreak>
+              </p>
+              {!api.isReportViewer(detail) && (
+                <Badge variant="neutral">{statusLabel(detail)}</Badge>
+              )}
+            </div>
           </div>
           {!api.isReportViewer(detail) && detail.can_read_history && (
             <ReportSteps
               step={formal ? 5 : detail.status === 'PENDING_ISSUE' ? 4 : 3}
               manager={Boolean(detail.can_issue)}
+              complete={
+                formal && 'sent_on' in detail && Boolean(detail.sent_on)
+              }
             />
           )}
           {formal && api.isReportViewer(detail) && (
@@ -171,26 +186,30 @@ export function ReportDetailView({
             </div>
           )}
           <section className="card-list">
-            {!api.isReportViewer(detail) && <h3>{statusLabel(detail)}</h3>}
             {!api.isReportViewer(detail) && detail.template_name && (
               <p>使用樣板：{templateLabel(detail)}</p>
             )}
+            {!formal &&
+              hasPreview &&
+              defectSummary(
+                detail.review_counts?.nonconforming,
+                detail.review_counts?.open_defects,
+              ) && (
+                <p className="report-defect-summary">
+                  產生時：
+                  {defectSummary(
+                    detail.review_counts?.nonconforming,
+                    detail.review_counts?.open_defects,
+                  )}
+                  。
+                </p>
+              )}
             {(archived || (!canGenerate && !formal)) && (
               <p className="report-readonly">
                 {archived
                   ? ARCHIVED_MESSAGE
                   : '你可以查看報告與下載預覽；修改或重新產生需要專案工程師以上角色。'}
               </p>
-            )}
-            {formal && !api.isReportViewer(detail) && 'sent_on' in detail && (
-              <ReportDeliverySection
-                key={`delivery-${detail.id}`}
-                printPanel={printPanel}
-                detail={detail}
-                projectId={projectId}
-                archived={archived}
-                onChanged={onChanged}
-              />
             )}
             {formal && api.isReportViewer(detail) && detail.print_ready && (
               <Notice variant="info" autoReveal={false}>
@@ -318,7 +337,11 @@ export function ReportDetailView({
                 !detail.preview_stale &&
                 detail.downloads.pdf && (
                   <a
-                    className="btn btn-primary"
+                    className={`btn ${
+                      detail.can_issue && !detail.issue_requires_named_account
+                        ? 'btn-secondary'
+                        : 'btn-primary'
+                    }`}
                     target="_blank"
                     rel="noopener noreferrer"
                     href={api.previewDownloadUrl(detail.downloads.pdf)}
@@ -378,6 +401,17 @@ export function ReportDetailView({
                 )
               }
             />
+            {formal && !api.isReportViewer(detail) && 'sent_on' in detail && (
+              <ReportDeliverySection
+                key={`delivery-${detail.id}`}
+                printPanel={printPanel}
+                detail={detail}
+                projectId={projectId}
+                archived={archived}
+                prioritizeWorkingDraft={prioritizeWorkingDraft}
+                onChanged={onChanged}
+              />
+            )}
             {hasPreview && !api.isReportViewer(detail) && (
               <dl className="report-facts">
                 <div>

@@ -28,6 +28,7 @@ export function ReportPrintPanel({
   hasOwnerForm = true,
   secondaryActions,
   actionsHidden = false,
+  prioritizeWorkingDraft = false,
 }: {
   report: DeliveryReport
   notice: PrintNotice | null
@@ -39,6 +40,7 @@ export function ReportPrintPanel({
   hasOwnerForm?: boolean
   secondaryActions?: ReactNode
   actionsHidden?: boolean
+  prioritizeWorkingDraft?: boolean
 }) {
   const [dialog, setDialog] = useState<'mark' | 'withdraw' | null>(null)
   const [reason, setReason] = useState('按錯了')
@@ -101,14 +103,18 @@ export function ReportPrintPanel({
     report.status === 'ISSUED' &&
     report.lifecycle === 'CURRENT' && (
       <Button
-        variant={primary && !blocked ? 'primary' : 'secondary'}
+        variant={
+          primary && !blocked && !prioritizeWorkingDraft
+            ? 'primary'
+            : 'secondary'
+        }
         disabled={blocked}
         onClick={() => {
           setError('')
           setDialog('mark')
         }}
       >
-        可列印紙本送審
+        通知行政列印
       </Button>
     )
   return (
@@ -117,12 +123,13 @@ export function ReportPrintPanel({
       {active && notice && (
         <>
           <Notice variant="info" autoReveal={false}>
-            已標示可列印，有效到{' '}
+            已標示可列印；系統不會通知行政。請複製通知文字，傳給行政；有效到{' '}
             <NoBreak>{formatReportDate(notice.expiresOn)}</NoBreak>。
           </Notice>
           {canManage && (
-            <div className="data-table-actions">
+            <div className="data-table-actions report-print-actions">
               <Button
+                variant={prioritizeWorkingDraft ? 'secondary' : 'primary'}
                 disabled={blocked}
                 onClick={async () => {
                   try {

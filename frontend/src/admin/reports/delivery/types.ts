@@ -57,6 +57,7 @@ export type DeliveryReport = {
     reply_channel?: 'EMAIL' | 'MESSAGE' | 'PHONE' | 'IN_PERSON' | null
   } | null
   paper_returned_on: string | null
+  paper_return_note?: string | null
 }
 
 /** 歷程頁可掛入作廢操作，原事件由歷程容器保留。 */

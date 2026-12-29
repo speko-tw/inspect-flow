@@ -1,6 +1,12 @@
 import { expect, it } from 'vitest'
 
-import { statusLabel, templateLabel, formatReportDate } from './format'
+import {
+  defectSummary,
+  formatContent,
+  statusLabel,
+  templateLabel,
+  formatReportDate,
+} from './format'
 
 it('內建與否看後端旗標，改名後仍標示內建，名稱相像也不誤認', () => {
   expect(
@@ -45,4 +51,18 @@ it.each([
   [undefined, '—'],
 ])('報告日期 %s 統一顯示 %s，不替日期值補時刻', (value, expected) => {
   expect(formatReportDate(value)).toBe(expected)
+})
+
+it.each([
+  [2, 0, '2 個不符合項目，沒有未改善的缺失'],
+  [3, 5, '3 個不符合項目，還有 5 筆缺失未改善'],
+  [1, undefined, '1 個不符合項目'],
+  [0, 0, null],
+] as const)('不符合摘要保留項次與缺失各自單位', (fail, open, expected) => {
+  expect(defectSummary(fail, open)).toBe(expected)
+})
+
+it('不把 inspection_items 誤當成查驗單張數', () => {
+  expect(formatContent({ items: 2, photos: 5 })).toBe('5 張照片')
+  expect(formatContent(null)).toBe('—')
 })

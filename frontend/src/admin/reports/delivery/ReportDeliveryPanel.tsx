@@ -7,7 +7,14 @@ import { ReportEventDialog } from './ReportEventDialog'
 import type { DeliveryReport, EventInput } from './types'
 import './delivery.css'
 
-/** 將此卡放在檔案卡上方；由容器重讀後端結果更新狀態與徽章。 */
+const REPLY_CHANNEL_LABELS = {
+  EMAIL: '信件',
+  MESSAGE: '訊息',
+  PHONE: '電話',
+  IN_PERSON: '當面',
+}
+
+/** 正式檔下載後顯示送出紀錄；由容器重讀後端結果更新狀態與徽章。 */
 export function ReportDeliveryPanel({
   report,
   canManage,
@@ -16,10 +23,16 @@ export function ReportDeliveryPanel({
   canReadHistory = false,
   printPanel,
   embedded = false,
+  prioritizeWorkingDraft = false,
+  paperReturnNoteError = false,
+  onRetryPaperReturnNote,
 }: {
   printPanel?: PrintPanelRenderer
   /** 詳情頁統一在頁尾預留固定列空間，不在卡片後重複預留。 */
   embedded?: boolean
+  prioritizeWorkingDraft?: boolean
+  paperReturnNoteError?: boolean
+  onRetryPaperReturnNote?: () => void
   report: DeliveryReport
   canManage: boolean
   onRegister: (input: EventInput) => Promise<void>
@@ -40,7 +53,10 @@ export function ReportDeliveryPanel({
       {!report.sent_on &&
         report.lifecycle === 'CURRENT' &&
         report.status === 'ISSUED' && (
-          <Button variant="primary" onClick={() => setAction('sent')}>
+          <Button
+            variant={prioritizeWorkingDraft ? 'secondary' : 'primary'}
+            onClick={() => setAction('sent')}
+          >
             登記送出
           </Button>
         )}
@@ -50,7 +66,14 @@ export function ReportDeliveryPanel({
             <Button onClick={() => setAction('paper')}>登記紙本退回</Button>
           )}
           {!report.owner_response && (
-            <Button variant="primary" onClick={() => setAction('response')}>
+            <Button
+              variant={
+                !report.paper_returned_on && !prioritizeWorkingDraft
+                  ? 'primary'
+                  : 'secondary'
+              }
+              onClick={() => setAction('response')}
+            >
               登記業主回覆
             </Button>
           )}
@@ -76,9 +99,21 @@ export function ReportDeliveryPanel({
           <div>
             已在 <NoBreak>{formatReportDate(report.sent_on)}</NoBreak>{' '}
             登記送出（第 {report.send_no} 次送出），
-            {report.owner_response
-              ? '已登記業主回覆。'
-              : '等業主回覆接不接受查驗。'}
+            {report.paper_returned_on
+              ? '業主高層於 '
+              : report.owner_response
+                ? '已登記業主回覆。'
+                : '等業主回覆接不接受查驗。'}
+            {report.paper_returned_on && (
+              <>
+                <NoBreak>{formatReportDate(report.paper_returned_on)}</NoBreak>
+                {` 退回紙本，請依退回意見更正；新版會是 ${
+                  report.next_letter
+                    ? `版次 ${report.next_letter}`
+                    : '下一個版次'
+                }。`}
+              </>
+            )}
           </div>
         )}
         {report.owner_response && (
@@ -94,11 +129,20 @@ export function ReportDeliveryPanel({
                   {formatReportDate(report.owner_response.occurred_on)}
                 </NoBreak>
                 {report.owner_response.actor_name
-                  ? `，${report.owner_response.actor_name}登記`
+                  ? `，由 ${report.owner_response.actor_name} 登記`
                   : ''}
                 ）
               </strong>
             </div>
+            {report.owner_response.responder_name && (
+              <p>回覆人：{report.owner_response.responder_name}</p>
+            )}
+            {report.owner_response.reply_channel && (
+              <p>
+                回覆方式：
+                {REPLY_CHANNEL_LABELS[report.owner_response.reply_channel]}
+              </p>
+            )}
             {report.owner_response.note && (
               <p>原因：{report.owner_response.note}</p>
             )}
@@ -107,14 +151,14 @@ export function ReportDeliveryPanel({
         {!printPanel && (
           <p>接受只代表同意來查，不代表合格；正式依據是紙本簽名</p>
         )}
-        {report.paper_returned_on && (
-          <div>
-            業主高層已於{' '}
-            <NoBreak>{formatReportDate(report.paper_returned_on)}</NoBreak>{' '}
-            退回紙本， 更正出來的新版會是
-            {report.next_letter ? `版次 ${report.next_letter}` : '下一個版次'}
-            。
-          </div>
+        {report.paper_returned_on && report.paper_return_note && (
+          <p>退回意見：{report.paper_return_note}</p>
+        )}
+        {report.paper_returned_on && paperReturnNoteError && (
+          <Notice variant="error" autoReveal={false}>
+            退回意見讀取失敗，請重新載入。{' '}
+            <Button onClick={onRetryPaperReturnNote}>重新載入退回意見</Button>
+          </Notice>
         )}
         {printPanel
           ? printPanel(actions, action !== null)

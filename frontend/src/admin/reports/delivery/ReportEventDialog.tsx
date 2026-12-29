@@ -163,14 +163,20 @@ export function ReportEventDialog({
         )}
         <fieldset disabled={busy}>
           {action === 'response' && (
-            <fieldset>
-              <legend>業主回覆（必填）</legend>
+            <fieldset className="delivery-response-options">
+              <legend>
+                業主回覆
+                <span aria-hidden="true" className="required-mark" />
+                <span className="visually-hidden">（必填）</span>
+              </legend>
               {(['OWNER_ACCEPTED', 'OWNER_REJECTED'] as const).map((kind) => (
                 <label key={kind}>
                   <input
                     type="radio"
                     name="owner-response"
                     value={kind}
+                    required
+                    aria-required="true"
                     checked={response === kind}
                     onChange={() => {
                       setResponse(kind)

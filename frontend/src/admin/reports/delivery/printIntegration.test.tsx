@@ -42,7 +42,7 @@ it('伺服器允許可列印且快速連送只寫一次', async () => {
       hasOwnerForm={false}
     />,
   )
-  fireEvent.click(screen.getByRole('button', { name: '可列印紙本送審' }))
+  fireEvent.click(screen.getByRole('button', { name: '通知行政列印' }))
   const dialog = screen.getByRole('dialog', { name: '通知行政列印？' })
   expect(screen.queryByText(/還沒登記業主接受查驗/)).toBeNull()
   expect(screen.getByText('這份報告沒有附空白業主查驗表')).toBeVisible()
@@ -69,7 +69,7 @@ it('過期可以直接重新標示，沒有日期輸入且不用先收回', asyn
       href="https://example.test/report"
     />,
   )
-  fireEvent.click(screen.getByRole('button', { name: '可列印紙本送審' }))
+  fireEvent.click(screen.getByRole('button', { name: '通知行政列印' }))
   expect(screen.getByText(/重新計 14 天/)).toBeVisible()
   expect(document.querySelector('input[type="date"]')).toBeNull()
   fireEvent.click(screen.getByRole('button', { name: '確認' }))
@@ -94,7 +94,15 @@ it('通知顯示到期日期，剪貼簿不可用時可全選複製；不洩漏�
       href="https://example.test/report"
     />,
   )
+  expect(screen.getByRole('button', { name: '複製通知文字' })).toHaveClass(
+    'btn-primary',
+  )
+  expect(screen.getByText(/系統不會通知行政/)).toBeVisible()
+  expect(screen.getByText(/請複製通知文字，傳給行政/)).toBeVisible()
   expect(screen.getByText('2099/01/10')).toBeVisible()
+  expect(
+    screen.getByRole('button', { name: '複製通知文字' }).parentElement,
+  ).toHaveClass('report-print-actions')
   fireEvent.click(screen.getByRole('button', { name: '複製通知文字' }))
   const copy = await screen.findByRole('textbox', {
     name: '通知文字（可全選複製）',
@@ -300,11 +308,11 @@ it('列印回呼斷線時不假設未寫入，關閉後仍禁止再次標示', a
       href="https://example.test/report"
     />,
   )
-  fireEvent.click(screen.getByRole('button', { name: '可列印紙本送審' }))
+  fireEvent.click(screen.getByRole('button', { name: '通知行政列印' }))
   fireEvent.click(screen.getByRole('button', { name: /^確認$/ }))
   await screen.findAllByRole('alert')
   fireEvent.click(screen.getByRole('button', { name: '取消' }))
-  expect(screen.getByRole('button', { name: '可列印紙本送審' })).toBeDisabled()
+  expect(screen.getByRole('button', { name: '通知行政列印' })).toBeDisabled()
   expect(mark).toHaveBeenCalledOnce()
 })
 
@@ -387,7 +395,7 @@ it.each(['cancel', 'confirm'] as const)(
         router={createMemoryRouter([{ path: '*', element: <FullDetail /> }])}
       />,
     )
-    fireEvent.click(screen.getByRole('button', { name: '可列印紙本送審' }))
+    fireEvent.click(screen.getByRole('button', { name: '通知行政列印' }))
     await screen.findByRole('dialog', { name: '通知行政列印？' })
     expect(container).toHaveAttribute('inert')
     fireEvent.click(
@@ -411,7 +419,7 @@ it.each(['cancel', 'confirm'] as const)(
   },
 )
 
-it('清單以契約張數為主，項目與照片為次，缺張數時不推算', async () => {
+it('清單只顯示可準確命名的照片數，不把內部項目數當查驗單張數', async () => {
   const { MemoryRouter } = await import('react-router')
   const { ReportList } = await import('../ReportList')
   const record = contract.list.items[0] as unknown as api.ReportRecord
@@ -422,16 +430,14 @@ it('清單以契約張數為主，項目與照片為次，缺張數時不推算'
         canReadHistory
         canReadWorking
         canCreate
-        records={[
-          { ...record, content: { sheets: 3, items: 18, photos: 42 } },
-        ]}
+        records={[{ ...record, content: { items: 18, photos: 42 } }]}
         message=""
       />
     </MemoryRouter>,
   )
   expect(screen.getByText(/共 1 份報告，1 份待核發/)).toBeVisible()
-  expect(screen.getByText('3 張')).toBeVisible()
-  expect(screen.getByText(/18.*42/)).toBeVisible()
+  expect(screen.getByText('42 張照片')).toBeVisible()
+  expect(screen.queryByText(/18/)).toBeNull()
   rerender(
     <MemoryRouter>
       <ReportList
@@ -443,8 +449,7 @@ it('清單以契約張數為主，項目與照片為次，缺張數時不推算'
       />
     </MemoryRouter>,
   )
-  expect(screen.queryByText('18 張')).toBeNull()
-  expect(screen.queryByText('3 張')).toBeNull()
+  expect(screen.getByText('42 張照片')).toBeVisible()
 })
 
 it('已接受卡片僅顯示現況，版次規則移到紙本退回對話框', async () => {
@@ -503,6 +508,6 @@ it('未回覆時底列只保留退回與回覆，列印次要操作留在卡內'
   const bar = reply.closest<HTMLElement>('[data-bottom-bar]')!
   expect(within(bar).getAllByRole('button')).toHaveLength(2)
   expect(bar).not.toContainElement(
-    screen.getByRole('button', { name: '可列印紙本送審' }),
+    screen.getByRole('button', { name: '通知行政列印' }),
   )
 })

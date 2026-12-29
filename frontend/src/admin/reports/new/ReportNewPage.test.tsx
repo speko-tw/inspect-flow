@@ -388,6 +388,27 @@ describe('版面與文字', () => {
     mount()
     expect(await screen.findByText(/符合 1\/1、不適用 1/)).toBeVisible()
     expect(screen.getByText('不符合 2')).toHaveClass('badge-danger')
+    expect(screen.getByText('2 個不符合項目，沒有未改善的缺失')).toBeVisible()
+  })
+
+  it('來源清單把不符合項次與未改善缺失分開顯示', async () => {
+    vi.mocked(sources.getReportSheets).mockResolvedValue({
+      items: [
+        sheetRow('t-open', {
+          name: '有待改善缺失',
+          result_summary: {
+            conforming: 1,
+            nonconforming: 2,
+            not_applicable: 0,
+          },
+          open_defects: 3,
+        }),
+      ],
+    })
+    mount()
+    expect(
+      await screen.findByText('2 個不符合項目，還有 3 筆缺失未改善'),
+    ).toBeVisible()
   })
 
   it('編號是空的就不印「編號」，改說編號會在建立時自動配', async () => {

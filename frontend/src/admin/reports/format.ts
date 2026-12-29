@@ -77,11 +77,27 @@ export function formatReportDate(value: string | null | undefined): string {
   return formatTime(value).slice(0, 10)
 }
 
-/** 「N 個項目／M 張照片」；舊資料沒有數字時不亂猜。 */
+/** 只顯示 API 可準確命名的照片數，不推算查驗單張數。 */
 export function formatContent(
   content: { items: number; photos: number } | null | undefined,
 ): string {
-  return content ? `${content.items} 個項目／${content.photos} 張照片` : '—'
+  // `items` 是 inspection_items 數量，不能當成查驗單張數顯示。
+  return content ? `${content.photos} 張照片` : '—'
+}
+
+/** 同時保留 FAIL 項次與缺失筆數各自的單位，不互相相減。 */
+export function defectSummary(
+  nonconforming: number | undefined,
+  openDefects: number | undefined,
+): string | null {
+  if (!nonconforming) return null
+  if (openDefects === undefined) {
+    return `${nonconforming} 個不符合項目`
+  }
+  if (openDefects === 0) {
+    return `${nonconforming} 個不符合項目，沒有未改善的缺失`
+  }
+  return `${nonconforming} 個不符合項目，還有 ${openDefects} 筆缺失未改善`
 }
 
 /** 「名稱・v版次」；內建樣板可以改名，是否內建一律看後端的旗標。 */

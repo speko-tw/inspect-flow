@@ -43,7 +43,6 @@ function show(levels: string[]) {
         <ReportForm
           detail={detail(levels)}
           projectId="p1"
-          onBack={vi.fn()}
           onSelect={vi.fn()}
           onSaved={vi.fn()}
           onReload={vi.fn()}

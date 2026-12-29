@@ -32,7 +32,13 @@ const detail = {
   preview_stale: false,
   can_issue: true,
   can_read_history: true,
-  review_counts: { items: 1, points: 2, photos: 3, nonconforming: 1 },
+  review_counts: {
+    items: 1,
+    points: 2,
+    photos: 3,
+    nonconforming: 1,
+    open_defects: 0,
+  },
 } as api.ReportDetail
 const update = vi.fn()
 const open = vi.fn()
@@ -83,12 +89,13 @@ it('確認列出編號、版次與不符合，必帶核對識別且連按只送�
   )
   show()
   fireEvent.click(screen.getByRole('button', { name: '核發報告' }))
-  // #1295：數量含已改善的不符合，不能說成都還沒改善。
-  const warning = screen.getByText(/這份報告有 1 個不符合/)
-  expect(warning).toHaveTextContent(
-    '這份報告有 1 個不符合，業主會看到。報告印查核當時的判定，已改善的也會列出；還沒改善的，可以先按「取消」去處理。',
+  const warning = screen.getByText(
+    /產生時：1 個不符合項目，沒有未改善的缺失。/,
   )
-  expect(warning).not.toHaveTextContent('要先改善請按')
+  expect(warning).toHaveTextContent(
+    '產生時：1 個不符合項目，沒有未改善的缺失。',
+  )
+  expect(warning).not.toHaveTextContent('可以先按「取消」去處理')
   expect(screen.getByText(/DEMO-001/)).toBeVisible()
   const confirm = screen.getByRole('button', { name: '確認核發' })
   fireEvent.click(confirm)
@@ -101,6 +108,39 @@ it('確認列出編號、版次與不符合，必帶核對識別且連按只送�
     ),
   )
   finish()
+})
+it('缺少既有缺失統計時只列不符合項次，不猜測改善狀態', () => {
+  show({
+    ...detail,
+    review_counts: {
+      items: 1,
+      points: 2,
+      photos: 3,
+      nonconforming: 1,
+    },
+  })
+  fireEvent.click(screen.getByRole('button', { name: '核發報告' }))
+  expect(
+    screen.getByText(/產生時：1 個不符合項目。業主會看到產生時的判定。/),
+  ).toBeVisible()
+  expect(screen.queryByText(/缺失都已改善|沒有未改善的缺失/)).toBeNull()
+})
+
+it('核發確認列出尚未改善的缺失筆數，不把項次數相減', () => {
+  show({
+    ...detail,
+    review_counts: {
+      items: 2,
+      points: 4,
+      photos: 0,
+      nonconforming: 3,
+      open_defects: 5,
+    },
+  })
+  fireEvent.click(screen.getByRole('button', { name: '核發報告' }))
+  expect(
+    screen.getByText(/產生時：3 個不符合項目，還有 5 筆缺失未改善。/),
+  ).toBeVisible()
 })
 it.each([
   ['spot_check', true],
@@ -146,10 +186,68 @@ it('正式版有新版編輯中時保留正式下載並可開啟更正草稿', (
     issued_downloads: { docx: null, pdf: '/issued.pdf' },
   })
   expect(screen.getByText('正在更正')).toBeVisible()
-  expect(screen.getByText(/新版編輯中：版次 A，待核發/)).toBeVisible()
-  fireEvent.click(screen.getByRole('button', { name: '看更正中的草稿' }))
+  const workingNotice = screen.getByText('正在更正').parentElement!
+  expect(workingNotice).toHaveTextContent('新版編輯中：版次 A，草稿。')
+  expect(workingNotice).toHaveTextContent('新版核發前，現行仍是這一份。')
+  expect(workingNotice).not.toHaveTextContent('重送之前')
+  const workingDraft = screen.getByRole('button', {
+    name: '看更正中的草稿',
+  })
+  const formalDownload = screen.getByRole('link', {
+    name: '下載正式 PDF',
+  })
+  expect(
+    workingDraft.compareDocumentPosition(formalDownload) &
+      Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy()
+  expect(workingDraft).toHaveClass('btn-primary')
+  fireEvent.click(workingDraft)
   expect(open).toHaveBeenCalledWith('r2')
   expect(screen.getByRole('link', { name: '下載正式 PDF' })).toBeVisible()
+})
+it.each([
+  ['DRAFT', '草稿'],
+  ['GENERATING', '產生中'],
+  ['PENDING_ISSUE', '待核發'],
+])('更正中草稿依真實狀態標示：%s', (status, label) => {
+  show({
+    ...detail,
+    status: 'ISSUED',
+    working: { report_id: 'r2', status, letter: 'B', send_no: 1 },
+  })
+  expect(screen.getByText('正在更正').parentElement).toHaveTextContent(
+    `新版編輯中：版次 B，${label}。`,
+  )
+})
+it('更正中草稿缺少狀態時不猜成待核發', () => {
+  const working = {
+    report_id: 'r2',
+    letter: 'B',
+    send_no: 1,
+  } as unknown as NonNullable<api.ReportDetail['working']>
+  show({ ...detail, status: 'ISSUED', working })
+  const workingNotice = screen.getByText('正在更正').parentElement!
+  expect(workingNotice).toHaveTextContent('新版編輯中：版次 B。')
+  expect(workingNotice).not.toHaveTextContent('待核發')
+})
+
+it('核發進行中時確認按鈕顯示核發中', async () => {
+  vi.mocked(api.issueReport).mockReturnValue(new Promise(() => {}))
+  show()
+  fireEvent.click(screen.getByRole('button', { name: '核發報告' }))
+  fireEvent.click(screen.getByRole('button', { name: '確認核發' }))
+  expect(await screen.findByRole('button', { name: '核發中…' })).toBeDisabled()
+})
+
+it('更正版核發確認只顯示一次取代現行版說明', () => {
+  show({
+    ...detail,
+    revision: 2,
+    current_revision_label: 'A',
+  })
+  fireEvent.click(screen.getByRole('button', { name: '核發報告' }))
+  expect(screen.getByText('會取代現行版 A')).toBeVisible()
+  expect(screen.queryByText('核發後，這份會取代前一版已核發報告。')).toBeNull()
 })
 it.each([
   [{ sent_on: null }, /已核發，還沒送出/],
@@ -173,7 +271,7 @@ it.each([
   ],
   [
     { sent_on: '2026-12-20', paper_returned_on: '2026-12-23' },
-    /業主退回紙本（2026\/12\/23）.*新版會進到下一個版次字母/,
+    /業主高層已退回紙本（2026\/12\/23）.*新版會是版次 B/,
   ],
   [{}, /這是現行核發版.*PDF 查看、列印或交付業主/],
 ] as const)('已核發唯讀狀態句符合新舊契約', (fields, expected) => {
@@ -192,7 +290,7 @@ it.each(['DRAFT', 'GENERATING', 'PENDING_ISSUE', 'EXPIRED'])(
       revision_note: '修正照片說明',
     })
     expect(screen.getByText(/還是版次 A，這會是第 3 次送出/)).toBeVisible()
-    expect(screen.getByText(/送出前，現行的仍是上一份/)).toBeVisible()
+    expect(screen.getByText(/新版核發前，現行仍是上一份/)).toBeVisible()
     expect(screen.getByText('要改的：修正照片說明')).toBeVisible()
     expect(screen.queryByText('修訂說明：修正照片說明')).toBeNull()
   },
@@ -559,7 +657,11 @@ it('舊版保留現行版入口，完整版次移至獨立紀錄頁', async () =
     next_cursor: null,
   })
   show({ ...detail, status: 'SUPERSEDED' })
-  fireEvent.click(await screen.findByRole('button', { name: '看現行版' }))
+  const current = await screen.findByRole('button', { name: '看現行版' })
+  expect(current).toHaveClass('btn-primary')
+  expect(screen.queryByText(/需要更正時/)).toBeNull()
+  expect(screen.getByText(/已被新版取代的舊版，請查看現行版/)).toBeVisible()
+  fireEvent.click(current)
   expect(screen.queryByText('版次歷史（2）')).toBeNull()
   expect(open).toHaveBeenCalledWith('r2')
 })
@@ -577,6 +679,22 @@ it('輸入中文後修訂說明仍保有固定標籤，可持續組字', () => {
   fireEvent.compositionEnd(field)
   expect(api.reviseReport).not.toHaveBeenCalled()
   expect(field).toHaveValue('更正管線位置')
+})
+
+it('紙本退回以更正為主操作，並說明修訂說明的顯示位置', () => {
+  show({
+    ...detail,
+    status: 'ISSUED',
+    can_revise: true,
+    paper_returned_on: '2026-12-23',
+    numbering: { letter: 'A', send_no: 1, provisional: false },
+  })
+  const revise = screen.getByRole('button', { name: '更正這份報告' })
+  expect(revise).toHaveClass('btn-primary')
+  fireEvent.click(revise)
+  expect(
+    screen.getByText('核發後，查閱人員會在報告頁看到這段修訂說明。'),
+  ).toBeVisible()
 })
 
 it('新版契約：補登已送出的前版並帶送出日期', async () => {
@@ -913,22 +1031,30 @@ it('重新整理仍連不上時明說還是連不上，按鈕可再按', async (
   expect(screen.getByRole('button', { name: '重新整理' })).toBeEnabled()
 })
 
-it('核發確認框：樣板名稱、版次與是否內建照後端回傳顯示', () => {
-  const view = show({
+it('核發確認框聚焦報告、數量與產生時缺失，不重複樣板與時間', () => {
+  show({
     ...detail,
     template_name: '廠內通用表',
     template_is_builtin: true,
     template_version: 1,
+    generated_at: '2026-12-30T02:14:00Z',
+    review_counts: {
+      items: 2,
+      points: 2,
+      photos: 2,
+      nonconforming: 1,
+      open_defects: 1,
+    },
   })
   fireEvent.click(screen.getByRole('button', { name: '核發報告' }))
-  expect(
-    screen.getByText(/報告樣板：廠內通用表・v1（系統內建）/),
-  ).toBeVisible()
-  expect(screen.queryByText(/demonstration/)).toBeNull()
-  view.unmount()
-  show({ ...detail, template_name: '示範廠自訂樣板', template_version: 3 })
-  fireEvent.click(screen.getByRole('button', { name: '核發報告' }))
-  expect(screen.getByText(/報告樣板：示範廠自訂樣板・v3/)).toBeVisible()
+  const dialog = screen.getByRole('group', { name: '核發這份報告？' })
+  expect(dialog).toHaveTextContent('DEMO-001')
+  expect(dialog).toHaveTextContent('2 個檢查項目、2 張照片')
+  expect(dialog).toHaveTextContent(
+    '產生時：1 個不符合項目，還有 1 筆缺失未改善',
+  )
+  expect(dialog).not.toHaveTextContent('報告樣板：')
+  expect(dialog).not.toHaveTextContent('預覽時間：')
 })
 
 function ArchiveHost() {
@@ -1149,7 +1275,7 @@ it.each([
   if (sent_on && !paper_returned_on)
     expect(
       screen.getByRole('group', { name: '更正這份報告' }),
-    ).toHaveTextContent('已經印出來的紙本請收回，送出後重印。')
+    ).toHaveTextContent('已印出的紙本請收回，送出後重印。')
   if (!sent_on)
     expect(
       screen.getByRole('group', { name: '這份版次 A 已經送給業主了嗎？' }),

@@ -27,3 +27,15 @@
   text-align: start;
   color: var(--color-text-secondary);
 }
+
+.report-detail-identity {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.report-detail-identity > p {
+  margin: 0;
+}

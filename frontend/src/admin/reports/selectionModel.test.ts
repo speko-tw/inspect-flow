@@ -103,6 +103,11 @@ describe('畫面摘要、送出內容與共用案例一致', () => {
   })
 })
 
+it('同一張查驗單內有兩個內部項目時，查驗單只計一張', () => {
+  const both = { items: new Set(['a', 'b']), excluded: new Set<string>() }
+  expect(summarize(scopesOf(both))).toMatchObject({ items: 2, sheets: 1 })
+})
+
 /** 直接照規格寫的對照算法，不共用產品的推導，才驗得出推導錯誤。 */
 function expected(choices: SelectionChoices) {
   const off = (key: string) => choices.excluded.has(key)
@@ -180,6 +185,12 @@ describe('任何取消與勾回組合', () => {
         if (
           JSON.stringify(got) !== JSON.stringify(want) ||
           summary.items !== want.items.length ||
+          summary.sheets !==
+            new Set(
+              want.items.map(
+                (id) => items.find((item) => item.id === id)!.task_id,
+              ),
+            ).size ||
           summary.points !== want.points.length ||
           summary.judgments !== want.judgments.length ||
           summary.photos !== want.photos.length
@@ -250,5 +261,12 @@ describe('任何取消與勾回組合', () => {
       if (after.excluded !== before.excluded)
         expect(after.excluded).toBe(before.excluded)
     }
+  })
+
+  it('同一張查驗單內有兩個內部項目時，查驗單只計一張', () => {
+    const summary = summarize(scopesOf(EMPTY_CHOICES))
+    expect(summary).toMatchObject({ sheets: 0 })
+    const both = { items: new Set(['a', 'b']), excluded: new Set<string>() }
+    expect(summarize(scopesOf(both))).toMatchObject({ items: 2, sheets: 1 })
   })
 })

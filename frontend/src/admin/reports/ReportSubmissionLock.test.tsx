@@ -82,7 +82,6 @@ function detail(extra: Partial<api.ReportDetail> = {}): api.ReportDetail {
   } as unknown as api.ReportDetail
 }
 
-const onBack = vi.fn()
 const onSelect = vi.fn()
 const onSaved = vi.fn()
 
@@ -97,7 +96,6 @@ function show(value: api.ReportDetail = detail(), state: unknown = undefined) {
               <ReportForm
                 detail={value}
                 projectId="p1"
-                onBack={onBack}
                 onSelect={onSelect}
                 onSaved={onSaved}
                 onReload={vi.fn()}
@@ -250,7 +248,6 @@ it('確認表單只註冊一個導覽守門，收錄嵌入時不蓋掉離頁提�
           <ReportForm
             detail={detail()}
             projectId="p1"
-            onBack={onBack}
             onSelect={onSelect}
             onSaved={onSaved}
             onReload={vi.fn()}

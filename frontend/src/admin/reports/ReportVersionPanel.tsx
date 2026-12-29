@@ -21,9 +21,10 @@ import * as api from './api'
 import {
   formatTime,
   formatReportDate,
+  statusLabel,
+  defectSummary,
   hasSpotCheckItems,
   SPOT_CHECK_LAYOUT_NOTE,
-  templateLabel,
 } from './format'
 import { ARCHIVED_MESSAGE } from './errors'
 import {
@@ -44,7 +45,10 @@ function formalStatusSentence(detail: api.ReportDetail): string {
     return '這是現行核發版。系統不會幫你寄出。下一步：下載 PDF 查看、列印或交付業主。'
   }
   if (detail.paper_returned_on)
-    return `業主退回紙本（${formatReportDate(detail.paper_returned_on)}）。照業主意見更正，重新進件；新版會進到下一個版次字母。`
+    return (
+      `業主高層已退回紙本（${formatReportDate(detail.paper_returned_on)}）。` +
+      `照退回意見更正，新版會是版次 ${api.nextReportLetter(letter)}。`
+    )
   if (detail.owner_response?.kind === 'OWNER_ACCEPTED')
     return `業主已接受（${formatReportDate(detail.owner_response.occurred_on)}）。不用處理；發現錯誤再更正。`
   if (detail.owner_response?.kind === 'OWNER_REJECTED')
@@ -194,6 +198,10 @@ export function ReportVersionPanel({
   const current = versions.find((row) => row.lifecycle === 'CURRENT')
   const hasWorking =
     Boolean(workingDetail || working) || detail.has_working_revision
+  const workingRecord = workingDetail ?? working
+  const workingStatusLabel = workingRecord?.status
+    ? statusLabel(workingRecord)
+    : null
   useEffect(() => {
     if (viewer || !detail.can_read_history) return
     let active = true
@@ -497,6 +505,28 @@ export function ReportVersionPanel({
       ) : (
         <UnsavedLeaveBox guard={leave} />
       )}
+      {detail.status === 'ISSUED' &&
+        workingRecord &&
+        detail.can_read_history && (
+          <Notice variant="info" autoReveal={false}>
+            <strong>正在更正</strong>
+            <p>
+              新版編輯中：版次{' '}
+              {(workingDetail && api.reportLetter(workingDetail)) ||
+                working?.letter ||
+                '—'}
+              {workingStatusLabel ? `，${workingStatusLabel}` : ''}。
+              新版核發前，現行仍是這一份。
+            </p>
+            <button
+              type="button"
+              className="btn-primary"
+              onClick={() => onOpen(workingRecord.report_id)}
+            >
+              看更正中的草稿
+            </button>
+          </Notice>
+        )}
       {!formal &&
         !archived &&
         (showReadyGuidance ||
@@ -526,11 +556,13 @@ export function ReportVersionPanel({
               focusResult={issuedHere}
             >
               <p>{formalStatusSentence(detail)}</p>
-              {detail.can_read_history && !archived && (
-                <p>
-                  核發後內容不能修改；需要更正時，請由專案經理按「更正這份報告」。
-                </p>
-              )}
+              {detail.can_read_history &&
+                !archived &&
+                detail.status !== 'SUPERSEDED' && (
+                  <p>
+                    核發後內容不能修改；需要更正時，請由專案經理按「更正這份報告」。
+                  </p>
+                )}
             </Notice>
           )}
           {!viewer && (
@@ -563,41 +595,23 @@ export function ReportVersionPanel({
           </RowActions>
         </>
       )}
-      {detail.status === 'ISSUED' &&
-        (workingDetail || working) &&
-        detail.can_read_history && (
-          <Notice variant="info" autoReveal={false}>
-            <strong>正在更正</strong>
-            <p>
-              新版編輯中：版次{' '}
-              {(workingDetail && api.reportLetter(workingDetail)) ||
-                working?.letter ||
-                '—'}
-              ，待核發。重送之前，業主看到的還是這一份。
-            </p>
-            {(workingDetail || working) && (
-              <button
-                type="button"
-                onClick={() => onOpen((workingDetail ?? working)!.report_id)}
-              >
-                看更正中的草稿
-              </button>
-            )}
-          </Notice>
-        )}
       {showCorrectionBanner && detail.numbering && (
         <Notice variant="info" autoReveal={false}>
           {detail.numbering
             ? `${detail.numbering.send_no === 1 ? '這是' : '還是'}版次 ` +
               `${detail.numbering.letter}，` +
               `這會是第 ${detail.numbering.send_no} 次送出。` +
-              '送出前，現行的仍是上一份。'
+              '新版核發前，現行仍是上一份。'
             : '這是新版草稿，原核發版仍是現行版。'}
           {detail.revision_note && <p>要改的：{detail.revision_note}</p>}
         </Notice>
       )}
       {detail.status === 'SUPERSEDED' && current && (
-        <button type="button" onClick={() => onOpen(current.report_id)}>
+        <button
+          type="button"
+          className="btn-primary"
+          onClick={() => onOpen(current.report_id)}
+        >
           看現行版
         </button>
       )}
@@ -615,7 +629,13 @@ export function ReportVersionPanel({
           {detail.status === 'PENDING_ISSUE' && canIssue && (
             <button
               type="button"
-              className="btn-secondary"
+              className={
+                detail.can_issue &&
+                !detail.issue_requires_named_account &&
+                primaryDownload
+                  ? 'btn-primary'
+                  : 'btn-secondary'
+              }
               disabled={busy || !detail.snapshot_id || detail.preview_stale}
               aria-describedby={
                 detail.preview_stale ? 'report-issue-stale-reason' : undefined
@@ -640,6 +660,9 @@ export function ReportVersionPanel({
             !revising && (
               <button
                 type="button"
+                className={
+                  detail.paper_returned_on ? 'btn-primary' : undefined
+                }
                 onClick={() => {
                   setError('')
                   setFailure(null)
@@ -664,7 +687,7 @@ export function ReportVersionPanel({
           </p>
         )}
         {operationNotice}
-        {busy && operation && (
+        {busy && operation && !issueDialogOpen && (
           <Notice variant="info" autoReveal={false}>
             {operation === 'issue' ? (
               <>
@@ -691,7 +714,7 @@ export function ReportVersionPanel({
       {issueDialogOpen && (
         <ConfirmBox
           title="核發這份報告？"
-          confirmLabel="確認核發"
+          confirmLabel={busy ? '核發中…' : '確認核發'}
           busy={busy}
           onCancel={() => {
             setIssueDialogOpen(false)
@@ -721,25 +744,22 @@ export function ReportVersionPanel({
               : `這次登記送出才算第 ${detail.numbering?.send_no ?? detail.send_no} 次。`}
             一般更正仍沿用同一版次；只有業主高層退回紙本重新進件，版次字母才會進位。
           </p>
-          {detail.template_name && (
-            <p>
-              報告樣板：{templateLabel(detail)}；預覽時間：
-              {formatTime(detail.generated_at)}
-            </p>
-          )}
-          {detail.revision > 1 && <p>核發後，這份會取代前一版已核發報告。</p>}
           <p>
-            {detail.review_counts?.items ?? '—'} 張檢查表、
             {detail.review_counts?.points ?? '—'} 個檢查項目、
             {detail.review_counts?.photos ?? '—'} 張照片。
           </p>
           {detail.revision > 1 && detail.current_revision_label && (
             <p>會取代現行版 {detail.current_revision_label}</p>
           )}
-          {/* 數量包含已改善者，不能將不符合全部說成尚未改善。 */}
-          {Boolean(detail.review_counts?.nonconforming) && (
+          {defectSummary(
+            detail.review_counts?.nonconforming,
+            detail.review_counts?.open_defects,
+          ) && (
             <Notice variant="warning" autoReveal={false}>
-              {`這份報告有 ${detail.review_counts!.nonconforming} 個不符合，業主會看到。報告印查核當時的判定，已改善的也會列出；還沒改善的，可以先按「取消」去處理。`}
+              {`產生時：${defectSummary(
+                detail.review_counts?.nonconforming,
+                detail.review_counts?.open_defects,
+              )}。業主會看到產生時的判定。`}
             </Notice>
           )}
           {hasSpotCheckItems(detail.coverage) && (
@@ -750,6 +770,12 @@ export function ReportVersionPanel({
           <OmittedNonconforming issues={detail.selection_issues} />
           <p>請先下載並核對預覽。</p>
           {feedback}
+          {busy && (
+            <Notice variant="info" autoReveal={false}>
+              <p>正在核發。正在產生文件，約需一分鐘。</p>
+              <p>正式 DOCX 與 PDF 都完成後才算核發成功。</p>
+            </Notice>
+          )}
           {!reviewed && !uncertain && !archiveRefused && (
             <button
               type="button"
@@ -804,7 +830,7 @@ export function ReportVersionPanel({
             <p>
               改完還是版次 {api.reportLetter(detail)}，記成第{' '}
               {(detail.numbering?.send_no ?? detail.send_no ?? 1) + 1}{' '}
-              次送出。重送之前，業主看到的還是原本那份。已經印出來的紙本請收回，送出後重印。
+              次送出。新版核發前，現行仍是原版。已印出的紙本請收回，送出後重印。
             </p>
           ) : (
             <p>
@@ -877,6 +903,9 @@ export function ReportVersionPanel({
               disabled={busy}
               onChange={(event) => setNote(event.target.value)}
             />
+            <p className="field-hint">
+              核發後，查閱人員會在報告頁看到這段修訂說明。
+            </p>
           </div>
           {feedback}
         </ConfirmBox>

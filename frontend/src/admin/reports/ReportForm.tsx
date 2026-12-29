@@ -46,14 +46,12 @@ function cleanFields(fields: Record<string, string>) {
 export default function ReportForm({
   detail,
   projectId,
-  onBack,
   onSelect,
   onSaved,
   onReload,
 }: {
   detail: api.ReportDetail
   projectId: string
-  onBack: () => void
   onSelect: (detail: api.ReportDetail) => void
   onSaved: (detail: api.ReportDetail, generateAfter: boolean) => void
   /** 別的分頁已改過報告時，重新載入最新內容。 */
@@ -239,6 +237,11 @@ export default function ReportForm({
   const suggested = detail.name_proposal
   const showProposal =
     Boolean(suggested) && !keptName && name !== suggested && !busy
+  const editableFields = detail.editable_fields.filter(
+    (field) =>
+      field.key !== 'form.report.workflow' ||
+      !field.where?.includes('不會印出'),
+  )
 
   /** 選「保留」：先存進報告，之後重新整理或接續都不會再問。 */
   async function keepName() {
@@ -439,7 +442,7 @@ export default function ReportForm({
           >
             <h3>本報告的專案文字</h3>
             <p>這裡改的字不會改到專案或別份報告；要改專案資料請到「概況」。</p>
-            {detail.editable_fields.map((field) => (
+            {editableFields.map((field) => (
               <div key={field.key}>
                 <ReportFieldInput
                   field={field}
@@ -499,14 +502,6 @@ export default function ReportForm({
               )}
             </Notice>
           )}
-          <Button
-            className="report-draft-action"
-            disabled={busy}
-            onClick={() => void save(false)}
-            type="button"
-          >
-            儲存草稿
-          </Button>
         </div>
         <BottomBar
           aria-label="確認資料"
@@ -514,12 +509,11 @@ export default function ReportForm({
           desktopSticky
         >
           <Button
-            variant="text"
             disabled={busy}
-            onClick={onBack}
+            onClick={() => void save(false)}
             type="button"
           >
-            取消
+            儲存草稿
           </Button>
           <Button disabled={busy} type="submit" variant="primary">
             {busy ? '處理中…' : '產生報告'}

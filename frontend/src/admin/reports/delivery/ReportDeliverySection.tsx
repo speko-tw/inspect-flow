@@ -80,12 +80,14 @@ export function ReportDeliverySection({
   printPanel,
   projectId,
   archived,
+  prioritizeWorkingDraft = false,
   onChanged,
 }: {
   detail: api.ReportDetail
   printPanel?: PrintPanelRenderer
   projectId: string
   archived: boolean
+  prioritizeWorkingDraft?: boolean
   onChanged: (latest?: api.ReportDetail) => void
 }) {
   const [uncertain, setUncertain] = useState(false)
@@ -94,6 +96,16 @@ export function ReportDeliverySection({
   const [historyReady, setHistoryReady] = useState(false)
   const [historyOwner, setHistoryOwner] = useState('')
   const [historyError, setHistoryError] = useState(false)
+  const [paperReturnNoteState, setPaperReturnNoteState] = useState<{
+    reportId: string
+    returnedOn: string
+    note: string | null
+  } | null>(null)
+  const [paperReturnNoteErrorState, setPaperReturnNoteErrorState] = useState<{
+    reportId: string
+    returnedOn: string
+  } | null>(null)
+  const [returnNoteRetry, setReturnNoteRetry] = useState(0)
   const [retry, setRetry] = useState(0)
   useEffect(() => {
     let active = true
@@ -118,6 +130,67 @@ export function ReportDeliverySection({
       active = false
     }
   }, [projectId, detail.id, detail.sent_on, retry])
+  useEffect(() => {
+    if (!detail.paper_returned_on || !detail.can_read_history) return
+    let active = true
+    async function readReturnNote() {
+      let cursor: string | undefined
+      while (active) {
+        const page = await deliveryDeadline(
+          api.fetchReportEvents(projectId, detail.id, {
+            audience: 'EXTERNAL',
+            cursor,
+          }),
+        )
+        const returned = page.items.find(
+          (event) =>
+            event.kind === 'PAPER_RETURNED' &&
+            !event.voided &&
+            event.occurred_on === detail.paper_returned_on,
+        )
+        if (returned || !page.next_cursor) {
+          if (active) {
+            setPaperReturnNoteState({
+              reportId: detail.id,
+              returnedOn: detail.paper_returned_on!,
+              note: returned?.note?.trim() || null,
+            })
+            setPaperReturnNoteErrorState(null)
+          }
+          return
+        }
+        cursor = page.next_cursor
+      }
+    }
+    void readReturnNote().catch(() => {
+      if (active) {
+        setPaperReturnNoteErrorState({
+          reportId: detail.id,
+          returnedOn: detail.paper_returned_on!,
+        })
+      }
+    })
+    return () => {
+      active = false
+    }
+  }, [
+    projectId,
+    detail.id,
+    detail.paper_returned_on,
+    detail.can_read_history,
+    returnNoteRetry,
+  ])
+  const paperReturnNote =
+    detail.can_read_history &&
+    paperReturnNoteState?.reportId === detail.id &&
+    paperReturnNoteState.returnedOn === detail.paper_returned_on
+      ? paperReturnNoteState.note
+      : null
+  const paperReturnNoteError = Boolean(
+    detail.can_read_history &&
+    paperReturnNoteErrorState?.reportId === detail.id &&
+    paperReturnNoteErrorState.returnedOn === detail.paper_returned_on,
+  )
   const qualificationReady = historyReady && historyOwner === detail.id
   const report: DeliveryReport = {
     id: detail.id,
@@ -140,6 +213,7 @@ export function ReportDeliverySection({
       : `/projects/${projectId}/reports`,
     owner_response: detail.owner_response ?? null,
     paper_returned_on: detail.paper_returned_on ?? null,
+    paper_return_note: paperReturnNote,
   }
   async function handleFailure(error: unknown) {
     if (error instanceof HttpError && error.status === 409) {
@@ -249,6 +323,12 @@ export function ReportDeliverySection({
         embedded
         key={detail.id}
         report={report}
+        prioritizeWorkingDraft={prioritizeWorkingDraft}
+        paperReturnNoteError={paperReturnNoteError}
+        onRetryPaperReturnNote={() => {
+          setPaperReturnNoteErrorState(null)
+          setReturnNoteRetry((value) => value + 1)
+        }}
         printPanel={
           printPanel ??
           ((actions, hidden) => (
@@ -262,6 +342,7 @@ export function ReportDeliverySection({
                 Boolean(detail.print_action)
               }
               canMark={detail.print_action?.can_mark === true}
+              prioritizeWorkingDraft={prioritizeWorkingDraft}
               hasOwnerForm={
                 detail.optional_pages?.includes('owner_form') ?? false
               }

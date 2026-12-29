@@ -398,7 +398,6 @@ export default function ReportWorkspace({
         key={`${detail.id}-${detail.form_revision}`}
         detail={detail}
         projectId={projectId}
-        onBack={() => go()}
         onReload={() => setReload((v) => v + 1)}
         onSelect={(saved) => {
           setDetail(saved)

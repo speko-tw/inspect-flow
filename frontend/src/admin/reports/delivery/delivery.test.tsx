@@ -1,4 +1,10 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import { ReportEventDialog } from './ReportEventDialog'
@@ -13,6 +19,30 @@ import {
 const today = '2026-12-26'
 
 describe('登記確認', () => {
+  it('送出紀錄顯示實際回覆人與方式，並區分登記人', () => {
+    render(
+      <ReportDeliveryPanel
+        report={{
+          ...exampleReport,
+          sent_on: '2026-12-25',
+          owner_response: {
+            kind: 'OWNER_ACCEPTED',
+            occurred_on: '2026-12-26',
+            actor_name: '示範經理',
+            responder_name: 'DEMO 業主代表',
+            reply_channel: 'PHONE',
+          },
+        }}
+        canManage
+        onRegister={vi.fn()}
+        historyHref="#history"
+      />,
+    )
+    expect(screen.getByText(/由 示範經理 登記/)).toBeVisible()
+    expect(screen.getByText('回覆人：DEMO 業主代表')).toBeVisible()
+    expect(screen.getByText('回覆方式：電話')).toBeVisible()
+  })
+
   it('登記使用 modal，背景不可互動；取消後還原背景與焦點', async () => {
     const { container } = render(
       <ReportDeliveryPanel
@@ -86,6 +116,33 @@ describe('登記確認', () => {
     expect(save).not.toHaveBeenCalled()
     await userEvent.click(screen.getByText('確認登記'))
     expect(save).toHaveBeenCalledWith({ kind: 'SENT', occurred_on: today })
+  })
+
+  it('業主回覆群組用日期欄相同的必填標記並對齊欄位', () => {
+    render(
+      <ReportEventDialog
+        action="response"
+        report={{ ...exampleReport, sent_on: today, is_latest_sent: true }}
+        today={today}
+        onSave={vi.fn()}
+        onCancel={vi.fn()}
+      />,
+    )
+
+    const group = screen.getByRole('group', {
+      name: '業主回覆（必填）',
+    })
+    expect(group).toHaveClass('delivery-response-options')
+    expect(group.querySelector('legend .required-mark')).toBeInTheDocument()
+    expect(group.querySelector('legend .visually-hidden')).toHaveTextContent(
+      '（必填）',
+    )
+    expect(
+      within(group)
+        .getAllByRole('radio')
+        .every((radio) => radio.hasAttribute('required')),
+    ).toBe(true)
+    expect(screen.getByLabelText(/回覆日期/)).toBeRequired()
   })
 
   it.each(['2026-12-21', '2026-12-27', ''])(

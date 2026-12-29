@@ -80,7 +80,6 @@ function detail(extra: Partial<api.ReportDetail> = {}): api.ReportDetail {
   } as unknown as api.ReportDetail
 }
 
-const onBack = vi.fn()
 const onSelect = vi.fn()
 const onSaved = vi.fn()
 
@@ -95,7 +94,6 @@ function show(value: api.ReportDetail = detail(), state: unknown = undefined) {
               <ReportForm
                 detail={value}
                 projectId="p1"
-                onBack={onBack}
                 onSelect={onSelect}
                 onSaved={onSaved}
                 onReload={vi.fn()}
@@ -120,21 +118,23 @@ beforeEach(() => {
 })
 
 describe('確認資料（步驟 ②，RPT-AC55、AC45）', () => {
-  it('取消與產生同在底列，儲存草稿仍保留', () => {
+  it('只有一個返回出口，儲存草稿與產生報告同在操作列', () => {
     show()
-    const cancel = screen.getByRole('button', { name: '取消' })
+    const back = screen.getByRole('button', { name: '← 返回上一步' })
     const generate = screen.getByRole('button', { name: '產生報告' })
-    expect(cancel.closest('[data-bottom-bar]')).not.toBeNull()
-    expect(cancel.closest('[data-bottom-bar]')?.parentElement).toBe(
-      cancel.closest('form'),
+    const saveDraft = screen.getByRole('button', { name: '儲存草稿' })
+    expect(screen.getAllByRole('button', { name: /返回上一步/ })).toHaveLength(
+      1,
     )
-    expect(cancel.closest('[data-bottom-bar]')).toBe(
+    expect(back.closest('.report-titlebar')).not.toBeNull()
+    expect(back.closest('[data-bottom-bar]')).toBeNull()
+    expect(screen.queryByRole('button', { name: '取消' })).toBeNull()
+    expect(saveDraft.closest('[data-bottom-bar]')).toBe(
       generate.closest('[data-bottom-bar]'),
     )
-    expect(screen.getByRole('button', { name: '儲存草稿' })).toBeVisible()
   })
 
-  it('標題、說明句與張數；底部主按鈕「產生報告」、外框「取消」', () => {
+  it('標題與說明清楚；底部主按鈕「產生報告」', () => {
     show()
     expect(screen.getByRole('heading', { name: '確認資料' })).toBeVisible()
     expect(
@@ -145,8 +145,8 @@ describe('確認資料（步驟 ②，RPT-AC55、AC45）', () => {
     expect(screen.getByRole('button', { name: '產生報告' })).toHaveClass(
       'btn-primary',
     )
-    fireEvent.click(screen.getByRole('button', { name: '取消' }))
-    expect(onBack).toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: '← 返回上一步' }))
+    expect(onSelect).toHaveBeenCalledWith(detail())
   })
 
   it.each(['目前的樣板不會印出這一欄', '印在報告抬頭'])(

@@ -9,6 +9,7 @@ import {
   getReport,
   reportHistory,
   voidReportEvent,
+  type ReportDetail,
   type ReportEvent,
 } from './api'
 import ReportHistoryPage from './ReportHistoryPage'
@@ -60,7 +61,10 @@ function mount(path = '/projects/p1/reports/r1/history') {
 describe('ReportHistoryPage', () => {
   beforeEach(() => {
     vi.mocked(fetchReportEvents).mockReset()
-    vi.mocked(reportHistory).mockReset()
+    vi.mocked(reportHistory).mockReset().mockResolvedValue({
+      items: [],
+      next_cursor: null,
+    })
     vi.mocked(voidReportEvent).mockReset()
   })
 
@@ -72,7 +76,13 @@ describe('ReportHistoryPage', () => {
       const user = userEvent.setup()
       vi.mocked(fetchReportEvents)
         .mockResolvedValueOnce({
-          items: [event('e1', 'EXTERNAL', { letter: 'A', send_no: 2 })],
+          items: [
+            event('e1', 'EXTERNAL', {
+              letter: 'A',
+              send_no: 2,
+              occurred_on: '2026-12-01',
+            }),
+          ],
           next_cursor: 'x',
         })
         .mockResolvedValueOnce({
@@ -101,11 +111,18 @@ describe('ReportHistoryPage', () => {
       expect(screen.getByText('預覽 2')).toBeInTheDocument()
       expect(screen.getAllByText('版次 A')).toHaveLength(2)
       expect(screen.getByText('第 2 次送出')).toBeInTheDocument()
+      const eventSummary = screen
+        .getByText('業主不接受')
+        .closest('.report-history-event-summary')
+      expect(eventSummary).toHaveTextContent('版次 A')
+      expect(eventSummary).toHaveTextContent('第 2 次送出')
       expect(screen.getByText('時間皆為台北時間')).toBeInTheDocument()
       expect(screen.getAllByText('時間皆為台北時間')).toHaveLength(1)
       const eventTime = document.querySelector('.data-table time')
       expect(eventTime).toBeVisible()
-      expect(eventTime).toHaveTextContent(/2026\/12\/01.*08:00/)
+      expect(eventTime).toHaveClass('report-history-event-time')
+      expect(eventTime?.querySelector('small')).toBeVisible()
+      expect(eventTime).toHaveTextContent(/登記時間：2026\/12\/01.*08:00/)
       expect(fetchReportEvents).toHaveBeenNthCalledWith(1, 'p1', 'r1', {
         audience: 'EXTERNAL',
       })
@@ -205,6 +222,262 @@ describe('ReportHistoryPage', () => {
     expect(screen.getByText('新版編輯中：版次 B，待核發')).toBeInTheDocument()
   })
 
+  it('把已取代版與現行版的送出資料分開摘要', async () => {
+    vi.mocked(fetchReportEvents).mockResolvedValue({
+      items: [],
+      next_cursor: null,
+    })
+    vi.mocked(getReport).mockResolvedValue({
+      viewer_project_role: 'manager',
+      id: 'old-a',
+      document_number: 'DEMO-RPT-003',
+      name: 'DEMO 版次紀錄',
+      status: 'SUPERSEDED',
+      letter: 'A',
+      sent_on: '2026-12-30',
+      current_revision_label: 'B',
+      numbering: { letter: 'A', send_no: 1, provisional: false },
+    } as Awaited<ReturnType<typeof getReport>>)
+    mount('/projects/p1/reports/old-a/history')
+    const summary = await screen.findByRole('region', { name: '報告概要' })
+    expect(summary).toHaveTextContent('現行版次 B')
+    expect(summary).toHaveTextContent('本份版次 A')
+    expect(summary).toHaveTextContent('第 1 次送出')
+    expect(summary).toHaveTextContent('送出日期')
+  })
+
+  it('現行版次有預定送出次數但尚未送出時不顯示成已送出', async () => {
+    vi.mocked(fetchReportEvents).mockResolvedValue({
+      items: [],
+      next_cursor: null,
+    })
+    vi.mocked(getReport).mockResolvedValue({
+      viewer_project_role: 'manager',
+      id: 'current-b',
+      document_number: 'DEMO-RPT-003',
+      name: 'DEMO 版次紀錄',
+      status: 'ISSUED',
+      letter: 'B',
+      current_revision_label: 'B',
+      numbering: { letter: 'B', send_no: 1, provisional: true },
+    } as Awaited<ReturnType<typeof getReport>>)
+    mount('/projects/p1/reports/current-b/history')
+    const summary = await screen.findByRole('region', { name: '報告概要' })
+    expect(summary).toHaveTextContent('現行版次 B')
+    expect(summary).toHaveTextContent('本份版次 B')
+    expect(summary).toHaveTextContent('預定第 1 次送出')
+    expect(summary).toHaveTextContent('尚未送出')
+    expect(summary).not.toHaveTextContent('送出日期')
+  })
+
+  it('紙本退回列指出下一版，已作廢退回不再指示換版', async () => {
+    vi.mocked(fetchReportEvents)
+      .mockResolvedValueOnce({
+        items: [
+          event('paper-return', 'EXTERNAL', {
+            kind: 'PAPER_RETURNED',
+            letter: 'A',
+            send_no: 2,
+            occurred_on: '2026-12-22',
+          }),
+          event('paper-return-voided', 'EXTERNAL', {
+            kind: 'PAPER_RETURNED',
+            letter: 'A',
+            send_no: 2,
+            occurred_on: '2026-12-21',
+            voided: true,
+          }),
+          event('void-paper', 'EXTERNAL', {
+            kind: 'EVENT_VOIDED',
+            void_of_event_id: 'paper-return-voided',
+            note: 'DEMO 作廢測試',
+          }),
+        ],
+        next_cursor: null,
+      })
+      .mockResolvedValueOnce({ items: [], next_cursor: null })
+    vi.mocked(reportHistory).mockResolvedValue({
+      items: [
+        {
+          report_id: 'paper-return',
+          revision: 1,
+          letter: 'A',
+          lifecycle: 'CURRENT',
+          status: 'ISSUED',
+          issued_by_name: '示範經理',
+          issued_at: '2026-12-22T00:00:00Z',
+          sent_on: '2026-12-22',
+          revision_note: null,
+        },
+      ],
+      next_cursor: null,
+    })
+    mount()
+    const papers = await screen.findAllByText('紙本退回')
+    expect(
+      papers[0]?.closest('.report-history-event-summary'),
+    ).toHaveTextContent('下一版改為版次 B')
+    expect(
+      papers[1]?.closest('.report-history-event-summary'),
+    ).toHaveTextContent('已作廢')
+    expect(
+      papers[1]?.closest('.report-history-event-summary'),
+    ).not.toHaveTextContent('下一版改為版次 B')
+  })
+
+  it('只有已送出事件寫實際送出次數', async () => {
+    vi.mocked(reportHistory).mockResolvedValue({
+      items: [
+        {
+          report_id: 'superseded-unsent',
+          revision: 2,
+          letter: 'B',
+          lifecycle: 'SUPERSEDED_UNSENT',
+          status: 'SUPERSEDED',
+          issued_by_name: '示範經理',
+          issued_at: '2026-12-22T00:00:00Z',
+          sent_on: null,
+          revision_note: null,
+        },
+      ],
+      next_cursor: null,
+    })
+    vi.mocked(fetchReportEvents)
+      .mockResolvedValueOnce({
+        items: [
+          event('issued', 'EXTERNAL', {
+            kind: 'ISSUED',
+            letter: 'A',
+            send_no: 3,
+            report_id: 'issued-unsent',
+          }),
+          event('sent', 'EXTERNAL', {
+            kind: 'SENT',
+            letter: 'A',
+            send_no: 3,
+            report_id: 'sent',
+          }),
+          event('superseded-unsent', 'EXTERNAL', {
+            kind: 'SUPERSEDED',
+            letter: 'B',
+            send_no: 1,
+            report_id: 'superseded-unsent',
+          }),
+        ],
+        next_cursor: null,
+      })
+      .mockResolvedValueOnce({ items: [], next_cursor: null })
+    mount()
+    const issued = await screen.findByText('核發報告')
+    expect(issued.closest('.report-history-event-summary')).toHaveTextContent(
+      '預定第 3 次送出',
+    )
+    const sent = screen.getByText('已送出')
+    expect(sent.closest('.report-history-event-summary')).toHaveTextContent(
+      '第 3 次送出',
+    )
+    const superseded = screen.getByText('已被新的那一份取代')
+    expect(
+      superseded.closest('.report-history-event-summary'),
+    ).toHaveTextContent('預定第 1 次送出')
+  })
+
+  it('同字母版次可先標列印，不推定已送出', async () => {
+    vi.mocked(reportHistory).mockResolvedValue({
+      items: [
+        {
+          report_id: 'current-b',
+          revision: 2,
+          letter: 'B',
+          lifecycle: 'CURRENT',
+          status: 'ISSUED',
+          issued_by_name: '示範經理',
+          issued_at: '2026-12-22T00:00:00Z',
+          sent_on: null,
+          revision_note: null,
+        },
+      ],
+      next_cursor: null,
+    })
+    vi.mocked(fetchReportEvents)
+      .mockResolvedValueOnce({ items: [], next_cursor: null })
+      .mockResolvedValueOnce({
+        items: [
+          event('print-before-send', 'INTERNAL', {
+            kind: 'PRINT_READY',
+            report_id: 'current-b',
+            letter: 'B',
+            send_no: 1,
+          }),
+        ],
+        next_cursor: null,
+      })
+    mount('/projects/p1/reports/current-b/history')
+    const row = await screen.findByText('標示可列印')
+    const summary = row.closest('.report-history-event-summary')
+    expect(summary).toHaveTextContent('預定第 1 次送出')
+    expect(summary?.textContent).not.toMatch(/版次 B第 1 次送出/)
+  })
+
+  it('歷程摘要依工作版狀態標示草稿', async () => {
+    vi.mocked(fetchReportEvents).mockResolvedValue({
+      items: [],
+      next_cursor: null,
+    })
+    vi.mocked(getReport).mockResolvedValue({
+      viewer_project_role: 'manager',
+      id: 'r1',
+      document_number: 'DEMO-RPT-001',
+      name: '示範報告',
+      status: 'ISSUED',
+      letter: 'A',
+      revision: 1,
+      has_working_revision: true,
+      working: {
+        report_id: 'r2',
+        status: 'DRAFT',
+        letter: 'B',
+        send_no: 2,
+      },
+    } as Awaited<ReturnType<typeof getReport>>)
+    mount()
+    expect(
+      await screen.findByText('新版編輯中：版次 B，草稿'),
+    ).toBeInTheDocument()
+    expect(screen.queryByText('新版編輯中：版次 B，待核發')).toBeNull()
+  })
+
+  it('工作版狀態缺漏時只顯示已知版次', async () => {
+    vi.mocked(fetchReportEvents).mockResolvedValue({
+      items: [],
+      next_cursor: null,
+    })
+    vi.mocked(getReport).mockResolvedValue({
+      viewer_project_role: 'manager',
+      id: 'r1',
+      document_number: 'DEMO-RPT-001',
+      name: '示範報告',
+      status: 'ISSUED',
+      letter: 'A',
+      revision: 1,
+      has_working_revision: true,
+      working: {
+        report_id: 'r2',
+        letter: 'B',
+        send_no: 2,
+      },
+    } as Awaited<ReturnType<typeof getReport>>)
+    mount()
+    expect(
+      await screen.findByText(
+        (_, element) =>
+          element?.tagName === 'P' &&
+          element.textContent?.trim() === '新版編輯中：版次 B',
+      ),
+    ).toBeVisible()
+    expect(screen.queryByText('待核發')).toBeNull()
+  })
+
   it(
     ['renders contract events', 'and keeps void reason with its event'].join(
       ' ',
@@ -263,9 +536,12 @@ describe('ReportHistoryPage', () => {
       new HttpError(409, 'report.void_blocked_by_dependents', 'DEMO'),
     )
     mount()
-    expect(
-      await screen.findByRole('button', { name: '作廢這筆登記' }),
-    ).toHaveClass('btn-danger-outline')
+    const voidButton = await screen.findByRole('button', {
+      name: '作廢這筆登記',
+    })
+    expect(voidButton).toHaveClass('btn-danger-outline')
+    expect(voidButton).toHaveClass('btn-sm')
+    expect(voidButton).toHaveClass('report-history-void')
     await user.click(
       await screen.findByRole('button', { name: '作廢這筆登記' }),
     )
@@ -406,6 +682,29 @@ it('送出只有日曆日期時，不補上未提供的時刻', async () => {
   expect(summary).toHaveTextContent('送出日期')
 })
 
+it('事件日期維持日曆日，並另外顯示登記時間', async () => {
+  vi.mocked(fetchReportEvents)
+    .mockResolvedValueOnce({
+      items: [
+        event('return-1', 'EXTERNAL', {
+          kind: 'PAPER_RETURNED',
+          occurred_on: '2026-12-23',
+          created_at: '2026-12-23T01:05:00Z',
+        }),
+      ],
+      next_cursor: null,
+    })
+    .mockResolvedValueOnce({ items: [], next_cursor: null })
+  mount()
+  const row = await screen.findByText('紙本退回')
+  const time = row.closest('tr')?.querySelector('time')
+  expect(time?.querySelector('span')).toHaveTextContent('2026/12/23')
+  expect(time?.querySelector('small')).toHaveTextContent(
+    '登記時間：2026/12/23 09:05',
+  )
+  expect(screen.getByText('登記時間：2026/12/23 09:05')).toBeInTheDocument()
+})
+
 afterEach(() => vi.unstubAllEnvs())
 it('PRINT_READY使用收回通知、預設原因及紙本提醒，顯示occurred_on', async () => {
   vi.stubEnv('TZ', 'UTC')
@@ -455,4 +754,40 @@ it('PRINT_READY使用收回通知、預設原因及紙本提醒，顯示occurred
       '按錯了',
     ),
   )
+})
+
+it('被取代版的列印通知仍可收回', async () => {
+  vi.mocked(getReport).mockResolvedValue({
+    ...contract.detail,
+    status: 'SUPERSEDED',
+    lifecycle: 'SUPERSEDED_SENT',
+    viewer_project_role: 'manager',
+    preview_form: null,
+    print_action: {
+      can_mark: false,
+      reason: 'NOT_CURRENT',
+      accepted_on: null,
+      accepted_by_name: null,
+      event_id: 'old-print',
+      expires_on: '2026-12-20',
+    },
+  } as ReportDetail)
+  vi.mocked(fetchReportEvents).mockImplementation(async (_p, _r, options) => ({
+    items:
+      options?.audience === 'INTERNAL'
+        ? [
+            event('old-print', 'INTERNAL', {
+              report_id: 'r1',
+              kind: 'PRINT_READY',
+              occurred_on: '2026-12-06',
+              expires_on: '2026-12-20',
+            }),
+          ]
+        : [],
+    next_cursor: null,
+  }))
+  mount()
+  expect(
+    await screen.findByRole('button', { name: '收回通知' }),
+  ).toBeInTheDocument()
 })

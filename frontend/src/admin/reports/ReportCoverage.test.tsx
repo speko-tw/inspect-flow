@@ -130,11 +130,13 @@ const expand = (title: string) =>
   fireEvent.click(
     within(itemOf(title)).getByRole('button', { name: /展開檢查項目與照片/ }),
   )
-/** 一行摘要「收錄 N 張、M 個項目、K 張照片」＋有判定的個數，排成 N M 判定 K。 */
+/** 一行摘要「N 張查驗單、M 個檢查項目、K 張照片」＋判定數。 */
 const summary = () => {
   const text = document.querySelector('.report-coverage-toggle')!.textContent!
   const match =
-    /收錄 (\d+) 張、(\d+) 個項目、(\d+) 張照片.*其中 (\d+) 個/.exec(text)!
+    /收錄 (\d+) 張查驗單、(\d+) 個檢查項目、(\d+) 張照片.*其中 (\d+) 個/.exec(
+      text,
+    )!
   return `${match[1]} ${match[2]} ${match[4]} ${match[3]}`
 }
 const saveButton = () => screen.getByRole('button', { name: '儲存收錄內容' })
@@ -710,7 +712,7 @@ describe('嵌在確認資料：跟著表單一起存', () => {
 describe('窄螢幕預設收合', () => {
   afterEach(() => vi.unstubAllGlobals())
 
-  it('只露出「收錄 N 張、M 個項目、K 張照片」，點開才看到清單', async () => {
+  it('只露出查驗單、檢查項目與照片數，點開才看到清單', async () => {
     vi.stubGlobal('matchMedia', () => ({
       matches: false,
       addEventListener: vi.fn(),
@@ -719,7 +721,7 @@ describe('窄螢幕預設收合', () => {
     stored = buildSelections([pump])
     open(false)
     const toggle = await screen.findByRole('button', {
-      name: /收錄 1 張、3 個項目、4 張照片/,
+      name: /收錄 1 張查驗單、3 個檢查項目、4 張照片/,
     })
     expect(toggle).toHaveAttribute('aria-expanded', 'false')
     expect(

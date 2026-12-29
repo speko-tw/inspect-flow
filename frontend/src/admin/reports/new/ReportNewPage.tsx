@@ -14,6 +14,7 @@ import { useCurrentUser } from '../../../auth/useCurrentUser'
 import { HttpError, httpErrorMessage } from '../../../http'
 import { BackLink } from '../../../layout/BackLink'
 import { Badge } from '../../../ui/Badge'
+import { defectSummary } from '../format'
 import { Notice } from '../../../ui/Notice'
 import { regenerateReport } from '../api'
 import { ReportSteps } from '../ReportSteps'
@@ -436,6 +437,11 @@ function ReportNewContent({
                     {' '}
                     <Badge variant="danger">不符合 {failing}</Badge>
                   </>
+                )}
+                {failing > 0 && (
+                  <span className="report-new-sub text-note">
+                    {defectSummary(failing, row.open_defects)}
+                  </span>
                 )}
               </span>
               {reportNumbers(row).length > 0 && (

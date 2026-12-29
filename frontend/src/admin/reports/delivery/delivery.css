@@ -125,6 +125,21 @@
 .delivery-modal fieldset {
   margin: 0;
 }
+.delivery-modal .delivery-response-options {
+  min-width: 0;
+  padding: 0;
+  border: 0;
+}
+.delivery-modal .delivery-response-options legend {
+  padding: 0;
+  margin-block-end: var(--space-2);
+}
+.delivery-modal .delivery-response-options label {
+  display: inline-flex;
+  align-items: flex-start;
+  min-height: 44px;
+  gap: var(--space-2);
+}
 .delivery-modal input[type='radio'] {
   width: 1.25rem;
   height: 1.25rem;
@@ -140,4 +155,8 @@
 /* 作廢框開啟時隱藏背景固定列，避免兩組操作在窄螢幕互相擠壓。 */
 body:has([data-void-open]) .report-delivery [data-bottom-bar] {
   visibility: hidden;
+}
+
+.report-print-actions {
+  flex-wrap: wrap;
 }
