@@ -35,6 +35,7 @@ import {
   UploadQueueUser,
   useFailedUploads,
   useUploadCounts,
+  useUploadQueueApi,
 } from './UploadQueueProvider'
 import type { UploadEntry } from './types'
 
@@ -237,7 +238,17 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
+function UnprovidedQueue() {
+  useUploadQueueApi()
+  return null
+}
+
 describe('離開填寫頁後繼續上傳（SHT-R72、SHT-AC71）', () => {
+  it('缺少 UploadQueueRoot 時明確指出 provider 遺漏', () => {
+    expect(() => render(<UnprovidedQueue />)).toThrow(
+      'upload queue store is missing',
+    )
+  })
   it('換到另一張單後，前一張的照片仍傳完並記到正確的單', async () => {
     const calls = deferred()
     const page = render(<Tree />)

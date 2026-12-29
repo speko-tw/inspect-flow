@@ -74,12 +74,14 @@ export function SheetReview({
     return (
       <section aria-label="完成前檢視">
         <h2>完成前，先看一眼</h2>
+        <p>照片 {sheet.photo_count} 張</p>
         <p>目前沒有檢查項目，請聯絡專案經理。</p>
       </section>
     )
   return (
     <section aria-label="完成前檢視" className="sheet-review">
       <h2>完成前，先看一眼</h2>
+      <p>照片 {sheet.photo_count} 張</p>
       {!hideCompletionFields && (
         <CompletionFields
           sheetId={sheet.id}

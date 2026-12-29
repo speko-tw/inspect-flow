@@ -1,4 +1,11 @@
-import { act, fireEvent, renderHook, waitFor } from '@testing-library/react'
+import {
+  act,
+  fireEvent,
+  render,
+  renderHook,
+  screen,
+  waitFor,
+} from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { fetchCurrentUser } from '../../../auth/api'
 import { currentUserFixture } from '../../../testing/contractFixtures'
@@ -6,11 +13,13 @@ import {
   draftsApi,
   fieldApi,
   resultsApi,
+  SheetsApiError,
   type FieldSheetDetail,
 } from '../../../sheets'
 import { answerFrom } from './answer'
 import { point, resultFor, sheet } from './testFixtures'
-import { useSheetFlow } from './useSheetFlow'
+import { SheetConflict } from './SheetConflict'
+import { useSheetFlow, type SheetFlow } from './useSheetFlow'
 import { recoverAnswerInputs, rememberAnswerInputs } from './recovery'
 import { waitForFocus } from '../../../testing/focus'
 
@@ -482,4 +491,98 @@ it('操作排隊：相機或切背景的草稿儲存也允許後續明確操作'
   } finally {
     release()
   }
+})
+
+it('多項已存草稿第二項升正式衝突時標記實際項目並保留其值', async () => {
+  snapshot.points = [
+    {
+      ...point,
+      photo_count: 1,
+      draft: {
+        ...resultFor('0.5'),
+        version: 1,
+        saved_by: { id: 'person-1', name_zh: 'DEMO' },
+      },
+    },
+    {
+      ...point,
+      point_id: 'point-2',
+      sequence: 2,
+      title: '第二項',
+      photo_count: 1,
+      draft: {
+        ...resultFor('0.8'),
+        point_id: 'point-2',
+        version: 1,
+        saved_by: { id: 'person-1', name_zh: 'DEMO' },
+      },
+    },
+  ]
+  const put = vi.mocked(resultsApi.put)
+  put
+    .mockImplementationOnce(async (_id, pointId) => {
+      const saved = { ...resultFor('0.5'), point_id: pointId, revision: 1 }
+      snapshot.points[0]!.result = saved
+      snapshot.points[0]!.draft = null
+      return { data: saved, created: true }
+    })
+    .mockImplementationOnce(async () => {
+      snapshot.points[1]!.result = {
+        ...resultFor('1.2'),
+        point_id: 'point-2',
+        revision: 4,
+      }
+      snapshot.points[1]!.draft = null
+      throw new SheetsApiError(409, 'inspection_result.revision_conflict')
+    })
+  const { result } = await setup()
+  await act(async () => {
+    result.current.confirmPoint('point-1', true)
+    result.current.confirmPoint('point-2', true)
+    await result.current.run(async () => {
+      await result.current.persistAll()
+    })
+  })
+  await waitFor(() => expect(put).toHaveBeenCalledTimes(2))
+  expect(put.mock.calls.map((call) => call[1])).toEqual(['point-1', 'point-2'])
+  expect(result.current.draftConflictPointId).toBe('point-2')
+  expect(result.current.edits['point-2']?.value.measurements.length).toBe(
+    '0.8',
+  )
+})
+
+it('沒有保留輸入時重讀失敗不聲稱輸入仍在', async () => {
+  const { result } = await setup()
+  vi.mocked(fieldApi.get).mockRejectedValueOnce(new Error('暫時讀取失敗'))
+  await act(async () => {
+    await result.current.run(async () => {
+      throw new SheetsApiError(409, 'inspection_result.revision_conflict')
+    })
+  })
+  expect(result.current.edits).toEqual({})
+  expect(result.current.error).toBe(
+    '內容已變動，但目前讀不到。請重新讀取內容。',
+  )
+  expect(result.current.error).not.toContain('仍保留')
+})
+
+it('沒有保留輸入時衝突面板只提供一般重讀入口', () => {
+  const flow = {
+    sheet: structuredClone(sheet),
+    conflict: true,
+    comparison: null,
+    comparisonAttempt: 0,
+    edits: {},
+    saving: false,
+    draftConflictPointId: null,
+    draftConflictSource: 'result',
+    run: vi.fn(),
+    reloadConflict: vi.fn(),
+    resolveDraftConflict: vi.fn(),
+  } as unknown as SheetFlow
+  render(<SheetConflict flow={flow} />)
+  expect(
+    screen.getByRole('button', { name: '重新讀取目前內容' }),
+  ).toBeEnabled()
+  expect(screen.queryByText(/保留我的輸入|你填的內容還在/)).toBeNull()
 })

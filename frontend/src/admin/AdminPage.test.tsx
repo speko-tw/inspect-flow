@@ -200,6 +200,7 @@ function managementFetch({
   onCreate,
   failAdminAction = false,
   failProjectMemberOnce = false,
+  restorableTasks = [],
 }: {
   userRows?: User[]
   companyRows?: Company[]
@@ -208,6 +209,12 @@ function managementFetch({
   onCreate?: (body: Record<string, unknown>) => CreatedUser
   failAdminAction?: boolean
   failProjectMemberOnce?: boolean
+  restorableTasks?: Array<{
+    task_id: string
+    project_id: string
+    name: string
+    status: string
+  }>
 } = {}) {
   const rows = userRows.map((user) => ({ ...user }))
   const companies = companyRows.map((row) => ({ ...row }))
@@ -627,7 +634,7 @@ function managementFetch({
           is_admin: false,
           manager_project_count: 0,
           project_memberships: [],
-          tasks: [],
+          tasks: restorableTasks,
         })
       }
       if (
@@ -1924,7 +1931,16 @@ describe('admin user and company pages', () => {
   })
 
   it('deactivates and reactivates users', async () => {
-    const fetchMock = managementFetch()
+    const fetchMock = managementFetch({
+      restorableTasks: [
+        {
+          task_id: 'task-restore-1',
+          project_id: 'project-1',
+          name: '重新啟用預覽查驗單',
+          status: 'PENDING',
+        },
+      ],
+    })
     renderAdmin()
     await openAccountDetails('anna.deng', '鄧安娜')
     // 基本資料操作不需遍歷同頁的權限與角色面板（#744）。
@@ -1966,6 +1982,11 @@ describe('admin user and company pages', () => {
 
     fireEvent.click(basic.getByRole('button', { name: '啟用帳號' }))
     const activation = basic.getByRole('region', { name: '操作確認' })
+    expect(
+      await within(activation).findByRole('checkbox', {
+        name: '重新啟用預覽查驗單（待填）',
+      }),
+    ).toBeVisible()
     await waitFor(() =>
       expect(
         within(activation).getByRole('button', { name: '確認啟用帳號' }),

@@ -175,6 +175,7 @@ function renderResults(
             <Link to="/tasks">返回任務</Link>
             <FieldResults
               task={currentTask}
+              tableSource={loadResultsTable}
               coverage={coverage}
               photoFlowActive={photoFlowActive}
               onCapture={onCapture}
@@ -207,6 +208,45 @@ function wireFieldResultsFetcher(fetcher: typeof fetch): typeof fetch {
     }
     return response
   }
+}
+
+async function loadResultsTable(taskId: string): Promise<FieldResultTable> {
+  const response = await fetch(
+    `/field/inspection-tasks/${encodeURIComponent(taskId)}/results`,
+  )
+  if (!response.ok) throw new Error('results request failed')
+  const body: unknown = await response.json()
+  if (
+    !isRecord(body) ||
+    typeof body.has_defects !== 'boolean' ||
+    !Array.isArray(body.items)
+  ) {
+    throw new Error('invalid test result table')
+  }
+  const items = body.items.map((item) => {
+    if (!isRecord(item) || !Array.isArray(item.points)) {
+      throw new Error('invalid test item')
+    }
+    return {
+      ...item,
+      points: item.points.map((point) => {
+        if (!isRecord(point) || !Array.isArray(point.measurement_fields)) {
+          throw new Error('invalid test point')
+        }
+        return {
+          ...point,
+          measurement_fields: point.measurement_fields.map((field) => {
+            if (!isRecord(field)) throw new Error('invalid test field')
+            const id = field.field_id ?? field.id
+            if (typeof id !== 'string')
+              throw new Error('invalid test field id')
+            return { ...field, id }
+          }),
+        }
+      }),
+    }
+  })
+  return { ...body, items } as unknown as FieldResultTable
 }
 
 function toFieldResultsWireResponse(response: Response): Promise<Response> {
@@ -3193,6 +3233,7 @@ it.each([
     })
     const props = {
       task: twoPointTask,
+      tableSource: loadResultsTable,
       onCompleted: vi.fn(),
       onUnsavedChange: vi.fn(),
       onCapture: capture,

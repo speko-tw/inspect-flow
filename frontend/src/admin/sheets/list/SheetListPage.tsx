@@ -37,7 +37,7 @@ import SheetListFilters from './SheetListFilters'
 import SheetListDialog from './SheetListDialog'
 import SheetSelection from './SheetSelection'
 import { FILTERS, listQuery } from './listFilters'
-import { useWideSheetLayout } from '../useWideSheetLayout'
+import { useWideSheetLayout } from '../../../ui/useWideSheetLayout'
 import { PageHeader } from '../../../components/PageHeader'
 import { Notice } from '../../../ui/Notice'
 import { listProjectMembers, type ProjectMember } from '../../projects/api'
@@ -50,12 +50,7 @@ import {
   PENDING_LABEL,
   VOIDED_LABEL,
 } from '../sheetFacts'
-import {
-  isUncertainWrite,
-  readError,
-  sheetError,
-  sheetsReady,
-} from '../resources'
+import { isUncertainWrite, readError, sheetError } from '../resources'
 import '../sheets.css'
 import { listMemory, clearSheetListMemory, type ListData } from '../listMemory'
 
@@ -194,13 +189,25 @@ export default function SheetListPage({
       ? error
         ? '按「重新載入」再試一次'
         : '載入中，請稍候'
-      : rows.length
-        ? '點名稱'
-        : activeFilters.length
-          ? '清除篩選'
-          : canCreate
-            ? '按「＋ 開查驗單」'
-            : '請找專案經理確認'
+      : dispatchable.length > 50
+        ? '派出一次最多 50 張；目前選取 ' +
+          `${dispatchable.length} 張草稿，` +
+          '請取消部分勾選後再按「一起派出」'
+        : rows.length
+          ? dispatchable.length
+            ? `按「一起派出」派出 ${dispatchable.length} 張草稿`
+            : reportable.length
+              ? `按「做成報告」收錄 ${reportable.length} 張已完成查驗單`
+              : rows.some((row) => selectableKind(row) === 'dispatch')
+                ? '勾選草稿後派出，讓現場開始填寫'
+                : rows.some((row) => selectableKind(row) === 'report')
+                  ? '勾選已完成查驗單後做成報告'
+                  : '點名稱查看進度與可做的動作'
+          : activeFilters.length
+            ? '清除篩選'
+            : canCreate
+              ? '按「＋ 開查驗單」'
+              : '請找專案經理確認'
 
   useEffect(() => {
     listMemory.delete(memoryKey)
@@ -219,13 +226,10 @@ export default function SheetListPage({
     const filters = { ...query }
     delete filters.sort
     delete filters.limit
-    void sheetsReady
-      .then(() =>
-        Promise.allSettled([
-          sheetsApi.list(projectId, query),
-          sheetsApi.stats(projectId, filters),
-        ]),
-      )
+    void Promise.allSettled([
+      sheetsApi.list(projectId, query),
+      sheetsApi.stats(projectId, filters),
+    ])
       .then(([page, counts]) => {
         if (active) {
           if (page.status === 'rejected') {
@@ -281,32 +285,28 @@ export default function SheetListPage({
       }
     let active = true
     const loaded = rosterLoaded.current
-    void sheetsReady
-      .then(() =>
-        Promise.allSettled([
-          loaded.systems ? null : systemsApi.list(projectId),
-          loaded.zones ? null : zonesApi.list(projectId),
-          loaded.batches ? null : batchesApi.list(projectId),
-        ]),
-      )
-      .then(([systems, zones, batches]) => {
-        if (!active) return
-        const next: Partial<typeof options> = {}
-        if (systems.status === 'fulfilled' && systems.value) {
-          next.systems = systems.value.items
-          loaded.systems = true
-        }
-        if (zones.status === 'fulfilled' && zones.value) {
-          next.zones = zones.value.items
-          loaded.zones = true
-        }
-        if (batches.status === 'fulfilled' && batches.value) {
-          next.batches = batches.value.items
-          loaded.batches = true
-        }
-        setOptions((old) => ({ ...old, ...next }))
-        setRosterFailed(!(loaded.systems && loaded.zones && loaded.batches))
-      })
+    void Promise.allSettled([
+      loaded.systems ? null : systemsApi.list(projectId),
+      loaded.zones ? null : zonesApi.list(projectId),
+      loaded.batches ? null : batchesApi.list(projectId),
+    ]).then(([systems, zones, batches]) => {
+      if (!active) return
+      const next: Partial<typeof options> = {}
+      if (systems.status === 'fulfilled' && systems.value) {
+        next.systems = systems.value.items
+        loaded.systems = true
+      }
+      if (zones.status === 'fulfilled' && zones.value) {
+        next.zones = zones.value.items
+        loaded.zones = true
+      }
+      if (batches.status === 'fulfilled' && batches.value) {
+        next.batches = batches.value.items
+        loaded.batches = true
+      }
+      setOptions((old) => ({ ...old, ...next }))
+      setRosterFailed(!(loaded.systems && loaded.zones && loaded.batches))
+    })
     return () => {
       active = false
     }
@@ -374,13 +374,11 @@ export default function SheetListPage({
   useEffect(() => {
     if (!voidOpen) return
     let active = true
-    void sheetsReady
-      .then(() =>
-        sheetsApi.list(projectId, {
-          ...(JSON.parse(queryKey) as SheetListQuery),
-          view: 'VOIDED',
-        }),
-      )
+    void sheetsApi
+      .list(projectId, {
+        ...(JSON.parse(queryKey) as SheetListQuery),
+        view: 'VOIDED',
+      })
       .then((page) => {
         if (active) {
           setVoided(page.items)
@@ -767,7 +765,9 @@ export default function SheetListPage({
                 <span className="group-heading-count">
                   ·{' '}
                   {count
-                    ? `${count.done}/${count.total} 完成`
+                    ? count.total > 0
+                      ? `${count.done}/${count.total} 完成`
+                      : '尚未派出'
                     : '張數暫時無法取得'}
                 </span>
                 {!!count?.draft && (
@@ -803,7 +803,12 @@ export default function SheetListPage({
                 {hidden > 0 && `（其中 ${hidden} 張被篩選隱藏）`}
               </span>{' '}
               <span>
-                草稿 {dispatchable.length} 張・可出報告 {reportable.length} 張
+                {dispatchable.length > 0 && (
+                  <span>派出只處理草稿 {dispatchable.length} 張。</span>
+                )}
+                {reportable.length > 0 && (
+                  <span>報告只收錄 {reportable.length} 張已完成查驗單。</span>
+                )}
               </span>
             </>
           }

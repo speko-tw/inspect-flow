@@ -348,6 +348,31 @@
 .sheet-overview h2 {
   margin-bottom: 0.5rem;
 }
+.sheet-overview {
+  min-width: 0;
+}
+.sheet-overview .evidence-section[data-presentation='scoped'] .evidence-photo {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+}
+.sheet-overview
+  .evidence-section[data-presentation='scoped']
+  .evidence-photo[data-compact='true']:not([data-expanded='true']) {
+  grid-template-columns: minmax(0, 1fr);
+  width: 100%;
+}
+.sheet-overview
+  .evidence-section[data-presentation='scoped']
+  .evidence-photo-group,
+.sheet-overview
+  .evidence-section[data-presentation='scoped']
+  .evidence-photo-grid {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+}
 .sheet-photo-first > p,
 .sheet-photo-first .evidence-photos-title {
 }

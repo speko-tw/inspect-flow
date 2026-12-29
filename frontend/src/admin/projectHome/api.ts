@@ -1,13 +1,7 @@
 import type { ProjectLifecycleState } from '../../projects/lifecycle'
-import {
-  installSheetsMockFromEnv,
-  sheetsMockControls,
-  summaryApi,
-} from '../../sheets'
+import { summaryApi } from '../../sheets'
 
 import type { WorkflowSummary as SheetsSummary } from '../../sheets'
-
-let mockReady: Promise<void> | null = null
 
 /**
  * IP-R30（流程摘要）的摘要與有效權限；task_counts_visible 為
@@ -52,10 +46,6 @@ export interface WorkflowSummary {
 export async function getWorkflowSummary(
   projectId: string,
 ): Promise<WorkflowSummary> {
-  // 同一頁面生命週期只初始化一次，避免導覽重建假資料而抹掉操作結果。
-  if (!sheetsMockControls()) {
-    await (mockReady ??= installSheetsMockFromEnv())
-  }
   const summary = await summaryApi.get(projectId)
   const state = summary.project.lifecycle_state
   if (state !== 'ACTIVE' && state !== 'CLOSED' && state !== 'ARCHIVED') {

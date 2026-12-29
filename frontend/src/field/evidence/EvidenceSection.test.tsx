@@ -2,7 +2,6 @@ import { markCameraIntent, readCameraIntent } from './cameraIntent'
 import {
   act,
   fireEvent,
-  render,
   screen,
   waitFor,
   within,
@@ -11,6 +10,7 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { MemoryRouter, RouterProvider, createMemoryRouter } from 'react-router'
 import { Link } from 'react-router'
+import { renderWithUploadQueue as render } from '../../testing/renderWithUploadQueue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { CurrentUserProvider } from '../../auth/useCurrentUser'

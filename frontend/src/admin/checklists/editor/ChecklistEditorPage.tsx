@@ -438,9 +438,15 @@ function ChecklistEditorForm() {
     try {
       if (!checklistId) {
         const page = await checklistsApi.list(projectId, { limit: 100 })
-        if (page.items.some((item) => item.title === title.trim())) {
+        const savedItem = page.items.find(
+          (item) => item.title === title.trim(),
+        )
+        if (savedItem) {
           navigation.allowNavigation(() =>
-            navigate(back, { replace: true, state: { checklistSaved: true } }),
+            navigate(back, {
+              replace: true,
+              state: { checklistSaved: true, savedChecklistId: savedItem.id },
+            }),
           )
           return
         }
@@ -456,7 +462,10 @@ function ChecklistEditorForm() {
       const latestSnapshot = snapshotOf(formFromRecord(latest))
       if (latestSnapshot === snapshot) {
         navigation.allowNavigation(() =>
-          navigate(back, { replace: true, state: { checklistSaved: true } }),
+          navigate(back, {
+            replace: true,
+            state: { checklistSaved: true, savedChecklistId: latest.id },
+          }),
         )
       } else if (latest.content_version === contentVersion) {
         setUncertain(false)
@@ -503,6 +512,7 @@ function ChecklistEditorForm() {
     token = '',
   ) {
     try {
+      let savedId = checklistId ?? ''
       if (checklistId)
         await checklistsApi.update(projectId, checklistId, {
           ...body,
@@ -512,14 +522,15 @@ function ChecklistEditorForm() {
           ...(apply && reinspect !== undefined ? { reinspect } : {}),
         })
       else {
-        await checklistsApi.create(projectId, body)
+        const created = await checklistsApi.create(projectId, body)
+        savedId = created.id
         // 建立成功才清草稿，而且只清自己那一版；結果不明或失敗時保留。
         persistence.clearMine()
       }
       navigation.allowNavigation(() =>
         navigate(back, {
           replace: true,
-          state: { checklistSaved: true },
+          state: { checklistSaved: true, savedChecklistId: savedId },
         }),
       )
     } catch (cause) {
@@ -901,7 +912,7 @@ function ChecklistEditorForm() {
         {error && !preview && !uncertain && (
           <Notice variant="error">{error}</Notice>
         )}
-        <BottomBar note={`共 ${count} 個檢查項目`}>
+        <BottomBar desktopSticky note={`共 ${count} 個檢查項目`}>
           <Button type="button" disabled={busy} onClick={() => navigate(back)}>
             取消
           </Button>

@@ -4,11 +4,7 @@ import { createPortal } from 'react-dom'
 
 import { request, managementErrorMessage } from '../api'
 import { HttpTimeoutError } from '../../http'
-import {
-  lifecycleApi,
-  installSheetsMockFromEnv,
-  sheetsMockControls,
-} from '../../sheets'
+import { lifecycleApi } from '../../sheets'
 import { InfoRow } from '../../components/InfoRow'
 import { NoBreak } from '../../components/NoBreak'
 import { useModalInert } from '../../ui/useModalInert'
@@ -129,7 +125,6 @@ export default function ProjectLifecyclePanel({
     setError('')
     setDone('')
     try {
-      if (!sheetsMockControls()) await installSheetsMockFromEnv()
       const loaded = await lifecycleApi.get(projectId)
       const currentState = loaded.state
       // 契約可回傳未知字串；畫面只處理已定義的生命週期狀態。

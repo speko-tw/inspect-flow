@@ -25,14 +25,12 @@ from app.api.v1.inspection_planning_common import (
     _call,
     _db_dependency,
     _login_dependency,
+    _one_task,
+    _person,
     _project_exists,
     _resource_permission,
     _task_read_permission,
     router,
-)
-from app.api.v1.inspection_planning_task_views import (
-    _one_task,
-    _person,
 )
 from app.auth.access import (
     require_admin_or_any_project_permission,

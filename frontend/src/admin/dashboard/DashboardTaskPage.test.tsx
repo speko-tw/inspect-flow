@@ -197,6 +197,21 @@ describe('Dashboard 任務唯讀頁', () => {
     )
   })
 
+  it.each([
+    ['PENDING', '待填', 'badge-outline'],
+    ['CANCELLED', '已作廢', 'badge-neutral'],
+  ])('查驗單狀態 %s 使用共用用語與顏色', async (status, label, badgeClass) => {
+    api.listDashboardTasks.mockResolvedValue({
+      items: [{ ...task, status }],
+      next_cursor: null,
+    })
+    renderAt('/overview/projects/project-1/sheets')
+
+    const badge = await screen.findByText(label)
+    expect(badge).toHaveAttribute('data-audit-single')
+    expect(badge.className).toContain(badgeClass.slice('badge-'.length))
+  })
+
   it('呈現空清單狀態', async () => {
     api.listDashboardTasks.mockResolvedValue({ items: [], next_cursor: null })
     renderAt('/overview/projects/project-1/sheets')

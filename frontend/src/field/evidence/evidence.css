@@ -502,7 +502,7 @@ button.thumb-image {
 }
 .evidence-section[data-compact='true'][data-presentation='full']
   .evidence-photo[data-compact='true']:not([data-expanded='true']) {
-  grid-template-columns: minmax(0, 1fr) 44px;
+  grid-template-columns: minmax(0, 1fr) auto;
   padding: 0;
   border: 0;
   background: transparent;
@@ -528,7 +528,12 @@ button.thumb-image {
   min-height: 48px;
 }
 .evidence-section[data-presentation='scoped'] .evidence-photo-grid {
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+}
+
+.sheet-photo-first .evidence-photo-grid {
+  min-width: 0;
+  max-width: 100%;
 }
 
 .evidence-photo[data-compact='true'] {
@@ -543,9 +548,16 @@ button.thumb-image {
   border-radius: var(--radius-sm);
   background: var(--color-bg-surface);
 }
-.evidence-section[data-presentation='scoped']
-  .evidence-photo[data-compact='true']:not([data-expanded='true']) {
-  grid-template-columns: 64px minmax(0, 1fr) 44px;
+.evidence-section[data-compact='true'][data-presentation='full']
+  .evidence-photo[data-compact='true']
+  .evidence-actions[data-compact='true']
+  button.evidence-photo-modify {
+  box-sizing: border-box;
+  width: auto;
+  min-width: var(--touch-target);
+  min-height: var(--touch-target);
+  padding-inline: var(--space-2);
+  white-space: nowrap;
 }
 .evidence-section[data-presentation='scoped']
   .evidence-photo:not([data-expanded='true'])
@@ -575,14 +587,27 @@ button.thumb-image {
   height: 48px;
 }
 
+.evidence-section[data-presentation='scoped']
+  .evidence-photo[data-compact='true']
+  .evidence-actions[data-compact='true']
+  button.evidence-photo-modify {
+  box-sizing: border-box;
+  width: auto;
+  min-width: var(--touch-target);
+  min-height: var(--touch-target);
+  padding-inline: var(--space-2);
+  white-space: nowrap;
+}
+
 /*
  * 逐項頁（scoped）的緊湊照片列：每張照片是「縮圖＋貼在它正下方的修改鈕」一組，
  * 組與組之間的距離固定，鉛筆不會被看成下一張的。修改鈕點按區至少 44px。
  */
 .evidence-section[data-presentation='scoped']
   .evidence-photo[data-compact='true']:not([data-expanded='true']) {
-  grid-template-columns: 64px;
-  width: 64px;
+  grid-template-columns: minmax(0, max-content);
+  width: max-content;
+  max-width: 100%;
   row-gap: var(--space-1);
 }
 .evidence-section[data-presentation='scoped']
@@ -595,10 +620,13 @@ button.thumb-image {
 .evidence-section[data-presentation='scoped']
   .evidence-photo[data-compact='true']:not([data-expanded='true'])
   .evidence-actions[data-compact='true']
-  button {
-  width: 100%;
-  min-width: 44px;
-  min-height: 44px;
+  button.evidence-photo-modify {
+  box-sizing: border-box;
+  width: auto;
+  min-width: var(--touch-target);
+  min-height: var(--touch-target);
+  padding-inline: var(--space-2);
+  white-space: nowrap;
 }
 
 /* 載入狀態用共用提示覆蓋尚未繪製的 canvas，避免黑框被誤認為照片。 */

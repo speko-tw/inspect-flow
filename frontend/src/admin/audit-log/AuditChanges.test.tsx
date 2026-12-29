@@ -637,6 +637,34 @@ describe('#1196 白話區補齊業務欄位', () => {
     ])
   })
 
+  it('查驗單狀態用查驗單詞，一般事件保留通用狀態詞', () => {
+    const { unmount } = render(
+      <AuditChanges
+        lookup={lookup}
+        eventType="inspection_task.updated"
+        before={{ status: 'PENDING' }}
+        after={{ status: 'CANCELLED' }}
+      />,
+    )
+    expect(cells(screen.getByRole('row', { name: /狀態/ }))).toEqual([
+      '待填',
+      '已作廢',
+    ])
+    unmount()
+    render(
+      <AuditChanges
+        lookup={lookup}
+        eventType="project.status_changed"
+        before={{ status: 'PENDING' }}
+        after={{ status: 'CANCELLED' }}
+      />,
+    )
+    expect(cells(screen.getByRole('row', { name: /狀態/ }))).toEqual([
+      '待開始',
+      '已取消',
+    ])
+  })
+
   it('範本建議的狀態使用審核用語，退回原因原樣顯示', () => {
     render(
       <AuditChanges

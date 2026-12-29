@@ -22,7 +22,7 @@ const frontendRoot = path.resolve(
 
 afterEach(() => disableSheetsMock())
 
-describe('假資料開關', () => {
+describe('測試假資料注入', () => {
   it('開發與測試時可以切換，關掉後回到真實傳輸', async () => {
     expect(sheetsMockControls()).toBeNull()
     const controls = await enableSheetsMock({ role: 'manager' })
@@ -89,7 +89,8 @@ describe('假資料不進正式打包', () => {
     const code = await bundleCode('production')
     // 真實 client 在，證明打包不是空的。
     expect(code).toContain('Idempotency-Key')
-    expect(code).toContain('inspectflow.sheets.mock')
+    expect(code).not.toContain('inspectflow.sheets.mock')
+    expect(code).not.toContain('VITE_SHEETS_MOCK')
     // 假資料的識別字串、示範資料與引擎都不在。
     expect(code).not.toContain(MOCK_PROJECT_CODE)
     expect(code).not.toContain('示範廠機電工程')
