@@ -270,7 +270,31 @@ try {
     await tab(page, '查驗單')
     await page.getByRole('link', { name: '＋ 開查驗單' }).first().click()
     await page.getByRole('button', { name: '一次多張' }).click()
-    await page.getByRole('button', { name: '測試', exact: true }).click()
+    // URL 先切換；等多張共用設定就緒再選類型。
+    await page
+      .getByRole('heading', {
+        name: '共用設定（每列都可另選）',
+        exact: true,
+      })
+      .waitFor({ state: 'visible' })
+    await page.locator('#open-checklist_id .card-name').waitFor({
+      state: 'visible',
+    })
+    const testTypeButton = page.getByRole('button', {
+      name: '測試',
+      exact: true,
+    })
+    await testTypeButton.click()
+    await page.waitForFunction(() => {
+      const group = document.querySelector(
+        '[role="group"][aria-label="類型"]',
+      )
+      return [...(group?.querySelectorAll('button') ?? [])].some(
+        (button) =>
+          button.textContent?.trim().replace(/^✓\s*/, '') === '測試' &&
+          button.getAttribute('aria-pressed') === 'true',
+      )
+    })
     await page.getByLabel(/系統/).first().selectOption({ label: '給排水' })
     await selectChecklist(page, '測試', '給水管試壓檢查', 2)
     await page.getByLabel(/檢查表/).first().selectOption({ label: '給水管試壓檢查' })
