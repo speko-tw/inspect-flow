@@ -537,7 +537,10 @@ def test_a_photo_of_a_point_without_judgment_is_not_an_overview(env):
     assert _generate(env).status_code == 200
     overview, linked = _photo_details(env, 1), _photo_details(env, 2)
     assert (overview["涵蓋檢查項目"], overview.get("結果")) == ("總覽", None)
-    assert (linked["涵蓋檢查項目"], linked["結果"]) == ("1", "只記錄")
+    assert (linked["涵蓋檢查項目"], linked["結果"]) == (
+        "1 合成項次",
+        "只記錄",
+    )
 
 
 @pytest.mark.parametrize(
@@ -564,7 +567,7 @@ def test_a_shared_photo_keeps_each_judgment_in_point_order(
     _saved(env, rows)
     assert _generate(env).status_code == 200
     details = _photo_details(env, 1)
-    assert details["涵蓋檢查項目"] == "1、2"
+    assert details["涵蓋檢查項目"] == "1 合成項次、2 第 2 個項次"
     assert details["結果"] == text
     assert "總覽" not in details["結果"]
 
