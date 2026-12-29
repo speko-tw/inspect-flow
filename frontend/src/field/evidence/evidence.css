@@ -531,6 +531,11 @@ button.thumb-image {
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
 }
 
+.sheet-photo-first .evidence-photo-grid {
+  min-width: 0;
+  max-width: 100%;
+}
+
 .evidence-photo[data-compact='true'] {
   position: relative;
 }
@@ -600,8 +605,9 @@ button.thumb-image {
  */
 .evidence-section[data-presentation='scoped']
   .evidence-photo[data-compact='true']:not([data-expanded='true']) {
-  grid-template-columns: max-content;
+  grid-template-columns: minmax(0, max-content);
   width: max-content;
+  max-width: 100%;
   row-gap: var(--space-1);
 }
 .evidence-section[data-presentation='scoped']
