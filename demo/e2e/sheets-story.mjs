@@ -362,6 +362,8 @@ try {
 
   // ---------- 現場：兩個視窗同時改同一項（衝突） ----------
   const twoItems = manyNames[0]
+  let conflictedTaskId
+  let conflictedPointId
   await session('inspectorB')
   const goFill = async (page) => {
     await openFieldSheet(page, twoItems)
@@ -382,19 +384,121 @@ try {
     await page.getByRole('button', { name: '下一項' }).click()
     await page.getByText(/第 2／\d 項/).waitFor()
   })
-  await step('inspectorB', '同一項兩個視窗：B 用舊內容存 → 看到衝突說明', async (page) => {
-    await page.getByRole('button', { name: '下一項' }).click()
-    await shot(page, 'field-conflict')
-    await page.getByText(/剛才改過/).waitFor()
-    await noOverflow(page, '衝突畫面')
-  })
-  await step('inspectorB', '衝突：選「用我填的」後可以繼續', async (page) => {
-    await page.getByRole('button', { name: '用我填的' }).click()
-    await page.getByText(/剛才改過/).waitFor({ state: 'detached' })
-    await page.getByRole('button', { name: '下一項' }).click()
-    await page.getByText(/第 2／\d 項/).waitFor()
-    await shot(page, 'field-conflict-resolved')
-  })
+  await step(
+    'inspectorB',
+    '同一項兩個視窗：舊版存檔出現衝突',
+    async (page) => {
+      const conflictWrite = page.waitForResponse((response) => {
+        const url = new URL(response.url())
+        return (
+          response.request().method() === 'PUT' &&
+          /\/inspection-tasks\/[^/]+\/results\/[^/]+$/.test(
+            url.pathname,
+          )
+        )
+      })
+      await page.getByRole('button', { name: '下一項' }).click()
+      const response = await conflictWrite
+      assert.equal(response.status(), 409, '舊版本存檔應回報衝突')
+      const responsePath = new URL(response.url()).pathname.split('/')
+      conflictedTaskId = responsePath.at(-3)
+      conflictedPointId = responsePath.at(-1)
+      assert.ok(
+        conflictedTaskId && conflictedPointId,
+        '衝突回應需指向同一項',
+      )
+      const body = await response.json()
+      assert.ok(
+        body.current?.measurements?.some((item) => item.value === '1.2'),
+        '衝突回應應帶回先送出的 1.2',
+      )
+      assert.equal(
+        await page.getByLabel(/保壓壓力/).inputValue(),
+        '0.5',
+        '衝突後仍要保留本機輸入',
+      )
+      await page
+        .getByText(
+          '已讀取目前內容。你填的內容還在，' +
+            '請選一份再繼續。',
+        )
+        .waitFor()
+      const comparison = page.getByRole('group', {
+        name: '兩份填寫內容',
+      })
+      await comparison.waitFor({ state: 'visible' })
+      const comparisonText = await comparison.innerText()
+      assert.match(comparisonText, /1\.2/, '畫面應列出先送出的內容')
+      assert.match(comparisonText, /0\.5/, '畫面應保留本機輸入')
+      await page
+        .getByRole('button', { name: '用對方的' })
+        .waitFor({ state: 'visible' })
+      await page
+        .getByRole('button', { name: '用我填的' })
+        .waitFor({ state: 'visible' })
+      await shot(page, 'field-conflict')
+      await noOverflow(page, '衝突畫面')
+    },
+  )
+  await step(
+    'inspectorB',
+    '衝突：核對兩份內容並保存自己的結果',
+    async (page) => {
+      const resultPath = [
+        '/inspection-tasks',
+        conflictedTaskId,
+        'results',
+        conflictedPointId,
+      ].join('/')
+      const readbackPath = [
+        '/inspection-tasks',
+        conflictedTaskId,
+        'results',
+      ].join('/')
+      const savedResponse = page.waitForResponse((response) => {
+        const url = new URL(response.url())
+        return (
+          response.request().method() === 'PUT' &&
+          url.pathname.endsWith(resultPath)
+        )
+      })
+      const readbackResponse = page.waitForResponse((response) => {
+        const url = new URL(response.url())
+        return (
+          response.request().method() === 'GET' &&
+          url.pathname.endsWith(readbackPath)
+        )
+      })
+      await page.getByRole('button', { name: '用我填的' }).click()
+      const saved = await savedResponse
+      assert.equal(
+        saved.status(),
+        200,
+        '採用本機內容後應存成正式結果',
+      )
+      const savedBody = await saved.json()
+      assert.equal(savedBody.outcome, 'PASS')
+      assert.ok(
+        savedBody.measurements?.some((item) => item.value === '0.5'),
+        '正式結果應保存本機的 0.5',
+      )
+      const readback = await readbackResponse
+      assert.equal(readback.status(), 200, '正式結果應可重新讀取')
+      const resultSheet = await readback.json()
+      const savedPoint = resultSheet.items
+        .flatMap((group) => group.points)
+        .find((point) => point.point_id === conflictedPointId)
+      assert.ok(savedPoint?.result, '重新讀取後應有正式結果')
+      assert.equal(savedPoint.result.outcome, 'PASS')
+      assert.ok(
+        savedPoint.result.measurements.some((item) => item.value === '0.5'),
+        '重新讀取後應仍有正式結果 0.5',
+      )
+      await page.getByRole('button', { name: '下一項' }).click()
+      await page.getByText(/第 2／\d 項/).waitFor()
+      await shot(page, 'field-conflict-resolved')
+    },
+  )
 
   // ---------- 經理：缺失、概況、更正 ----------
   const manager = sessions.manager.page
