@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 
 import { useCurrentUser } from './useCurrentUser'
-import { Button, FormGroup } from '../components'
+import { Button } from '../components'
+import { SettingsFields } from './SettingsSection'
 import { HttpTimeoutError, httpErrorMessage, request } from '../http'
 import { SETTINGS_WRITE_TIMEOUT_MS } from './settingsWrite'
 import { Notice } from '../ui/Notice'
@@ -132,8 +133,8 @@ function SwitchRow({
 export default function OverdueMailSettings() {
   const { user } = useCurrentUser()
   return (
-    <FormGroup
-      title="逾期通知信"
+    <SettingsFields
+      title="通知設定"
       description="系統依排定時間寄一封彙整信，列出你負責專案裡已逾期的查驗單；一天最多一封，沒有逾期就不寄。"
     >
       <SwitchRow
@@ -148,6 +149,6 @@ export default function OverdueMailSettings() {
           path="/admin/mail/notification-settings"
         />
       )}
-    </FormGroup>
+    </SettingsFields>
   )
 }

@@ -141,6 +141,9 @@ describe('設定寫入期限與寄信結果不明', () => {
         kind === 'password' ? <MailPasswordChange /> : <AccountEmailSection />,
       )
       await act(async () => {})
+      if (kind === 'change') {
+        fireEvent.click(screen.getByRole('button', { name: '變更登入信箱' }))
+      }
       if (kind !== 'verify') {
         fireEvent.change(screen.getByLabelText(/目前密碼/), {
           target: { value: 'demo-pass' },

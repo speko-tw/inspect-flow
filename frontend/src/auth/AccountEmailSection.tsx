@@ -8,7 +8,8 @@ import { HttpTimeoutError } from '../http'
 
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 
-import { Button, FormField, FormGroup, Input } from '../components'
+import { Badge, Button, FormField, Input } from '../components'
+import { ConfirmBox } from '../ui/ConfirmBox'
 import { Notice } from '../ui/Notice'
 import {
   mailFlowErrorMessage,
@@ -56,10 +57,23 @@ export default function AccountEmailSection({
   const [changeMessage, setChangeMessage] = useState('')
   const [busy, setBusy] = useState(false)
   const [uncertain, setUncertain] = useState(false)
+  const [changeExpanded, setChangeExpanded] = useState(false)
+  const [confirmDiscard, setConfirmDiscard] = useState(false)
+  const triggerRef = useRef<HTMLButtonElement>(null)
+  const returnToTrigger = useRef(false)
   const inFlight = useRef(false)
   useEffect(() => {
     onDirtyChange(Boolean(password || newEmail.trim() !== submittedEmail))
   }, [password, newEmail, submittedEmail, onDirtyChange])
+
+  useEffect(() => {
+    if (changeExpanded) {
+      document.getElementById(EMAIL_ID)?.focus()
+    } else if (returnToTrigger.current) {
+      triggerRef.current?.focus()
+      returnToTrigger.current = false
+    }
+  }, [changeExpanded])
 
   useEffect(() => {
     if (!attempt) return
@@ -101,6 +115,29 @@ export default function AccountEmailSection({
         )
       }
     })
+  }
+
+  function closeChangeForm() {
+    setConfirmDiscard(false)
+    returnToTrigger.current = true
+    setChangeExpanded(false)
+  }
+
+  function requestCloseChangeForm() {
+    if (busy || uncertain) return
+    if (password || newEmail.trim() !== submittedEmail) {
+      setConfirmDiscard(true)
+      return
+    }
+    closeChangeForm()
+  }
+
+  function discardChangeDraft() {
+    setNewEmail(submittedEmail)
+    setPassword('')
+    setErrors({})
+    setChangeMessage('')
+    closeChangeForm()
   }
 
   async function submitChange(event: FormEvent<HTMLFormElement>) {
@@ -154,120 +191,183 @@ export default function AccountEmailSection({
   }
 
   return (
-    <section aria-labelledby="account-email-title">
-      <FormGroup
-        title="登入信箱"
-        description="登入、重設密碼與安全通知都會用這個信箱。"
-      >
-        {simulated ? (
-          <Notice variant="info" autoReveal={false}>
-            此環境不會寄出實際郵件：下面的操作只會記錄模擬結果，不會收到信，
-            信箱也不會真的變更。需要處理請找系統管理員。
-          </Notice>
-        ) : null}
-        <p id="account-email-title">
-          目前信箱：<strong>{user.email}</strong>（
-          {user.email_verified ? '已驗證' : '尚未驗證'}）
+    <section
+      aria-labelledby="account-email-heading"
+      className="personal-settings-email-section"
+    >
+      <h2 id="account-email-heading">登入信箱</h2>
+      <p className="personal-settings-email-lead">
+        登入、重設密碼與安全通知都會用這個信箱。
+      </p>
+      <div className="personal-settings-email-summary">
+        <p>
+          目前信箱：<strong>{user.email}</strong>
         </p>
+        <Badge variant={user.email_verified ? 'success' : 'warning'}>
+          {user.email_verified ? '已驗證' : '尚未驗證'}
+        </Badge>
+      </div>
+      <div className="personal-settings-actions">
         {!user.email_verified ? (
-          <>
-            <p>
-              未驗證的信箱收不到重設密碼等安全通知。按下按鈕後，到信箱點連結即可完成驗證。
-            </p>
-            <Button
-              type="button"
-              loading={busy}
-              disabled={uncertain}
-              onClick={sendVerification}
+          <Button
+            type="button"
+            variant={changeExpanded ? 'secondary' : 'primary'}
+            loading={busy}
+            disabled={uncertain}
+            onClick={sendVerification}
+          >
+            寄驗證信
+          </Button>
+        ) : null}
+        {!changeExpanded ? (
+          <Button
+            ref={triggerRef}
+            type="button"
+            variant={user.email_verified ? 'primary' : 'secondary'}
+            className="personal-settings-email-trigger"
+            onClick={() => setChangeExpanded(true)}
+          >
+            變更登入信箱
+          </Button>
+        ) : null}
+      </div>
+      {simulated ? (
+        <Notice variant="info" autoReveal={false}>
+          {'此環境不會寄出實際郵件：下面的操作只會記錄模擬結果，不會收到信，'}
+          {'信箱也不會真的變更。需要處理請找系統管理員。'}
+        </Notice>
+      ) : null}
+      {!user.email_verified ? (
+        <p className="personal-settings-email-hint">
+          未驗證的信箱收不到重設密碼等安全通知。按下「寄驗證信」後，到信箱點連結即可完成驗證。
+        </p>
+      ) : null}
+      {verifyMessage ? (
+        <Notice
+          variant={uncertain ? 'warning' : verifyFailed ? 'error' : 'info'}
+        >
+          {verifyMessage}
+        </Notice>
+      ) : null}
+      {user.pending_email ? (
+        <Notice variant="info" autoReveal={false}>
+          待確認的新信箱：{user.pending_email}
+          。請到新信箱開啟確認連結並輸入目前密碼；確認前仍用目前信箱登入。
+        </Notice>
+      ) : null}
+      {changeExpanded ? (
+        <form
+          className="personal-settings-email-form"
+          noValidate
+          onSubmit={(event) => void submitChange(event)}
+        >
+          <section
+            aria-labelledby="account-email-change-heading"
+            className="personal-settings-email-change"
+          >
+            <h3
+              className="personal-settings-email-change__title"
+              id="account-email-change-heading"
             >
-              寄驗證信
-            </Button>
-            {verifyMessage ? (
-              <Notice
-                variant={
-                  uncertain ? 'warning' : verifyFailed ? 'error' : 'info'
-                }
+              變更登入信箱
+            </h3>
+            <p className="personal-settings-email-change__lead">
+              新信箱要點連結確認後才會生效。
+            </p>
+            <FormField
+              label="新信箱"
+              id={EMAIL_ID}
+              required
+              error={errors.email}
+            >
+              {(control) => (
+                <Input
+                  {...control}
+                  type="email"
+                  required
+                  maxLength={254}
+                  autoComplete="email"
+                  value={newEmail}
+                  disabled={busy}
+                  onChange={(event) => {
+                    setNewEmail(event.target.value)
+                    if (errors.email && event.target.value.trim() !== '') {
+                      setErrors((current) => ({
+                        ...current,
+                        email: undefined,
+                      }))
+                    }
+                  }}
+                />
+              )}
+            </FormField>
+            <FormField
+              label="目前密碼"
+              id={PASSWORD_ID}
+              required
+              error={errors.password}
+            >
+              {(control) => (
+                <Input
+                  {...control}
+                  type="password"
+                  required
+                  autoComplete="current-password"
+                  value={password}
+                  disabled={busy}
+                  onChange={(event) => {
+                    setPassword(event.target.value)
+                    if (errors.password && event.target.value !== '') {
+                      setErrors((current) => ({
+                        ...current,
+                        password: undefined,
+                      }))
+                    }
+                  }}
+                />
+              )}
+            </FormField>
+            <div className="personal-settings-email-form__actions">
+              <Button
+                type="button"
+                aria-label="取消變更信箱"
+                disabled={busy || uncertain}
+                onClick={requestCloseChangeForm}
               >
-                {verifyMessage}
+                取消
+              </Button>
+              <Button
+                type="submit"
+                variant="primary"
+                loading={busy}
+                disabled={uncertain}
+              >
+                寄出確認信
+              </Button>
+            </div>
+            {errors.form ? (
+              <Notice variant={uncertain ? 'warning' : 'error'}>
+                {errors.form}
               </Notice>
             ) : null}
-          </>
-        ) : null}
-        {user.pending_email ? (
-          <Notice variant="info" autoReveal={false}>
-            待確認的新信箱：{user.pending_email}
-            。請到新信箱開啟確認連結並輸入目前密碼；確認前仍用目前信箱登入。
-          </Notice>
-        ) : null}
-      </FormGroup>
-      <form noValidate onSubmit={(event) => void submitChange(event)}>
-        <FormGroup
-          title="變更登入信箱"
-          description="新信箱要點連結確認後才會生效。"
+            {changeMessage ? (
+              <Notice variant="info">{changeMessage}</Notice>
+            ) : null}
+          </section>
+        </form>
+      ) : null}
+      {confirmDiscard ? (
+        <ConfirmBox
+          variant="danger"
+          title="捨棄未儲存的信箱變更？"
+          cancelLabel="繼續編輯"
+          confirmLabel="捨棄變更"
+          onCancel={() => setConfirmDiscard(false)}
+          onConfirm={discardChangeDraft}
         >
-          <FormField
-            label="新信箱"
-            id={EMAIL_ID}
-            required
-            error={errors.email}
-          >
-            {(control) => (
-              <Input
-                {...control}
-                type="email"
-                required
-                maxLength={254}
-                autoComplete="email"
-                value={newEmail}
-                disabled={busy}
-                onChange={(event) => {
-                  setNewEmail(event.target.value)
-                  if (errors.email && event.target.value.trim() !== '') {
-                    setErrors((current) => ({ ...current, email: undefined }))
-                  }
-                }}
-              />
-            )}
-          </FormField>
-          <FormField
-            label="目前密碼"
-            id={PASSWORD_ID}
-            required
-            error={errors.password}
-          >
-            {(control) => (
-              <Input
-                {...control}
-                type="password"
-                required
-                autoComplete="current-password"
-                value={password}
-                disabled={busy}
-                onChange={(event) => {
-                  setPassword(event.target.value)
-                  if (errors.password && event.target.value !== '') {
-                    setErrors((current) => ({
-                      ...current,
-                      password: undefined,
-                    }))
-                  }
-                }}
-              />
-            )}
-          </FormField>
-          <Button type="submit" loading={busy} disabled={uncertain}>
-            寄出確認信
-          </Button>
-          {errors.form ? (
-            <Notice variant={uncertain ? 'warning' : 'error'}>
-              {errors.form}
-            </Notice>
-          ) : null}
-          {changeMessage ? (
-            <Notice variant="info">{changeMessage}</Notice>
-          ) : null}
-        </FormGroup>
-      </form>
+          <p>尚未送出的新信箱或目前密碼會被清除。</p>
+        </ConfirmBox>
+      ) : null}
     </section>
   )
 }

@@ -178,6 +178,7 @@ export function PersonalContactsSettings({
               key={key}
               id={`personal-${key}`}
               label={label}
+              description="選填"
               error={fieldErrors[key]}
             >
               {(control) => (

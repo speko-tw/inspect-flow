@@ -135,6 +135,19 @@ it('將空白聯絡欄位清為 null，並套用契約長度上限', async () =>
   expect(screen.getByLabelText('分機一')).toHaveAttribute('maxLength', '64')
   expect(screen.getByLabelText('分機二')).toHaveAttribute('maxLength', '64')
   expect(responsibilities).toHaveAttribute('maxLength', '2000')
+  expect(screen.getAllByText('選填')).toHaveLength(6)
+  for (const field of [
+    mobile,
+    screen.getByLabelText('LINE ID'),
+    screen.getByLabelText('WeChat ID'),
+    screen.getByLabelText('分機一'),
+    screen.getByLabelText('分機二'),
+    responsibilities,
+  ]) {
+    const describedBy = field.getAttribute('aria-describedby')
+    expect(describedBy).toBeTruthy()
+    expect(document.getElementById(describedBy!)).toHaveTextContent('選填')
+  }
 
   fireEvent.change(mobile, { target: { value: '   ' } })
   fireEvent.change(responsibilities, { target: { value: '  ' } })
