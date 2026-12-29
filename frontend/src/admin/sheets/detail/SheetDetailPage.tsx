@@ -51,7 +51,7 @@ import {
 } from '../sheetFacts'
 import { isUncertainWrite, readError, sheetError } from '../resources'
 import '../sheets.css'
-import { useWideSheetLayout } from '../useWideSheetLayout'
+import { useWideSheetLayout } from '../../../ui/useWideSheetLayout'
 import SheetActionDialog from './SheetActionDialog'
 import ScrollHint from './ScrollHint'
 import { DONE, type Action } from './sheetActions'

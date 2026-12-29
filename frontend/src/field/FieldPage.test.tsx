@@ -102,7 +102,7 @@ describe('SHT-AC87、AC97 我的查驗單', () => {
     vi.mocked(fieldApi.get).mockResolvedValue(task)
     mountField(<FieldPage />, '/sheets?scope=all')
     expect(
-      await screen.findByText('有 4 張待填，點第一張開始填寫'),
+      await screen.findByText('有 4 張待填，選一張開始填寫'),
     ).toBeInTheDocument()
     expect(screen.queryByText(/填別人的會先問一次/)).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '由我來填' })).toBeNull()
@@ -900,4 +900,137 @@ it('進行中的篩選與單身狀態一致，仍送既有 INCOMPLETE 查詢', a
     ),
   )
   expect(screen.queryByRole('button', { name: '未完整，3 張' })).toBeNull()
+})
+
+it('引導自己選單，樓層篩選可收起', async () => {
+  const originalWidth = window.innerWidth
+  Object.defineProperty(window, 'innerWidth', {
+    configurable: true,
+    value: 375,
+  })
+  try {
+    mountField(<FieldPage />)
+    await screen.findByRole('heading', { name: '我的查驗單', level: 1 })
+    expect(screen.queryByText(/點第一張/)).not.toBeInTheDocument()
+    expect(screen.getByText(/選一張開始填寫/)).toBeInTheDocument()
+    const more = screen.getByText('查驗單篩選與搜尋').closest('details')
+    expect(more).not.toHaveAttribute('open')
+    expect(more).toContainElement(
+      screen.getByRole('searchbox', { hidden: true }),
+    )
+    expect(more).toContainElement(
+      screen.getByRole('button', { name: /待填，4 張/, hidden: true }),
+    )
+  } finally {
+    Object.defineProperty(window, 'innerWidth', {
+      configurable: true,
+      value: originalWidth,
+    })
+  }
+})
+
+it('手機篩選每次單擊只切換一次', async () => {
+  const user = userEvent.setup()
+  const originalWidth = window.innerWidth
+  Object.defineProperty(window, 'innerWidth', {
+    configurable: true,
+    value: 375,
+  })
+  try {
+    mountField(<FieldPage />)
+    const panel = await screen
+      .findByText(/查驗單篩選與搜尋/)
+      .then((item) => item.closest('details')!)
+    const summary = panel.querySelector('summary')!
+    for (let cycle = 0; cycle < 3; cycle += 1) {
+      await user.click(summary)
+      await waitFor(() => expect(panel).toHaveAttribute('open'))
+      await user.click(summary)
+      await waitFor(() => expect(panel).not.toHaveAttribute('open'))
+    }
+  } finally {
+    Object.defineProperty(window, 'innerWidth', {
+      configurable: true,
+      value: originalWidth,
+    })
+  }
+})
+
+it('收合篩選列出條件並可清除', async () => {
+  const originalWidth = window.innerWidth
+  Object.defineProperty(window, 'innerWidth', {
+    configurable: true,
+    value: 375,
+  })
+  try {
+    const { router } = mountField(
+      <FieldPage />,
+      '/sheets?floor=2F&q=管&view=INCOMPLETE',
+    )
+    await screen.findByRole('heading', { name: '我的查驗單', level: 1 })
+    const panel = screen.getByText(/查驗單篩選與搜尋/).closest('details')!
+    const summary = panel.querySelector('summary')!
+    expect(summary).toHaveTextContent('2F')
+    expect(summary).toHaveTextContent('關鍵字：管')
+    expect(summary).toHaveTextContent('進行中')
+    fireEvent.click(screen.getByRole('button', { name: '清除查驗單篩選' }))
+    await waitFor(() => expect(router.state.location.search).toBe(''))
+  } finally {
+    Object.defineProperty(window, 'innerWidth', {
+      configurable: true,
+      value: originalWidth,
+    })
+  }
+})
+
+it('清除查詢後保留全部人員範圍並隱藏無效清除按鈕', async () => {
+  const { router } = mountField(<FieldPage />, '/sheets?scope=all&q=DEMO')
+  await screen.findByRole('heading', { name: '全部查驗單', level: 1 })
+  const summary = screen.getByText(/查驗單篩選與搜尋/)
+  expect(summary).toHaveTextContent('全部人員')
+  expect(summary).toHaveTextContent('關鍵字：DEMO')
+
+  fireEvent.click(screen.getByRole('button', { name: '清除查驗單篩選' }))
+
+  await waitFor(() => expect(router.state.location.search).toBe('?scope=all'))
+  expect(summary).toHaveTextContent('全部人員')
+  expect(
+    screen.queryByRole('button', { name: '清除查驗單篩選' }),
+  ).not.toBeInTheDocument()
+})
+
+it('回到現場清單時保留篩選面板展開狀態與捲動位置', async () => {
+  const user = userEvent.setup()
+  const originalWidth = window.innerWidth
+  Object.defineProperty(window, 'innerWidth', {
+    configurable: true,
+    value: 375,
+  })
+  const scroll = vi.spyOn(window, 'scrollTo').mockImplementation(() => {})
+  try {
+    const { router } = mountField(<FieldPage />)
+    const card = await screen.findByRole('link', { name: /DEMO 查驗單/ })
+    const panel = screen.getByText('查驗單篩選與搜尋').closest('details')!
+    expect(panel).not.toHaveAttribute('open')
+    await user.click(panel.querySelector('summary')!)
+    await waitFor(() => expect(panel).toHaveAttribute('open'))
+    Object.defineProperty(window, 'scrollY', {
+      configurable: true,
+      value: 420,
+    })
+    fireEvent.click(card)
+    await screen.findByRole('link', { name: '返回我的查驗單' })
+    await act(async () => router.navigate(-1))
+    await screen.findByRole('link', { name: /DEMO 查驗單/ })
+    const returnedPanel = screen
+      .getByText('查驗單篩選與搜尋')
+      .closest('details')!
+    expect(returnedPanel).toHaveAttribute('open')
+    await waitFor(() => expect(scroll).toHaveBeenCalledWith(0, 420))
+  } finally {
+    Object.defineProperty(window, 'innerWidth', {
+      configurable: true,
+      value: originalWidth,
+    })
+  }
 })

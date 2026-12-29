@@ -235,7 +235,11 @@ export function OpenResult({
           回查驗單清單
         </Link>
       </div>
-      <BottomBar aria-label="開單結果操作" note={`已建立 ${result.count} 張`}>
+      <BottomBar
+        desktopSticky
+        aria-label="開單結果操作"
+        note={`已建立 ${result.count} 張`}
+      >
         {canUndo && !draft && (
           <Button
             variant="danger"
