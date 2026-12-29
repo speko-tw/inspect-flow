@@ -757,7 +757,7 @@
 }
 ```
 
-  兩種 `state` 都需 `note` 非空（缺少 422 `/note`＝`field.required`）；`IMPROVED` 另需至少一個 `photo_ids`（須是本缺失、`evidence.deficiency_id` 相符且尚未綁定的改善照片），缺少 422 `deficiency.photo_required`，`fields` 以 `/photo_ids`＝`field.required` 定位；`method` 不符類型 422 `deficiency.method_not_allowed`，以 `/method`＝`field.invalid` 定位；單不是 `COMPLETED` 409 `inspection_result.task_locked`；呼叫者只有查核人員權限卻送 `IMPROVED` 403。成功 201 回新增的紀錄；**必須**帶 `Idempotency-Key`：同鍵同內容回 200 與原回應（不重複登記），同鍵不同內容 409 `deficiency.idempotency_conflict`；`(deficiency_id, upload_key)` 唯一鍵的衝突在鎖內轉為上述回放，不得 500。
+  兩種 `state` 都需 `note` 非空（缺少 422 `/note`＝`field.required`）；`IMPROVED` 另需至少一個 `photo_ids`（須是本缺失、`evidence.deficiency_id` 相符且尚未綁定的改善照片），缺少 422 `deficiency.photo_required`，`fields` 以 `/photo_ids`＝`field.required` 定位；`method` 不符類型 422 `deficiency.method_not_allowed`，以 `/method`＝`field.invalid` 定位；單不是 `COMPLETED` 409 `inspection_result.task_locked`；呼叫者只有查核人員權限卻送 `IMPROVED` 403。成功 201 回新增的紀錄；**必須**帶 `Idempotency-Key`：同鍵同內容且同一登入者回 200 與原回應（不重複登記），同鍵不同內容或不同登入者 409 `deficiency.idempotency_conflict`（協調者判斷，非負責人裁定，與照片上傳入口一致）；`(deficiency_id, upload_key)` 唯一鍵的衝突在鎖內轉為上述回放，不得 500。
 - `POST …/follow-up-photos`：沿用現有 multipart 照片上傳契約與冪等（`capture_source`、`Idempotency-Key`）；照片存入時寫 `evidence.deficiency_id`（`follow_up_id` 尚空），登記改善時以 `photo_ids` 綁到新的 `follow_up_id`；`photo_ids` 必須是本缺失的、尚未綁定的照片。未完成登記而留下的未綁定改善照片依 FEV-R10 保留，不做自動清除；由既有唯讀盤點列出。
 
 ### 檢查表套用
