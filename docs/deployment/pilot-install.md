@@ -874,7 +874,14 @@ persist_restore_compose_files() {
   set_env_key() {
     local key="$1" value="$2"
     if operator_run .env grep -q "^${key}=" .env; then
-      operator_run .env sed -i "s|^${key}=.*|${key}=${value}|" .env
+      case "$(uname -s)" in
+        Darwin)
+          operator_run .env sed -i '' "s|^${key}=.*|${key}=${value}|" .env
+          ;;
+        *)
+          operator_run .env sed -i "s|^${key}=.*|${key}=${value}|" .env
+          ;;
+      esac
     else
       printf '%s=%s\n' "$key" "$value" | \
         operator_run .env tee -a .env >/dev/null
