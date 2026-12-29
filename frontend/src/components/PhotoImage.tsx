@@ -9,33 +9,58 @@ export const PHOTO_UNAVAILABLE_HINT = '請重新整理；仍不行請找系統�
 export const PHOTO_LOADING_TEXT = '載入照片中…'
 
 /**
- * 重試時加一個不影響後端判斷的參數，避免瀏覽器直接沿用剛失敗的結果。
- * 後端忽略未知的查詢參數；不改 API。
+ * 重試的請求網址。http(s)／相對網址加一個後端會忽略的 `_retry` 參數
+ * （放在 # 片段之前），避免瀏覽器直接沿用剛失敗的結果；`blob:`、`data:`
+ * 不能改網址，網址原樣不動，改由呼叫端重新掛載 `<img>` 或重新建立
+ * `Image` 來重試。不改 API。
  */
 export function withRetry(src: string, attempt: number): string {
-  if (attempt === 0) return src
-  return `${src}${src.includes('?') ? '&' : '?'}_retry=${attempt}`
+  if (attempt === 0 || /^(blob|data):/i.test(src)) return src
+  const hashAt = src.indexOf('#')
+  const base = hashAt === -1 ? src : src.slice(0, hashAt)
+  const fragment = hashAt === -1 ? '' : src.slice(hashAt)
+  return `${base}${base.includes('?') ? '&' : '?'}_retry=${attempt}${fragment}`
 }
 
 /**
- * 追蹤一張 `<img>` 的讀取狀態：讀取中、已載入、讀不到，並提供重試。
- * 換 `src` 就回到讀取中，過期的事件不會覆蓋新來源的狀態。
+ * 一張照片的讀取生命週期：每換一次來源就是新的一輪（含 A→B→A 換回
+ * 原來源），重試次數歸零，舊一輪的結果與事件都不再套用。
+ * `token` 每輪每次重試都不同，可當作 `<img>` 的 key 與結果的比對。
  */
+export function usePhotoAttempt(src: string) {
+  const [life, setLife] = useState({ src, epoch: 0, attempt: 0 })
+  let current = life
+  if (life.src !== src) {
+    current = { src, epoch: life.epoch + 1, attempt: 0 }
+    setLife(current)
+  }
+  return {
+    attempt: current.attempt,
+    requestSrc: withRetry(src, current.attempt),
+    token: `${current.epoch}:${current.attempt}`,
+    retry: () =>
+      setLife((prev) =>
+        prev.src === src ? { ...prev, attempt: prev.attempt + 1 } : prev,
+      ),
+  }
+}
+
+/** 追蹤一張 `<img>` 的讀取狀態：讀取中、已載入、讀不到，並提供重試。 */
 export function usePhotoLoad(src: string) {
-  const [retry, setRetry] = useState({ src, attempt: 0 })
-  const attempt = retry.src === src ? retry.attempt : 0
-  const key = `${attempt}|${src}`
+  const life = usePhotoAttempt(src)
+  const { token } = life
   const [result, setResult] = useState<{
-    key: string
+    token: string
     state: 'loaded' | 'error'
   } | null>(null)
-  const state = result?.key === key ? result.state : 'loading'
   return {
-    state,
-    src: withRetry(src, attempt),
-    onLoad: () => setResult({ key, state: 'loaded' }),
-    onError: () => setResult({ key, state: 'error' }),
-    retry: () => setRetry({ src, attempt: attempt + 1 }),
+    state: result?.token === token ? result.state : ('loading' as const),
+    src: life.requestSrc,
+    /** 當作 `<img key>`：重試時重新掛載，blob／data 網址也會重新讀。 */
+    imgKey: token,
+    onLoad: () => setResult({ token, state: 'loaded' }),
+    onError: () => setResult({ token, state: 'error' }),
+    retry: life.retry,
   }
 }
 
@@ -95,31 +120,46 @@ export function PhotoUnavailableHint({ id }: { id: string }) {
 
 /**
  * 一般大小照片讀不到時取代破圖：說明、簡短做法與重試鈕。
- * 外層已是按鈕（不能再放按鈕）時傳 `interactive={false}`，只顯示說明。
+ * 外層已是按鈕（不能再放按鈕或 div）時傳 `interactive={false}`：只輸出
+ * 行內元素、沒有重試鈕與 group；外層用 `aria-describedby` 指向
+ * `messageId` 讀出原因。
  */
 export function PhotoUnavailable({
   alt,
   interactive = true,
+  messageId,
   onRetry,
 }: {
   alt: string
   interactive?: boolean
+  messageId?: string
   onRetry: () => void
 }) {
+  if (!interactive) {
+    return (
+      <span
+        className="photo-unavailable photo-unavailable-block"
+        id={messageId}
+      >
+        <PhotoMissingIcon />
+        <strong>{PHOTO_UNAVAILABLE_TITLE}</strong>
+        <span>{PHOTO_UNAVAILABLE_HINT}</span>
+      </span>
+    )
+  }
   return (
     <div
       aria-label={`${PHOTO_UNAVAILABLE_TITLE}：${alt}`}
       className="photo-unavailable photo-unavailable-block"
+      id={messageId}
       role="group"
     >
       <PhotoMissingIcon />
       <strong>{PHOTO_UNAVAILABLE_TITLE}</strong>
       <span>{PHOTO_UNAVAILABLE_HINT}</span>
-      {interactive && (
-        <Button onClick={onRetry} type="button" variant="secondary">
-          重試
-        </Button>
-      )}
+      <Button onClick={onRetry} type="button" variant="secondary">
+        重試
+      </Button>
     </div>
   )
 }
@@ -131,6 +171,7 @@ export function PhotoUnavailable({
 export function PhotoImage({
   alt,
   interactive = true,
+  messageId,
   src,
   ...rest
 }: Omit<ImgHTMLAttributes<HTMLImageElement>, 'onError' | 'onLoad'> & {
@@ -138,6 +179,8 @@ export function PhotoImage({
   alt: string
   /** 外層已是按鈕時設為 false，讀不到時不放重試鈕。 */
   interactive?: boolean
+  /** 讀不到說明的 id，外層按鈕可用 `aria-describedby` 指向它。 */
+  messageId?: string
 }) {
   const load = usePhotoLoad(src)
   if (load.state === 'error') {
@@ -145,21 +188,26 @@ export function PhotoImage({
       <PhotoUnavailable
         alt={alt}
         interactive={interactive}
+        messageId={messageId}
         onRetry={load.retry}
       />
     )
   }
   return (
     // 外框只在讀取中蓋一層提示，不推動版面；圖片的版面樣式照舊。
-    <span className="photo-image" data-state={load.state}>
+    // 讀取中用可讀文字加 aria-busy，不用 aria-live，清單多張時不逐張朗讀。
+    <span
+      aria-busy={load.state === 'loading'}
+      className="photo-image"
+      data-state={load.state}
+    >
       {load.state === 'loading' && (
-        <span aria-hidden="true" className="photo-loading-label">
-          {PHOTO_LOADING_TEXT}
-        </span>
+        <span className="photo-loading-label">{PHOTO_LOADING_TEXT}</span>
       )}
       <img
         {...rest}
         alt={alt}
+        key={load.imgKey}
         onError={load.onError}
         onLoad={load.onLoad}
         src={load.src}

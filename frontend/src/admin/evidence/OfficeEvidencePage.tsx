@@ -724,6 +724,7 @@ function OfficeEvidenceContent({
                         <div className="office-comparison office-comparison-tab">
                           <figure>
                             <button
+                              aria-describedby={`photo-unavailable-${photo.id}`}
                               aria-label={`查看大圖，${photoIdentity(photo)}`}
                               className="office-photo-thumb"
                               onClick={(event) => {
@@ -735,6 +736,7 @@ function OfficeEvidenceContent({
                               <PhotoImage
                                 alt={`內業版，${photoIdentity(photo)}`}
                                 interactive={false}
+                                messageId={`photo-unavailable-${photo.id}`}
                                 src={officeImageUrl(
                                   taskId,
                                   photo.id,

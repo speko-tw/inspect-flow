@@ -26,16 +26,18 @@ export function Thumb({
 }) {
   const load = usePhotoLoad(src)
   const hintId = useId()
+  const loadingId = useId()
   const failed = load.state === 'error'
   const image = (
     <>
       {load.state === 'loading' && (
-        <span aria-hidden="true" className="photo-loading-face">
+        <span className="photo-loading-face" id={loadingId}>
           {PHOTO_LOADING_TEXT}
         </span>
       )}
       <img
         alt={alt}
+        key={load.imgKey}
         loading="lazy"
         onError={load.onError}
         onLoad={load.onLoad}
@@ -59,11 +61,14 @@ export function Thumb({
           className="thumb-image"
           onClick={onOpen}
           aria-label={`看原比例：${alt}`}
+          aria-describedby={load.state === 'loading' ? loadingId : undefined}
         >
           {image}
         </button>
       ) : (
-        <div className="thumb-image">{image}</div>
+        <div aria-busy={load.state === 'loading'} className="thumb-image">
+          {image}
+        </div>
       )}
       {failed && <PhotoUnavailableHint id={hintId} />}
       {caption && <figcaption>{caption}</figcaption>}

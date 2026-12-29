@@ -3,7 +3,7 @@ import { useEffect, useId, useRef, useState } from 'react'
 import {
   PhotoRetryFace,
   PhotoUnavailableHint,
-  withRetry,
+  usePhotoAttempt,
 } from '../../components/PhotoImage'
 import { drawLabelLayer } from './labelLayer'
 import type { LayerLabels, LayerRender, StoredLayer } from './types'
@@ -50,17 +50,15 @@ export function PhotoThumb({
     size === 'preview' ? { aspectRatio: `${width} / ${height}` } : undefined
   const canvas = useRef<HTMLCanvasElement | null>(null)
   const statusId = useId()
+  // 每次換來源（含 A→B→A）都是新的一輪，重試次數歸零、舊結果作廢；
+  // 重試時 http(s) 網址帶 `_retry`，blob／data 網址不變、重新建立 Image。
+  const { requestSrc, token, retry } = usePhotoAttempt(src)
   const [loaded, setLoaded] = useState<{
-    src: string
+    token: string
     mode: 'canvas' | 'plain' | 'error'
   } | null>(null)
-  // 重試只改實際請求的網址（`_retry`），不動 `src`；換來源就重新計數。
-  const [retried, setRetried] = useState({ src, attempt: 0 })
-  const attempt = retried.src === src ? retried.attempt : 0
-  const requestSrc = withRetry(src, attempt)
-  // 換來源或重試即離開舊的錯誤狀態；畫布始終掛載，下一次 effect 才有載入目標。
-  const mode = loaded?.src === requestSrc ? loaded.mode : 'loading'
-  const retry = () => setRetried({ src, attempt: attempt + 1 })
+  // 畫布始終掛載，下一次 effect 才有載入目標。
+  const mode = loaded?.token === token ? loaded.mode : 'loading'
 
   useEffect(() => {
     const target = canvas.current
@@ -71,10 +69,10 @@ export function PhotoThumb({
       if (!active) return
       const ctx = target.getContext('2d')
       if (!ctx) {
-        setLoaded({ src: requestSrc, mode: 'plain' })
+        setLoaded({ token, mode: 'plain' })
         return
       }
-      setLoaded({ src: requestSrc, mode: 'canvas' })
+      setLoaded({ token, mode: 'canvas' })
       target.width = image.naturalWidth
       target.height = image.naturalHeight
       ctx.drawImage(image, 0, 0)
@@ -93,7 +91,7 @@ export function PhotoThumb({
       }
     }
     image.onerror = () => {
-      if (active) setLoaded({ src: requestSrc, mode: 'error' })
+      if (active) setLoaded({ token, mode: 'error' })
     }
     image.src = requestSrc
     return () => {
@@ -101,7 +99,7 @@ export function PhotoThumb({
       image.onload = null
       image.onerror = null
     }
-  }, [labels, layer, requestSrc, render, timezone, width, height])
+  }, [labels, layer, requestSrc, token, render, timezone, width, height])
 
   const content = (
     <>
@@ -144,8 +142,9 @@ export function PhotoThumb({
       {mode === 'plain' && (
         <img
           alt={alt}
+          key={token}
           className="evidence-thumb"
-          onError={() => setLoaded({ src: requestSrc, mode: 'error' })}
+          onError={() => setLoaded({ token, mode: 'error' })}
           src={requestSrc}
         />
       )}
