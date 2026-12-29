@@ -56,10 +56,16 @@ async function session(who) {
   await page.goto(base)
   await page.getByLabel('帳號名稱或 Email').fill(user)
   await page.getByLabel('密碼', { exact: true }).fill(password)
+  const passwordInput = page.getByLabel('密碼', { exact: true })
+  assert.equal(
+    await passwordInput.getAttribute('type'),
+    'password',
+    '登入密碼欄位必須使用 password 型別',
+  )
   const visibleLoginText = await page.locator('body').innerText()
   assert.ok(
     !visibleLoginText.includes(password),
-    '登入畫面不得顯示輸入的臨時密碼文字',
+    '登入畫面的可見文字不得包含輸入的密碼',
   )
   await page.getByRole('button', { name: '登入', exact: true }).click()
   await page.getByLabel('帳號名稱或 Email').waitFor({ state: 'detached' })

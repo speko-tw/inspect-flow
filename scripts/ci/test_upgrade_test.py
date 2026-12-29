@@ -77,12 +77,12 @@ class UpgradeTests(unittest.TestCase):
             config = runner.temp / "new.json"
             config.write_text("{}")
             revision = "a" * 40
-            runner.expected_images[config] = "doc7:candidate"
+            runner.expected_images[config] = "inspectflow:candidate"
             runner.expected_revisions[config] = revision
             replies = [
                 subprocess.CompletedProcess([], 0, "sha256:image-id\n", ""),
                 subprocess.CompletedProcess(
-                    [], 0, "sha256:image-id|doc7:candidate", ""
+                    [], 0, "sha256:image-id|inspectflow:candidate", ""
                 ),
                 subprocess.CompletedProcess([], 0, "[]\n", ""),
             ]
@@ -110,12 +110,12 @@ class UpgradeTests(unittest.TestCase):
             runner = Runner(Path(directory))
             config = runner.temp / "old.json"
             config.write_text("{}")
-            runner.expected_images[config] = "doc7:old"
+            runner.expected_images[config] = "inspectflow:previous"
             runner.expected_revisions[config] = "b" * 40
             replies = [
                 subprocess.CompletedProcess([], 0, "sha256:expected\n", ""),
                 subprocess.CompletedProcess(
-                    [], 0, "sha256:other|doc7:old|[]", ""
+                    [], 0, "sha256:other|inspectflow:previous|[]", ""
                 ),
             ]
             with (
