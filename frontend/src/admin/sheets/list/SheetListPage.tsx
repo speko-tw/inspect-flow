@@ -50,12 +50,7 @@ import {
   PENDING_LABEL,
   VOIDED_LABEL,
 } from '../sheetFacts'
-import {
-  isUncertainWrite,
-  readError,
-  sheetError,
-  sheetsReady,
-} from '../resources'
+import { isUncertainWrite, readError, sheetError } from '../resources'
 import '../sheets.css'
 import { listMemory, clearSheetListMemory, type ListData } from '../listMemory'
 
@@ -231,13 +226,10 @@ export default function SheetListPage({
     const filters = { ...query }
     delete filters.sort
     delete filters.limit
-    void sheetsReady
-      .then(() =>
-        Promise.allSettled([
-          sheetsApi.list(projectId, query),
-          sheetsApi.stats(projectId, filters),
-        ]),
-      )
+    void Promise.allSettled([
+      sheetsApi.list(projectId, query),
+      sheetsApi.stats(projectId, filters),
+    ])
       .then(([page, counts]) => {
         if (active) {
           if (page.status === 'rejected') {
@@ -293,32 +285,28 @@ export default function SheetListPage({
       }
     let active = true
     const loaded = rosterLoaded.current
-    void sheetsReady
-      .then(() =>
-        Promise.allSettled([
-          loaded.systems ? null : systemsApi.list(projectId),
-          loaded.zones ? null : zonesApi.list(projectId),
-          loaded.batches ? null : batchesApi.list(projectId),
-        ]),
-      )
-      .then(([systems, zones, batches]) => {
-        if (!active) return
-        const next: Partial<typeof options> = {}
-        if (systems.status === 'fulfilled' && systems.value) {
-          next.systems = systems.value.items
-          loaded.systems = true
-        }
-        if (zones.status === 'fulfilled' && zones.value) {
-          next.zones = zones.value.items
-          loaded.zones = true
-        }
-        if (batches.status === 'fulfilled' && batches.value) {
-          next.batches = batches.value.items
-          loaded.batches = true
-        }
-        setOptions((old) => ({ ...old, ...next }))
-        setRosterFailed(!(loaded.systems && loaded.zones && loaded.batches))
-      })
+    void Promise.allSettled([
+      loaded.systems ? null : systemsApi.list(projectId),
+      loaded.zones ? null : zonesApi.list(projectId),
+      loaded.batches ? null : batchesApi.list(projectId),
+    ]).then(([systems, zones, batches]) => {
+      if (!active) return
+      const next: Partial<typeof options> = {}
+      if (systems.status === 'fulfilled' && systems.value) {
+        next.systems = systems.value.items
+        loaded.systems = true
+      }
+      if (zones.status === 'fulfilled' && zones.value) {
+        next.zones = zones.value.items
+        loaded.zones = true
+      }
+      if (batches.status === 'fulfilled' && batches.value) {
+        next.batches = batches.value.items
+        loaded.batches = true
+      }
+      setOptions((old) => ({ ...old, ...next }))
+      setRosterFailed(!(loaded.systems && loaded.zones && loaded.batches))
+    })
     return () => {
       active = false
     }
@@ -386,13 +374,11 @@ export default function SheetListPage({
   useEffect(() => {
     if (!voidOpen) return
     let active = true
-    void sheetsReady
-      .then(() =>
-        sheetsApi.list(projectId, {
-          ...(JSON.parse(queryKey) as SheetListQuery),
-          view: 'VOIDED',
-        }),
-      )
+    void sheetsApi
+      .list(projectId, {
+        ...(JSON.parse(queryKey) as SheetListQuery),
+        view: 'VOIDED',
+      })
       .then((page) => {
         if (active) {
           setVoided(page.items)

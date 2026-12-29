@@ -5,7 +5,6 @@ import { describe, expect, it } from 'vitest'
 import {
   canAccessRoute,
   canManagePeople,
-  PLANNED_ROUTES,
   routeForPath,
   ROUTES,
 } from './routes'
@@ -404,7 +403,7 @@ it('舊的查核計畫與任務路徑已移除，不做轉址、不對應任何�
     expect(routeForPath(path), path).toBeUndefined()
 })
 
-describe('planned v0.8.0 routes', () => {
+describe('route table', () => {
   it('registers the intake quantities page with project access', () => {
     expect(routeForPath('/projects/demo/intake-quantities')).toBe(
       ROUTES.projectIntakeQuantities,
@@ -412,18 +411,7 @@ describe('planned v0.8.0 routes', () => {
     expect(ROUTES.projectIntakeQuantities.permission).toBe('project-access')
   })
 
-  it('stay out of ROUTES until their page is mounted', () => {
-    const mounted = new Set<string>(
-      Object.values(ROUTES).map((route) => route.path),
-    )
-    for (const [name, route] of Object.entries(PLANNED_ROUTES)) {
-      expect(mounted.has(route.path), name).toBe(false)
-      expect(Object.keys(ROUTES), name).not.toContain(name)
-    }
-  })
-
-  it('批次頁已啟用，不再留在規劃路由中', () => {
-    expect(PLANNED_ROUTES).not.toHaveProperty('projectBatches')
+  it('批次頁已掛載並使用正式路由', () => {
     expect(routeForPath('/projects/p1/batches')).toBe(ROUTES.projectBatches)
   })
 
@@ -443,10 +431,11 @@ describe('planned v0.8.0 routes', () => {
     }
   })
 
-  it('cover the remaining unmounted paths of the SHT route table', () => {
-    expect(Object.values(PLANNED_ROUTES).map((route) => route.path)).toEqual([
-      '/projects/:projectId/sheets/:sheetId/edit',
-    ])
+  it('查驗單內容在單張頁內修改，不保留獨立路由', () => {
+    expect(routeForPath('/projects/p1/sheets/s1/edit')).toBeUndefined()
+    expect(routeForPath('/projects/p1/sheets/s1')).toBe(
+      ROUTES.projectProgressTask,
+    )
   })
 
   it('old SHT-R95 paths are no longer declared', () => {

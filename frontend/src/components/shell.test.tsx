@@ -776,7 +776,7 @@ describe('Notice warning', () => {
 })
 
 describe('查驗單狀態徽章', () => {
-  it('新表的用語與顏色：待填外框、缺失待處理橙黃、逾期紅、作廢灰；舊表不被改動', () => {
+  it('查驗單狀態沿用唯一對照：待填外框、缺失待處理橙黃、逾期紅、作廢灰', () => {
     expect(SHEET_STATUS_BADGES.PENDING).toEqual({
       label: '待填',
       variant: 'outline',
@@ -791,7 +791,7 @@ describe('查驗單狀態徽章', () => {
       label: '已作廢',
       variant: 'neutral',
     })
-    expect(STATUS_BADGES.PENDING.label).toBe('待開始')
+    expect(STATUS_BADGES).not.toHaveProperty('PENDING')
     expect(STATUS_BADGES.CANCELLED.label).toBe('已取消')
   })
 

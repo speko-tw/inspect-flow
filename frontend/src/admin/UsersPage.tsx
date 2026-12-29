@@ -26,8 +26,11 @@ import { ConfirmBox } from '../ui/ConfirmBox'
 import { BatchActionBar } from '../ui/BatchActionBar'
 import { Notice } from '../ui/Notice'
 import { Form, FormError, FormSubmitButton } from '../ui/Form'
-import { STATUS_BADGES, type BadgeStatus } from '../ui/statusBadge'
-import { activeStatus } from '../ui/statusBadge'
+import {
+  activeStatus,
+  SHEET_STATUS_BADGES,
+  type SheetBadgeStatus,
+} from '../ui/statusBadge'
 import { useSubmitGuard } from '../ui/submitGuard'
 import { UnsavedLeaveBox } from '../ui/navigation'
 import * as navigationGuard from '../ui/navigation'
@@ -2184,8 +2187,8 @@ function RestoreChoices({
                     type="checkbox"
                   />
                   {task.name}（
-                  {STATUS_BADGES[task.status as BadgeStatus]?.label ??
-                    '未完成'}
+                  {SHEET_STATUS_BADGES[task.status as SheetBadgeStatus]
+                    ?.label ?? '未完成'}
                   ）
                 </label>
               ))}

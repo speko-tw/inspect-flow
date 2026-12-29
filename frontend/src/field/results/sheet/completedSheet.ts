@@ -15,7 +15,10 @@ function fieldsFor(
   }))
 }
 
-/** 完成後沿用受測的更正畫面，資料仍一律來自 SHT client。 */
+/**
+ * 完成後沿用既有 FieldResults 更正畫面，資料仍一律來自 SHT client。
+ * 保留 view-model 轉換，避免為新欄位 ID 重構受測的結果／更正流程。
+ */
 export async function completedResults(id: string): Promise<FieldResultTable> {
   const table = await resultsApi.list(id)
   return {

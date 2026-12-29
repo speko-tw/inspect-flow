@@ -3,8 +3,8 @@
 // 每個端點的方法、路徑、成功碼與是否需要冪等鍵都來自端點表（由後端
 // schema 產生），這裡不手寫路徑；畫面與任務只呼叫文末的具名函式。
 //
-// 傳輸可換：預設走 HTTP；開發時可換成記憶體內的假資料（見 index.ts），
-// 兩者共用 `Transport` 介面，所以畫面不需要知道背後是誰。
+// 傳輸預設走 HTTP；測試可透過 `setSheetsTransport` 注入記憶體內的
+// transport，畫面不需要知道背後的實作。
 
 import { withBasePath } from '../basePath'
 import { API_BASE, HttpError, SESSION_EXPIRED_EVENT } from '../http'

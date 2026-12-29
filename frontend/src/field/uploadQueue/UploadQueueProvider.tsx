@@ -38,10 +38,10 @@ import { countUploads, createUploadQueueStore } from './uploadQueueStore'
 const UploadQueueContext = createContext<UploadQueueStore | null>(null)
 
 /** 清單裡還有任何照片時，關閉分頁或重新整理要請瀏覽器提醒。 */
-function useUnloadWarning(store: UploadQueueStore | null) {
+function useUnloadWarning(store: UploadQueueStore) {
   const hasEntries = useSyncExternalStore(
-    store ? store.subscribe : noopSubscribe,
-    () => (store ? store.getSnapshot().length > 0 : false),
+    store.subscribe,
+    () => store.getSnapshot().length > 0,
   )
   useEffect(() => {
     if (!hasEntries) return
@@ -121,17 +121,9 @@ export function UploadQueueUser({ children }: { children: ReactNode }) {
   return children
 }
 
-/** 沒有 provider（單元測試、獨立嵌入）時，退回元件自己的一份佇列。 */
+/** 取得由應用程式根 provider 管理的上傳佇列。 */
 function useStore(): UploadQueueStore {
-  const shared = useContext(UploadQueueContext)
-  const [local] = useState(() => (shared ? null : createUploadQueueStore()))
-  useEffect(() => {
-    if (!local) return
-    local.open()
-    return () => local.close()
-  }, [local])
-  useUnloadWarning(local)
-  const store = shared ?? local
+  const store = useContext(UploadQueueContext)
   if (!store) throw new Error('upload queue store is missing')
   return store
 }

@@ -1,5 +1,6 @@
 import { RELATED_COMPANY_ROLES } from '../projects/projectCompaniesApi'
 import permissionCodeContract from '../../permissionCodeContract'
+import { SHEET_STATUS_BADGES } from '../../ui/statusBadge'
 
 // T13：只解讀事件目錄的常用欄位；不猜不認得的識別碼或歷史名稱。
 const FIELD_LABELS: Record<string, string> = {
@@ -149,6 +150,10 @@ const SUGGESTION_STATUS_LABELS: Record<string, string> = {
   RETURNED: '退回',
   APPROVED: '已核准',
   WITHDRAWN: '已撤回',
+}
+const INSPECTION_TASK_STATUS_LABELS: Record<string, string> = {
+  PENDING: SHEET_STATUS_BADGES.PENDING.label,
+  CANCELLED: SHEET_STATUS_BADGES.VOIDED.label,
 }
 const SOURCE_TYPE_LABELS: Record<string, string> = {
   item: '範本項目',
@@ -377,6 +382,9 @@ function readable(
     return Number.isNaN(time.getTime()) ? null : time.toLocaleString('zh-TW')
   }
   if (field === 'source_type') return SOURCE_TYPE_LABELS[value] ?? null
+  if (field === 'status' && eventType?.startsWith('inspection_task.')) {
+    return INSPECTION_TASK_STATUS_LABELS[value] ?? VALUE_LABELS[value] ?? null
+  }
   if (field === 'status' && eventType?.startsWith('template_suggestion.')) {
     return SUGGESTION_STATUS_LABELS[value] ?? null
   }

@@ -4,6 +4,7 @@ import { beforeAll, beforeEach, expect, it, vi } from 'vitest'
 import { uploadPhoto } from './evidenceApi'
 import { uploadRequest, uploadedPhoto } from './testFixtures'
 import { useUploadQueue } from './useUploadQueue'
+import { UploadQueueRoot } from '../uploadQueue/UploadQueueProvider'
 
 vi.mock('./evidenceApi', () => ({ uploadPhoto: vi.fn() }))
 
@@ -26,8 +27,15 @@ it('#1249 最多同時上傳兩張，重送不重複啟動，依序釋放名額'
       }),
   )
   const success = vi.fn()
-  const { result, unmount } = renderHook(() =>
-    useUploadQueue('task-1', success),
+  const { result, unmount } = renderHook(
+    () => useUploadQueue('task-1', success),
+    {
+      wrapper: ({ children }) => (
+        <UploadQueueRoot currentUserId={async () => 'user-1'}>
+          {children}
+        </UploadQueueRoot>
+      ),
+    },
   )
   act(() => {
     for (let index = 0; index < 24; index++) {

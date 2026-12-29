@@ -9,14 +9,10 @@ from fastapi import APIRouter, Depends, Request
 from pydantic import (
     BaseModel,
     ConfigDict,
-    Field,
 )
 from sqlalchemy.orm import Session
 
 from app.api.errors import APIError, ErrorCode
-from app.api.limits import (
-    PLANNING_NAME_MAX,
-)
 from app.auth.access import (
     require_login_access,
 )
@@ -24,10 +20,12 @@ from app.auth.dependencies import get_db, require_login
 from app.models import (
     InspectionTask,
     Project,
-    ProjectZone,
     User,
 )
 from app.services.access_summary import has_project_office_access
+from app.services.inspection_planning_task_queries import (
+    get_inspection_task,
+)
 from app.services.permissions import (
     calculate_effective_access,
 )
@@ -50,16 +48,6 @@ class StrictBody(BaseModel):
     """拒絕多餘欄位，避免客戶端誤以為可直接修改狀態。"""
 
     model_config = ConfigDict(extra="forbid")
-
-
-class NameBody(StrictBody):
-    """承載分區名稱，由服務層驗證領域限制。"""
-
-    # 與 ``app.template_structure.NameBody`` 同名，OpenAPI 的 schema 名稱
-    # 由模組路徑區分；沿用拆檔前的路徑，名稱才不會變（零行為變更）。
-    __module__ = "app.api.v1.inspection_planning"
-
-    name: str = Field(max_length=PLANNING_NAME_MAX)
 
 
 def _call(function, *args, **kwargs):
@@ -207,13 +195,18 @@ def _task_read_permission():
     return check
 
 
-def _zone(db: Session, zone_id: UUID | None) -> dict[str, Any] | None:
-    if zone_id is None:
-        return None
-    zone = db.get(ProjectZone, zone_id)
-    return {"id": zone.id, "name": zone.name} if zone else None
-
-
 def _project_exists(db: Session, project_id: UUID) -> None:
     if db.get(Project, project_id) is None:
         raise APIError(ErrorCode.RESOURCE_NOT_FOUND, 404)
+
+
+def _person(user: User) -> dict[str, Any]:
+    return {"id": user.id, "username": user.username, "name_zh": user.name_zh}
+
+
+def _one_task(db: Session, task_id: UUID) -> InspectionTask:
+    task = db.get(InspectionTask, task_id)
+    if task is None:
+        _call(get_inspection_task, db, task_id=task_id)
+        raise APIError(ErrorCode.RESOURCE_NOT_FOUND, 404)
+    return task
