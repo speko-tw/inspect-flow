@@ -2177,9 +2177,11 @@ it('確認框具名核對日期、檢查人、照片與不符合數，並可就�
     .spyOn(sheetsApi, 'complete')
     .mockResolvedValue({} as never)
   mount('/sheets/sheet-1/review')
-  fireEvent.change(await screen.findByLabelText(/實際檢查日/), {
-    target: { value: '2026-12-25' },
-  })
+  const dateInput = await screen.findByLabelText(/實際檢查日/)
+  // 完成前預檢是非同步的：按鈕在預檢回來前就能按，但那時會走補項流程、
+  // 不開確認框。要等預檢結果顯示（符合 2）才算「預檢完成」再按。
+  await screen.findByText('符合 2')
+  fireEvent.change(dateInput, { target: { value: '2026-12-25' } })
   fireEvent.click(
     screen.getByRole('button', { name: '完成查驗（還剩 0 項）' }),
   )
