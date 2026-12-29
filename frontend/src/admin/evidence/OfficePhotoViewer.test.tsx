@@ -96,4 +96,24 @@ describe('OfficePhotoViewer', () => {
     await waitFor(() => expect(viewer).not.toBeInTheDocument())
     await waitFor(() => expect(trigger).toHaveFocus())
   })
+
+  it('#1305: shows why a saved image cannot be read and keeps download', async () => {
+    render(<ViewerFixture />)
+    fireEvent.click(screen.getByRole('button', { name: '開啟照片大圖' }))
+    await screen.findByRole('dialog', { name: /查看大圖｜林檢查員/ })
+    fireEvent.error(screen.getByAltText(/現場版原尺寸/))
+    expect(
+      screen.getByRole('group', { name: /^照片讀不到：現場版原尺寸/ }),
+    ).toHaveTextContent('請重新整理；仍不行請找系統管理員。')
+    // 內業版不受影響，兩個下載連結都還在。
+    expect(screen.getByAltText(/內業版原尺寸/)).toBeInTheDocument()
+    expect(
+      screen.getByRole('link', { name: '下載現場版原尺寸' }),
+    ).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '重試' }))
+    expect(screen.getByAltText(/現場版原尺寸/)).toHaveAttribute(
+      'src',
+      expect.stringContaining('&_retry=1'),
+    )
+  })
 })

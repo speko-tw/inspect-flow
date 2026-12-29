@@ -1,5 +1,10 @@
 import { useEffect, useId, useRef, useState } from 'react'
 
+import {
+  PhotoRetryFace,
+  PhotoUnavailableHint,
+  usePhotoAttempt,
+} from '../../components/PhotoImage'
 import { drawLabelLayer } from './labelLayer'
 import type { LayerLabels, LayerRender, StoredLayer } from './types'
 
@@ -45,12 +50,15 @@ export function PhotoThumb({
     size === 'preview' ? { aspectRatio: `${width} / ${height}` } : undefined
   const canvas = useRef<HTMLCanvasElement | null>(null)
   const statusId = useId()
+  // 每次換來源（含 A→B→A）都是新的一輪，重試次數歸零、舊結果作廢；
+  // 重試時 http(s) 網址帶 `_retry`，blob／data 網址不變、重新建立 Image。
+  const { requestSrc, token, retry } = usePhotoAttempt(src)
   const [loaded, setLoaded] = useState<{
-    src: string
+    token: string
     mode: 'canvas' | 'plain' | 'error'
   } | null>(null)
-  // 換來源即離開舊的錯誤狀態；畫布始終掛載，下一次 effect 才有載入目標。
-  const mode = loaded?.src === src ? loaded.mode : 'loading'
+  // 畫布始終掛載，下一次 effect 才有載入目標。
+  const mode = loaded?.token === token ? loaded.mode : 'loading'
 
   useEffect(() => {
     const target = canvas.current
@@ -61,10 +69,10 @@ export function PhotoThumb({
       if (!active) return
       const ctx = target.getContext('2d')
       if (!ctx) {
-        setLoaded({ src, mode: 'plain' })
+        setLoaded({ token, mode: 'plain' })
         return
       }
-      setLoaded({ src, mode: 'canvas' })
+      setLoaded({ token, mode: 'canvas' })
       target.width = image.naturalWidth
       target.height = image.naturalHeight
       ctx.drawImage(image, 0, 0)
@@ -83,15 +91,15 @@ export function PhotoThumb({
       }
     }
     image.onerror = () => {
-      if (active) setLoaded({ src, mode: 'error' })
+      if (active) setLoaded({ token, mode: 'error' })
     }
-    image.src = src
+    image.src = requestSrc
     return () => {
       active = false
       image.onload = null
       image.onerror = null
     }
-  }, [labels, layer, src, render, timezone, width, height])
+  }, [labels, layer, requestSrc, token, render, timezone, width, height])
 
   const content = (
     <>
@@ -127,39 +135,21 @@ export function PhotoThumb({
               <circle cx="12" cy="12" r="8" />
               <path d="M12 7v5l3 2" />
             </svg>
+            <span className="photo-loading-caption">載入中</span>
           </span>
         </>
       )}
       {mode === 'plain' && (
         <img
           alt={alt}
+          key={token}
           className="evidence-thumb"
-          onError={() => setLoaded({ src, mode: 'error' })}
-          src={src}
+          onError={() => setLoaded({ token, mode: 'error' })}
+          src={requestSrc}
         />
       )}
       {mode === 'error' && (
-        <div
-          className="evidence-thumb evidence-thumb-placeholder evidence-thumb-missing"
-          role="img"
-          aria-label={alt}
-          aria-describedby={statusId}
-        >
-          <svg
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            aria-hidden="true"
-            focusable="false"
-          >
-            <rect x="4" y="4" width="16" height="16" rx="2" />
-            <path d="m4 16 5-5 4 4 3-3 4 4M3 3l18 18" />
-          </svg>
-          <span id={statusId} className="visually-hidden">
-            照片預覽無法載入
-          </span>
-        </div>
+        <PhotoRetryFace alt={alt} describedBy={statusId} onRetry={retry} />
       )}
     </>
   )
@@ -175,7 +165,7 @@ export function PhotoThumb({
         .filter(Boolean)
         .join(' ')}
     >
-      {onOpen ? (
+      {onOpen && mode !== 'error' ? (
         <button
           type="button"
           className={frameClass}
@@ -183,9 +173,7 @@ export function PhotoThumb({
           onClick={onOpen}
           aria-expanded={expanded}
           aria-label={`看原比例：${alt}`}
-          aria-describedby={
-            mode === 'loading' || mode === 'error' ? statusId : undefined
-          }
+          aria-describedby={mode === 'loading' ? statusId : undefined}
         >
           {content}
         </button>
@@ -194,6 +182,7 @@ export function PhotoThumb({
           {content}
         </div>
       )}
+      {mode === 'error' && <PhotoUnavailableHint id={statusId} />}
     </figure>
   )
 }
