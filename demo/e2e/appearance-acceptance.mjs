@@ -210,7 +210,9 @@ async function feedbackScreenshots(page, theme, label) {
         await target.evaluate((el) => el === document.activeElement),
         true,
       )
-      assert.equal(await target.isEnabled(), true)
+      // isEnabled 也會計入 aria-disabled，需分開確認原生控制仍可聚焦。
+      assert.equal(await target.evaluate((el) => el.disabled), false)
+      assert.equal(await target.getAttribute('aria-disabled'), 'true')
     }
     assert.equal(writes, 1)
     assert.equal(
