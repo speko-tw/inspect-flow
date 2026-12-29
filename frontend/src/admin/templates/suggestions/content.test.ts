@@ -102,8 +102,8 @@ describe('TPL-R32 重送前的完整性檢查', () => {
     content.inspection_points[0].title = ''
     content.inspection_points[1].evidence_requirements = [{ min_count: 0 }]
     const errors = completenessErrors(content)
-    expect(errors.title).toBe('請填寫查核項目名稱')
-    expect(errors[`point:${IDS.spacing}:title`]).toBe('請填寫項次標題')
+    expect(errors.title).toBe('請填寫檢查表名稱')
+    expect(errors[`point:${IDS.spacing}:title`]).toBe('請填寫檢查項目標題')
     expect(errors[`point:${IDS.coupler}:photos`]).toBe('照片至少需要 1 張')
   })
 })
@@ -155,7 +155,7 @@ describe('TPL-AC36 後端差異呈現', () => {
     ).toEqual([])
   })
 
-  it('欄位重排採後端識別順序，新增移除保留項次跳轉', () => {
+  it('欄位重排採後端識別順序，新增移除保留檢查項目跳轉', () => {
     const content = makeContent()
     const point = content.inspection_points[0]
     const field = point.measurement_fields[0]

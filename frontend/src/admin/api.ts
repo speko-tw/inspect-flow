@@ -614,6 +614,8 @@ const ERROR_MESSAGES: Record<string, string> = {
   'user.restore_selection_invalid': '恢復項目已變動，請重新載入預覽。',
   'user.reactivation_required': '請使用恢復預覽選取要重新啟用的項目。',
   'user.reactivation_requires_admin': '此人具有管理權，請洽系統管理員恢復',
+  'user.pending_management_requires_admin':
+    '此帳號具有管理權，請洽系統管理員處理臨時密碼或更正 Email',
   'user.external_managed': '此帳號的基本資料由外部來源管理。',
   'company.inactive': '不能把帳號連結到已停用的公司。',
   'user.username_conflict': '帳號名稱已被使用。',

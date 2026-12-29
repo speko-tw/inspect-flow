@@ -9,7 +9,7 @@ export const ROLE_AUDIENCES = new Map([
   ['inspector', '查看資料並執行查核、拍照與填寫結果，適合現場人員。'],
   [
     'engineer',
-    `查看資料、執行查核，並${TERMS.open}與派出任務、產生報告，適合內業人員。`,
+    `查看資料、執行查核，並${TERMS.open}、派出、產生報告，適合內業人員。`,
   ],
   [
     'manager',

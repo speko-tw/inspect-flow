@@ -11,7 +11,7 @@ export function InspectionPointCard({
   return (
     <article className="tpl-point-card">
       <h4>
-        項次 {index + 1}：{point.title}
+        檢查項目 {index + 1}：{point.title}
       </h4>
       <p>
         要記錄什麼：

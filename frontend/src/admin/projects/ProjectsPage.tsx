@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router'
 
 import { useCurrentUser } from '../../auth/useCurrentUser'
-import { DataTable, EmptyState, Tag } from '../../components'
+import { DataTable, EmptyState, RowActions, Tag } from '../../components'
 import { projectDate } from './projectPresentation'
 import { managementErrorMessage } from '../api'
 import { Form, FormSubmitButton } from '../../ui/Form'
@@ -156,7 +156,6 @@ function AdminProjectsPage() {
           警告：專案代號「{duplicateProjectCode}」與其他專案重複，仍已儲存。
         </Notice>
       )}
-      {loading ? <EmptyState kind="loading" subject="專案" /> : null}
       <Form
         onSubmit={(event) => {
           event.preventDefault()
@@ -178,6 +177,7 @@ function AdminProjectsPage() {
           </FormSubmitButton>
         </div>
       </Form>
+      {loading ? <EmptyState kind="loading" subject="專案" /> : null}
       {listError && (
         <EmptyState
           kind="error"
@@ -193,7 +193,9 @@ function AdminProjectsPage() {
       {!listError && projects.length > 0 && (
         <section aria-labelledby="project-workspace-heading">
           <h2 id="project-workspace-heading">專案工作台</h2>
-          <label className="project-archive-filter">
+          <label
+            className={`project-archive-filter${showArchived ? ' is-selected' : ''}`}
+          >
             <input
               type="checkbox"
               checked={showArchived}
@@ -213,6 +215,7 @@ function AdminProjectsPage() {
               {
                 key: 'project',
                 label: '專案',
+                card: 'title',
                 render: (project) => (
                   <>
                     <Tag className="project-code">
@@ -221,7 +224,7 @@ function AdminProjectsPage() {
                         <span>（代號重複）</span>
                       )}
                     </Tag>
-                    <h3>{project.name}</h3>
+                    <h3 data-audit-name>{project.name}</h3>
                     <ProjectLifecycleBadge state={project.lifecycle_state} />
                     <p>{project.site_location}</p>
                     {project.client_name && <p>業主：{project.client_name}</p>}
@@ -231,6 +234,8 @@ function AdminProjectsPage() {
               {
                 key: 'role',
                 label: '本公司角色',
+                fit: true,
+                card: 'meta',
                 render: (project) => (
                   <span>
                     本公司角色：{roleLabel(roles, project.company_role)}
@@ -240,44 +245,62 @@ function AdminProjectsPage() {
               {
                 key: 'members',
                 label: '啟用成員',
+                fit: true,
+                card: 'meta',
                 numeric: true,
-                render: (project) => `啟用成員 ${project.member_count} 人`,
+                render: (project) => (
+                  <span className="project-member-count">
+                    啟用成員 {project.member_count} 人
+                  </span>
+                ),
               },
               {
                 key: 'dates',
                 label: '預定日期',
+                fit: true,
+                card: 'note',
                 render: (project) => (
                   <>
-                    <p>預定開工：{projectDate(project.planned_start_date)}</p>
-                    <p>
-                      預定完工：{projectDate(project.planned_completion_date)}
-                    </p>
+                    {project.planned_start_date && (
+                      <p>
+                        預定開工：{projectDate(project.planned_start_date)}
+                      </p>
+                    )}
+                    {project.planned_completion_date && (
+                      <p>
+                        預定完工：
+                        {projectDate(project.planned_completion_date)}
+                      </p>
+                    )}
                   </>
                 ),
               },
               {
                 key: 'actions',
                 label: '操作',
+                card: 'action',
                 render: (project) => (
-                  <div className="card-actions project-card-actions">
-                    <Link
-                      className="btn btn-secondary"
-                      state={stateQuery}
-                      aria-label={'修改專案「' + project.name + '」'}
-                      to={ROUTES.projectEdit.path.replace(
-                        ':projectId',
-                        project.id,
-                      )}
-                    >
-                      修改專案
-                    </Link>
-                    <Link
-                      className="btn btn-secondary"
-                      state={stateQuery}
-                      to={'/projects/' + project.id}
-                    >
-                      開啟專案
-                    </Link>
+                  <div className="project-list-action-row">
+                    <RowActions>
+                      <Link
+                        className="btn btn-secondary"
+                        state={stateQuery}
+                        aria-label={'修改專案「' + project.name + '」'}
+                        to={ROUTES.projectEdit.path.replace(
+                          ':projectId',
+                          project.id,
+                        )}
+                      >
+                        修改專案
+                      </Link>
+                      <Link
+                        className="btn btn-secondary"
+                        state={stateQuery}
+                        to={'/projects/' + project.id}
+                      >
+                        開啟專案
+                      </Link>
+                    </RowActions>
                   </div>
                 ),
               },

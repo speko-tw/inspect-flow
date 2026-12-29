@@ -3,6 +3,11 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useCurrentUser } from '../../auth/useCurrentUser'
 import { HttpError, httpErrorMessage } from '../../http'
 import { projectLockLabel } from '../../projects/lifecycle'
+import {
+  ProjectReadTimeoutError,
+  ProjectWriteTimeoutError,
+  withProjectReadDeadline,
+} from './api'
 import { ConfirmBox } from '../../ui/ConfirmBox'
 import { Notice } from '../../ui/Notice'
 import { FormField, FormGroup } from '../../components'
@@ -71,6 +76,11 @@ function CompanyEditor({
   const [reloadAvailable, setReloadAvailable] = useState(false)
   const [fieldErrors, setFieldErrors] = useState<Draft>({})
   const [success, setSuccess] = useState('')
+  const [readVerificationMessage, setReadVerificationMessage] = useState('')
+  const [writeUncertain, setWriteUncertain] = useState(false)
+  const writeUncertainRef = useRef(false)
+  const verificationPending = useRef(false)
+  const boundedReloadPending = useRef(false)
   const [manualFeedback, setManualFeedback] = useState(false)
   const [retry, setRetry] = useState(0)
   const [confirmReload, setConfirmReload] = useState(false)
@@ -100,19 +110,50 @@ function CompanyEditor({
 
   useEffect(() => {
     let active = true
-    Promise.all([
-      getProjectCompanies(projectId),
+    const boundedRead =
+      verificationPending.current || boundedReloadPending.current
+    boundedReloadPending.current = false
+    const controller = boundedRead ? new AbortController() : null
+    const read = Promise.all([
+      getProjectCompanies(projectId, controller?.signal),
       readOnly ? Promise.resolve([]) : getCompanyCandidates(projectId),
     ])
+    const pending = boundedRead
+      ? withProjectReadDeadline(read, () => controller?.abort())
+      : read
+    void pending
       .then(([data, options]) => {
         if (!active) return
         setSaved(data)
         setDraft(draftOf(data))
         setCandidates(options)
+        if (verificationPending.current) {
+          verificationPending.current = false
+          writeUncertainRef.current = false
+          setWriteUncertain(false)
+          setError('')
+          setReadVerificationMessage(
+            '已重新讀取目前保存的公司設定，請核對後再儲存；系統沒有重送更新。',
+          )
+        } else if (boundedRead) {
+          setError('')
+          setReadVerificationMessage(
+            '已重新讀取目前公司設定與候選，請核對後再操作。',
+          )
+        }
       })
       .catch((caught: unknown) => {
         if (active) {
-          setError(httpErrorMessage(caught))
+          setReadVerificationMessage('')
+          setError(
+            verificationPending.current
+              ? caught instanceof ProjectReadTimeoutError
+                ? '重新讀取逾時，儲存結果仍不確定；請稍後再讀取，系統不會重送更新。'
+                : `重新讀取失敗，儲存結果仍不確定：${httpErrorMessage(caught)}`
+              : caught instanceof ProjectReadTimeoutError
+                ? '重新載入逾時，請稍後再讀取公司設定。'
+                : httpErrorMessage(caught),
+          )
           setReloadAvailable(true)
         }
       })
@@ -121,6 +162,7 @@ function CompanyEditor({
       })
     return () => {
       active = false
+      controller?.abort()
     }
   }, [projectId, readOnly, retry])
 
@@ -131,22 +173,32 @@ function CompanyEditor({
   }, [retry, loading])
 
   function reload() {
+    boundedReloadPending.current = true
     setManualFeedback(true)
     setLoading(true)
     setError('')
     setReloadAvailable(false)
     setFieldErrors({})
     setSuccess('')
+    setReadVerificationMessage('')
     setSearch({})
     setRetry((value) => value + 1)
   }
 
   async function persist() {
-    if (!saved || busy.current || readOnly || disabled) return
+    if (
+      writeUncertainRef.current ||
+      !saved ||
+      busy.current ||
+      readOnly ||
+      disabled
+    )
+      return
     busy.current = true
     setManualFeedback(true)
     setSaving(true)
     setSuccess('')
+    setReadVerificationMessage('')
     setError('')
     setReloadAvailable(false)
     setFieldErrors({})
@@ -159,18 +211,32 @@ function CompanyEditor({
       setDraft(draftOf(data))
       // 儲存後關係範圍可能縮小，不讓舊候選繼續提供無法保存的選項。
       setCandidates([])
+      setSuccess('專案相關公司已儲存。')
       setRefreshing(true)
       try {
-        setCandidates(await getCompanyCandidates(projectId))
+        setCandidates(
+          await withProjectReadDeadline(getCompanyCandidates(projectId)),
+        )
       } catch (caught) {
         setReloadAvailable(true)
-        setError(`公司已儲存，但候選載入失敗。${httpErrorMessage(caught)}`)
+        setError(
+          caught instanceof ProjectReadTimeoutError
+            ? '公司已儲存，但候選未能取得；請重新載入公司設定。'
+            : `公司已儲存，但候選載入失敗。${httpErrorMessage(caught)}`,
+        )
         return
       } finally {
         setRefreshing(false)
       }
-      setSuccess('專案相關公司已儲存。')
     } catch (caught) {
+      if (caught instanceof ProjectWriteTimeoutError) {
+        writeUncertainRef.current = true
+        setWriteUncertain(true)
+        setReadVerificationMessage('')
+        setReloadAvailable(true)
+        setError('儲存結果還不確定，請重新讀取公司設定。')
+        return
+      }
       setReloadAvailable(
         caught instanceof HttpError &&
           caught.code === 'project.company_revision_conflict',
@@ -256,7 +322,7 @@ function CompanyEditor({
                 event.preventDefault()
             }}
           >
-            <fieldset disabled={saving || disabled}>
+            <fieldset disabled={saving || disabled || writeUncertain}>
               <FormGroup title="公司角色">
                 {RELATED_COMPANY_ROLES.map(([role, label]) => {
                   const matching = candidates.filter((row) =>
@@ -364,7 +430,7 @@ function CompanyEditor({
             {removed.length > 0 && (
               <p>儲存後您無法自行選回已移除的公司，需請系統管理員設定。</p>
             )}
-            {saveRequest > 0 && dirty && (
+            {saveRequest > 0 && dirty && !writeUncertain && (
               <Notice variant="error" requestKey={saveRequest}>
                 相關公司還沒儲存，請先在此儲存相關公司，再儲存專案。
               </Notice>
@@ -374,12 +440,15 @@ function CompanyEditor({
                 {error}
               </Notice>
             )}
+            {readVerificationMessage && (
+              <Notice variant="info">{readVerificationMessage}</Notice>
+            )}
             {success && <Notice variant="success">{success}</Notice>}
             <div className="card-actions">
               <button
                 className="btn"
                 type="submit"
-                disabled={saving || disabled || !dirty}
+                disabled={saving || disabled || writeUncertain || !dirty}
                 aria-busy={saving}
               >
                 {saving ? '儲存中…' : '儲存相關公司'}
@@ -397,9 +466,13 @@ function CompanyEditor({
           className="btn"
           type="button"
           disabled={saving || disabled}
-          onClick={() => (dirty ? setConfirmReload(true) : reload())}
+          onClick={() => {
+            if (writeUncertain) verificationPending.current = true
+            if (dirty) setConfirmReload(true)
+            else reload()
+          }}
         >
-          重新載入公司設定…
+          {writeUncertain ? '重新讀取已儲存公司設定…' : '重新載入公司設定…'}
         </button>
       )}
       {confirmReload && (
@@ -407,9 +480,12 @@ function CompanyEditor({
           title="重新載入公司設定"
           headingLevel={3}
           cancelLabel="繼續編輯"
-          confirmLabel="捨棄變更並重新載入"
+          confirmLabel="捨棄變更"
           variant="danger"
-          onCancel={() => setConfirmReload(false)}
+          onCancel={() => {
+            setConfirmReload(false)
+            if (writeUncertain) verificationPending.current = false
+          }}
           onConfirm={() => {
             setConfirmReload(false)
             reload()

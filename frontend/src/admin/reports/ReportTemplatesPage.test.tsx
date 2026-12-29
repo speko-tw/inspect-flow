@@ -507,6 +507,42 @@ it('檢查不過一次列出全部問題，附位置、修法與可複製的建�
   vi.unstubAllGlobals()
 })
 
+it('複製檢查建議失敗時使用錯誤提示', async () => {
+  const issue = {
+    code: 'UNKNOWN_FIELD',
+    marker: '{{案名}}',
+    location: '主文件段落 1',
+    hint: '請修正欄位名稱。',
+    suggestion: '{{工程名稱}}',
+  }
+  vi.mocked(api.checkTemplate).mockRejectedValueOnce(
+    new HttpError(422, 'request.validation_failed', {
+      ...issue,
+      issues: [issue],
+    }),
+  )
+  vi.stubGlobal('navigator', {
+    ...navigator,
+    clipboard: { writeText: vi.fn().mockRejectedValue(new Error('denied')) },
+  })
+  page('/templates/report/new')
+  fireEvent.change(await screen.findByLabelText('樣板名稱（必填）'), {
+    target: { value: '另一份合成樣板' },
+  })
+  await chooseFile('bad.docx')
+  fireEvent.submit(
+    screen.getByRole('button', { name: '上傳並檢查' }).closest('form')!,
+  )
+  const list = await screen.findByRole('region', { name: '要先處理的問題' })
+  fireEvent.click(
+    within(list).getByRole('button', { name: '複製 {{工程名稱}}' }),
+  )
+  const feedback =
+    await within(list).findByText('無法自動複製，請選取文字手動複製。')
+  expect(feedback.closest('.notice')).toHaveClass('notice-error')
+  vi.unstubAllGlobals()
+})
+
 it('欄位放在區塊外：說明放錯位置並給可直接貼上的寫法', async () => {
   vi.mocked(api.checkTemplate).mockRejectedValueOnce(
     new HttpError(422, 'request.validation_failed', {

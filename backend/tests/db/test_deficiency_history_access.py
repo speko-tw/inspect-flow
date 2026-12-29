@@ -415,20 +415,23 @@ def test_follow_up_concurrency_serializes_replay_and_photo_binding(
     )
     session.add(photo)
     session.commit()
+    # 執行緒內不可碰共用 session 的物件：commit 後取值會重新讀取，
+    # 兩個執行緒同時讀同一個 session 會出錯，另一個就等到逾時。
+    operator_id, deficiency_id = operator.id, deficiency.id
 
     def run_together(body, keys):
         barrier = Barrier(2)
 
         def register(key):
             with Session(engine) as worker:
-                actor = worker.get(User, operator.id)
+                actor = worker.get(User, operator_id)
                 assert actor is not None
                 barrier.wait(timeout=10)
                 try:
                     response, replay = register_follow_up(
                         worker,
                         task_id,
-                        deficiency.id,
+                        deficiency_id,
                         actor,
                         body,
                         key,

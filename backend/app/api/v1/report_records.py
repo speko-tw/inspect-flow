@@ -789,7 +789,11 @@ def get_project_report(
     if not history and scoped.status != "ISSUED":
         raise _current_only_error(db, scoped)
     recover_expired_attempts(
-        db, actor_id=user.id, project_id=project_id, report_id=report_id
+        db,
+        actor_id=user.id,
+        project_id=project_id,
+        report_id=report_id,
+        skip_archived=True,
     )
     report = _record(db, project_id, report_id)
     # 回收可能提交交易；核發版剛被取代時仍須重新檢查查閱門檻。

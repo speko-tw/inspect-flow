@@ -5,6 +5,8 @@
   margin-bottom: 0;
 }
 .report-fields {
+  display: grid;
+  gap: var(--space-3);
   border: 0;
   padding: 0;
   margin: 0;
@@ -13,14 +15,12 @@
 .report-question {
   min-width: 0;
   margin: 0;
-  padding: var(--space-4) 0;
+  padding: 0;
   border: 0;
-  border-bottom: 1px solid var(--color-border);
 }
 .report-question > label,
 .report-question legend {
   font-weight: 700;
-  font-size: var(--font-size-body);
 }
 .report-options {
   display: grid;
@@ -28,24 +28,9 @@
   gap: var(--space-2);
 }
 .report-options label:has(> input[type='radio']) {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--space-2);
-  min-height: 52px;
-  padding: var(--space-2) var(--space-3);
-  border: 1px solid var(--color-border-control);
-  border-radius: var(--radius-md);
-  cursor: pointer;
+  align-items: center;
 }
-.report-options label:has(> input[type='radio']:checked) {
-  border-color: var(--color-action-primary);
-  background: var(--color-status-info-bg);
-}
-.report-options input {
-  flex: none;
-  width: 20px;
-  height: 20px;
-}
+
 .support-report-form textarea,
 #report > label textarea {
   display: block;
@@ -75,10 +60,6 @@
 }
 .report-result {
   margin: var(--space-3) 0;
-  padding: var(--space-4);
-  border: 1px solid var(--color-status-info-border);
-  border-radius: var(--radius-md);
-  background: var(--color-status-info-bg);
 }
 .report-system {
   margin: var(--space-4) 0;
@@ -107,9 +88,7 @@
 .report-question legend {
   padding: 0 0 var(--space-2);
 }
-.report-options input {
-  margin: 3px 0 0;
-}
+
 .report-description-label {
   display: block;
 }
@@ -122,9 +101,13 @@
 .report-image-usage {
   padding: 0;
   border: 0;
-  background: transparent;
   font-weight: 400;
 }
 .report-image-usage:empty {
   margin: 0;
+}
+
+/* 附圖上限的數字與量詞在窄螢幕也要一起讀取。 */
+.report-count-unit {
+  white-space: nowrap;
 }

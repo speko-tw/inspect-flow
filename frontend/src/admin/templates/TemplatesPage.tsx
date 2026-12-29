@@ -27,6 +27,8 @@ import { InspectionPointCard } from './InspectionPointCard'
 import { TemplateItemEditor } from './TemplateItemEditor'
 import { validateItemFields } from './itemFieldValidation'
 import { TemplateLibraryNav } from './TemplateLibraryNav'
+import { withReadDeadline } from '../requestDeadline'
+import './TemplatesPage.css'
 import './TemplateSystemCode.css'
 import {
   blankPoint,
@@ -54,6 +56,8 @@ import {
   type TemplateCategory,
   type TemplateItem,
   type TemplateSystem,
+  TemplateWriteTimeoutError,
+  TemplateReadTimeoutError,
 } from './api'
 
 type Selection = { type: 'category' | 'system' | 'item'; id: string }
@@ -62,6 +66,15 @@ type Selection = { type: 'category' | 'system' | 'item'; id: string }
 // 「新增工程類別」要切到新增表單），都必須先過這道確認（TPL-AC16）。
 type Guard = { key: string; proceed: () => void }
 type FocusRequest = { id: number; key: string }
+type PendingTemplateWrite =
+  | { scope: 'categories'; operation: string }
+  | { scope: 'systems'; categoryId: string; operation: string }
+  | { scope: 'templates'; systemId: string; operation: string }
+type UncertainTemplateWrite = PendingTemplateWrite & {
+  draftFingerprint: string | null
+  editorSession: number
+  id: number
+}
 type Mode =
   | 'view'
   | 'create-category'
@@ -85,12 +98,12 @@ function blankTemplate(systemId: string, sequence: number): TemplateItem {
 }
 
 const TEMPLATE_NOT_SAVED =
-  '範本未儲存，輸入內容已保留。請重新檢查查核項次與單位。'
+  '範本未儲存，輸入內容已保留。請重新檢查檢查項目與單位。'
 
 const TEMPLATE_ERROR_CODES: Record<string, string> = {
   'template.name_conflict': '同一層已有相同名稱，請換個名稱。',
   'template.category_not_empty': '此類別還有系統，請先處理系統。',
-  'template.system_not_empty': '此系統還有查核項目，請先處理項目。',
+  'template.system_not_empty': '此系統還有檢查表，請先處理項目。',
   'request.validation_failed': TEMPLATE_NOT_SAVED,
 }
 
@@ -104,7 +117,7 @@ function apiMessage(error: unknown): string {
 }
 
 /**
- * 顯示範本分類、系統與查核項目，並管理其編輯及儲存流程。
+ * 顯示範本分類、系統與檢查表，並管理其編輯及儲存流程。
  * 只有具 `template.manage` 的使用者可寫入；唯讀狀態仍可檢視範本。
  */
 export default function TemplatesPage({ canManage }: { canManage: boolean }) {
@@ -140,6 +153,23 @@ export default function TemplatesPage({ canManage }: { canManage: boolean }) {
   const [attemptedSave, setAttemptedSave] = useState(false)
   const [actionError, setActionError] = useState('')
   const [actionAttempt, setAttempt] = useState(0)
+  const [uncertainWrite, setUncertainWrite] =
+    useState<UncertainTemplateWrite | null>(null)
+  const uncertainWriteRef = useRef<UncertainTemplateWrite | null>(null)
+  const uncertainWriteId = useRef(0)
+  const editorSession = useRef(0)
+  const verificationBusyRef = useRef(false)
+  const [verificationBusy, setVerificationBusy] = useState(false)
+  const [writeBusy, setWriteBusy] = useState(false)
+  const focusCodeAfterWrite = useRef(false)
+  const [verificationError, setVerificationError] = useState('')
+  const [verificationNotice, setVerificationNotice] = useState('')
+
+  useEffect(() => {
+    if (writeBusy || !focusCodeAfterWrite.current) return
+    focusCodeAfterWrite.current = false
+    document.getElementById('tpl-code')?.focus()
+  }, [writeBusy])
 
   // 同文的新操作仍需依 UDS-R18 揭露。
   function showActionError(message: string) {
@@ -372,7 +402,45 @@ export default function TemplatesPage({ canManage }: { canManage: boolean }) {
     }
   }, [systemId])
 
+  function currentDraftFingerprint(): string {
+    return (
+      JSON.stringify({
+        mode,
+        selected,
+        nameDraft,
+        codeDraft,
+        itemDraft,
+        photoDraft,
+      }) ?? ''
+    )
+  }
+
+  function lockUncertainWrite(
+    pending: PendingTemplateWrite,
+    originEditorSession: number,
+  ): void {
+    uncertainWriteId.current += 1
+    const next = {
+      ...pending,
+      draftFingerprint: mode.startsWith('delete-')
+        ? null
+        : currentDraftFingerprint(),
+      editorSession: originEditorSession,
+      id: uncertainWriteId.current,
+    }
+    uncertainWriteRef.current = next
+    setUncertainWrite(next)
+  }
+
+  function clearUncertainWrite(pending: UncertainTemplateWrite): boolean {
+    if (uncertainWriteRef.current !== pending) return false
+    uncertainWriteRef.current = null
+    setUncertainWrite(null)
+    return true
+  }
+
   function resetMode(): void {
+    editorSession.current += 1
     setMode('view')
     setNameDraft('')
     setItemDraft(null)
@@ -402,6 +470,92 @@ export default function TemplatesPage({ canManage }: { canManage: boolean }) {
         : apiMessage(caught),
     )
     if (isForbidden(caught)) setReadOnly(true)
+  }
+
+  async function verifyUncertainWrite(): Promise<void> {
+    const pending = uncertainWriteRef.current
+    if (!pending || verificationBusyRef.current) return
+    verificationBusyRef.current = true
+    setVerificationBusy(true)
+    setVerificationError('')
+    setVerificationNotice('')
+    try {
+      let applyFresh: () => void
+      if (pending.scope === 'categories') {
+        const rows = await withReadDeadline(
+          listTemplateCategories(),
+          () => new TemplateReadTimeoutError(),
+        )
+        applyFresh = () => setCategories(rows)
+      } else if (pending.scope === 'systems') {
+        const rows = await withReadDeadline(
+          listTemplateSystems(pending.categoryId),
+          () => new TemplateReadTimeoutError(),
+        )
+        applyFresh = () => {
+          setSystems((current) => [
+            ...current.filter((row) => row.category_id !== pending.categoryId),
+            ...rows,
+          ])
+          setLoadedCategoryIds((current) =>
+            new Set(current).add(pending.categoryId),
+          )
+        }
+      } else {
+        const result = await withReadDeadline(
+          getSystemTemplates(pending.systemId),
+          () => new TemplateReadTimeoutError(),
+        )
+        applyFresh = () => {
+          setItems((current) => [
+            ...current.filter((item) => item.system_id !== pending.systemId),
+            ...result.items.map(localizeTemplateItem),
+          ])
+          setLoadedSystemIds((current) =>
+            new Set(current).add(pending.systemId),
+          )
+        }
+      }
+      if (uncertainWriteRef.current !== pending) return
+      const sameEditorSession = pending.editorSession === editorSession.current
+      const draftChangedSinceWrite =
+        pending.draftFingerprint !== null &&
+        pending.draftFingerprint !== currentDraftFingerprint()
+      if (
+        sameEditorSession &&
+        pending.draftFingerprint !== null &&
+        (dirty || draftChangedSinceWrite)
+      ) {
+        // 手機確認框位於詳情窗格，先切換窗格才能完成草稿核對。
+        setMobilePane('detail')
+        setVerificationNotice('最新資料已讀取；捨棄目前草稿後才會解除寫入鎖。')
+        setGuard({
+          key: `uncertain-write-${pending.id}`,
+          proceed: () => {
+            if (uncertainWriteRef.current !== pending) return
+            applyFresh()
+            if (pending.editorSession === editorSession.current) resetMode()
+            if (!clearUncertainWrite(pending)) return
+            setVerificationNotice('已重新讀取範本庫資料，請核對後再操作。')
+          },
+        })
+        return
+      }
+      applyFresh()
+      if (sameEditorSession) resetMode()
+      if (!clearUncertainWrite(pending)) return
+      setVerificationNotice('已重新讀取範本庫資料，請核對後再操作。')
+    } catch (caught) {
+      if (uncertainWriteRef.current !== pending) return
+      setVerificationError(
+        caught instanceof TemplateReadTimeoutError
+          ? '重新讀取未完成，尚未核對；草稿與鎖定保留。'
+          : `重新讀取失敗，尚未核對；草稿與鎖定保留。${apiMessage(caught)}`,
+      )
+    } finally {
+      verificationBusyRef.current = false
+      setVerificationBusy(false)
+    }
   }
 
   function navigate(next: Selection): void {
@@ -452,6 +606,7 @@ export default function TemplatesPage({ canManage }: { canManage: boolean }) {
   }
 
   function beginName(nextMode: Mode, initial = ''): void {
+    editorSession.current += 1
     setNotice('')
     setError('')
     showActionError('')
@@ -468,6 +623,7 @@ export default function TemplatesPage({ canManage }: { canManage: boolean }) {
     item: TemplateItem,
     nextMode: 'create-item' | 'edit-item',
   ): void {
+    editorSession.current += 1
     const localized = localizeTemplateItem(item)
     const normalized = {
       ...localized,
@@ -500,6 +656,7 @@ export default function TemplatesPage({ canManage }: { canManage: boolean }) {
 
   async function saveName(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault()
+    if (uncertainWriteRef.current) return
     const name = nameDraft.trim()
     const nameError = !name ? '請填寫名稱' : ''
     const siblings = mode.includes('category')
@@ -530,7 +687,10 @@ export default function TemplatesPage({ canManage }: { canManage: boolean }) {
       document.getElementById('tpl-code')?.focus()
       return
     }
-    if (!submitGuard.enter()) return
+    if (uncertainWriteRef.current || !submitGuard.enter()) return
+    const originEditorSession = editorSession.current
+    setWriteBusy(true)
+    setVerificationNotice('')
     try {
       if (mode === 'create-category') {
         const created = await createTemplateCategory(name)
@@ -568,6 +728,32 @@ export default function TemplatesPage({ canManage }: { canManage: boolean }) {
       }
       resetMode()
     } catch (caught) {
+      if (caught instanceof TemplateWriteTimeoutError) {
+        const operation = (
+          {
+            'create-category': '新增工程類別',
+            'rename-category': '重新命名工程類別',
+            'create-system': '新增系統',
+            'rename-system': '重新命名系統',
+          } as const
+        )[
+          mode as
+            | 'create-category'
+            | 'rename-category'
+            | 'create-system'
+            | 'rename-system'
+        ]
+        lockUncertainWrite(
+          mode.includes('category')
+            ? { scope: 'categories', operation }
+            : { scope: 'systems', categoryId, operation },
+          originEditorSession,
+        )
+        setVerificationError('')
+        setVerificationNotice('')
+        setError('')
+        return
+      }
       if (
         caught instanceof HttpError &&
         (caught.code === 'template_system.code_conflict' ||
@@ -580,13 +766,14 @@ export default function TemplatesPage({ canManage }: { canManage: boolean }) {
               ? '此代碼已被其他系統使用'
               : '請填 1～16 個英文字母、數字、底線或連字號',
         })
-        document.getElementById('tpl-code')?.focus()
+        focusCodeAfterWrite.current = true
         return
       }
       fail(caught)
       if (isForbidden(caught)) setNameDraft(nameDraft)
     } finally {
       submitGuard.leave()
+      setWriteBusy(false)
     }
   }
 
@@ -731,7 +918,7 @@ export default function TemplatesPage({ canManage }: { canManage: boolean }) {
     ) {
       // TPL-R18：名稱位於表單最前，重名也須先聚焦並列為摘要首項。
       delete result.title
-      return { title: '此系統已有同名查核項目，請換個名稱', ...result }
+      return { title: '此系統已有同名檢查表，請換個名稱', ...result }
     }
     return result
   }, [itemDraft, photoDraft, systemItems])
@@ -773,6 +960,7 @@ export default function TemplatesPage({ canManage }: { canManage: boolean }) {
     event: FormEvent<HTMLFormElement>,
   ): Promise<number[] | null> {
     event.preventDefault()
+    if (uncertainWriteRef.current) return null
     if (!itemDraft) return null
     setAttemptedSave(true)
     const found = validateItem()
@@ -790,7 +978,10 @@ export default function TemplatesPage({ canManage }: { canManage: boolean }) {
         ),
       ]
     }
-    if (!submitGuard.enter()) return null
+    if (uncertainWriteRef.current || !submitGuard.enter()) return null
+    const originEditorSession = editorSession.current
+    setWriteBusy(true)
+    setVerificationNotice('')
     setError('')
     setServerFieldErrors({})
     try {
@@ -807,9 +998,23 @@ export default function TemplatesPage({ canManage }: { canManage: boolean }) {
       )
       setSelected({ type: 'item', id: result.id ?? '' })
       resetMode()
-      showNotice('查核項目已儲存')
+      showNotice('檢查表已儲存')
       return null
     } catch (caught) {
+      if (caught instanceof TemplateWriteTimeoutError) {
+        lockUncertainWrite(
+          {
+            scope: 'templates',
+            systemId,
+            operation: itemDraft.id ? '編輯檢查表' : '新增檢查表',
+          },
+          originEditorSession,
+        )
+        setVerificationError('')
+        setVerificationNotice('')
+        setError('')
+        return null
+      }
       if (
         caught instanceof HttpError &&
         caught.status === 422 &&
@@ -851,11 +1056,15 @@ export default function TemplatesPage({ canManage }: { canManage: boolean }) {
       return null
     } finally {
       submitGuard.leave()
+      setWriteBusy(false)
     }
   }
 
   async function confirmDelete(): Promise<void> {
-    if (!submitGuard.enter()) return
+    if (uncertainWriteRef.current || !submitGuard.enter()) return
+    const originEditorSession = editorSession.current
+    setWriteBusy(true)
+    setVerificationNotice('')
     try {
       if (mode === 'delete-category' && selectedCategory) {
         await deleteTemplateCategory(selectedCategory.id)
@@ -892,12 +1101,45 @@ export default function TemplatesPage({ canManage }: { canManage: boolean }) {
       }
       resetMode()
     } catch (caught) {
-      setNotice('')
-      setError('')
-      showActionError(apiMessage(caught))
-      setMode('view')
+      if (caught instanceof TemplateWriteTimeoutError) {
+        const operation = (
+          {
+            'delete-category': '刪除工程類別',
+            'delete-system': '刪除系統',
+            'delete-item': '刪除檢查表',
+          } as const
+        )[mode as 'delete-category' | 'delete-system' | 'delete-item']
+        const pending: PendingTemplateWrite | null =
+          mode === 'delete-category'
+            ? { scope: 'categories', operation }
+            : mode === 'delete-system' && selectedSystem
+              ? {
+                  scope: 'systems',
+                  categoryId: selectedSystem.category_id,
+                  operation,
+                }
+              : mode === 'delete-item' && selectedItem
+                ? {
+                    scope: 'templates',
+                    systemId: selectedItem.system_id,
+                    operation,
+                  }
+                : null
+        if (pending) lockUncertainWrite(pending, originEditorSession)
+        setMode('view')
+        setVerificationError('')
+        setVerificationNotice('')
+        setNotice('')
+        setError('')
+      } else {
+        setNotice('')
+        setError('')
+        showActionError(apiMessage(caught))
+        setMode('view')
+      }
     } finally {
       submitGuard.leave()
+      setWriteBusy(false)
     }
   }
 
@@ -968,6 +1210,7 @@ export default function TemplatesPage({ canManage }: { canManage: boolean }) {
           autoFocus
           data-error-key="name"
           id="tpl-name"
+          disabled={writeBusy || verificationBusy}
           onChange={(event) => {
             setNameDraft(event.target.value)
             setErrors({})
@@ -995,6 +1238,7 @@ export default function TemplatesPage({ canManage }: { canManage: boolean }) {
             <label htmlFor="tpl-code">代碼（選填）</label>
             <input
               id="tpl-code"
+              disabled={writeBusy || verificationBusy}
               value={codeDraft}
               aria-invalid={Boolean(errors.code)}
               aria-describedby={
@@ -1021,10 +1265,10 @@ export default function TemplatesPage({ canManage }: { canManage: boolean }) {
           </Button>
           <Button
             variant="primary"
-            disabled={Boolean(duplicate)}
+            disabled={Boolean(duplicate || writeLocked)}
             type="submit"
           >
-            儲存
+            {writeBusy ? '儲存中…' : '儲存'}
           </Button>
         </BottomBar>
         <p className="tpl-name-shortcuts tpl-hint muted-text">
@@ -1037,6 +1281,7 @@ export default function TemplatesPage({ canManage }: { canManage: boolean }) {
   function renderItemEditor(): ReactNode {
     return (
       <TemplateItemEditor
+        actionsLayout="bottom-bar"
         replacePoints={(points) => updateDraft({ inspection_points: points })}
         addPoint={addPoint}
         confirmField={confirmField}
@@ -1054,6 +1299,9 @@ export default function TemplatesPage({ canManage }: { canManage: boolean }) {
         readOnly={readOnly}
         removePoint={removePoint}
         resetMode={resetMode}
+        saveDisabled={Boolean(uncertainWrite)}
+        interactionDisabled={verificationBusy}
+        saveBusy={writeBusy}
         saveItem={saveItem}
         selected={selected}
         selectedCategory={selectedCategory}
@@ -1072,6 +1320,7 @@ export default function TemplatesPage({ canManage }: { canManage: boolean }) {
   }
 
   const editable = !readOnly
+  const writeLocked = Boolean(uncertainWrite) || writeBusy
   const childCount =
     selected?.type === 'category'
       ? systems.filter((row) => row.category_id === selected.id).length
@@ -1118,14 +1367,14 @@ export default function TemplatesPage({ canManage }: { canManage: boolean }) {
         return (
           <div className="tpl-empty">
             <h2>選一個項目</h2>
-            <p>從左側選一個工程類別、系統或查核項目，這裡會顯示內容。</p>
+            <p>從左側選一個工程類別、系統或檢查表，這裡會顯示內容。</p>
           </div>
         )
       }
       return (
         <div className="tpl-empty">
           <h2>還沒有工程類別</h2>
-          <p>新增一個類別，開始整理查核項目。</p>
+          <p>新增一個類別，開始整理檢查表。</p>
         </div>
       )
     }
@@ -1140,6 +1389,7 @@ export default function TemplatesPage({ canManage }: { canManage: boolean }) {
             {editable && (
               <>
                 <button
+                  disabled={writeLocked}
                   onClick={() =>
                     beginName('rename-category', selectedCategory.name)
                   }
@@ -1149,6 +1399,7 @@ export default function TemplatesPage({ canManage }: { canManage: boolean }) {
                 </button>
                 <button
                   className="btn-danger-outline"
+                  disabled={writeLocked}
                   onClick={() => {
                     setNotice('')
                     showActionError(
@@ -1170,6 +1421,7 @@ export default function TemplatesPage({ canManage }: { canManage: boolean }) {
                   </Notice>
                 )}
                 <button
+                  disabled={writeLocked}
                   className="btn-primary"
                   onClick={() => beginName('create-system')}
                   type="button"
@@ -1184,6 +1436,7 @@ export default function TemplatesPage({ canManage }: { canManage: boolean }) {
               confirmLabel="確認刪除"
               label="刪除確認"
               onCancel={() => setMode('view')}
+              busy={writeBusy}
               onConfirm={confirmDelete}
               variant="danger"
             >
@@ -1251,6 +1504,7 @@ export default function TemplatesPage({ canManage }: { canManage: boolean }) {
             {editable && (
               <>
                 <button
+                  disabled={writeLocked}
                   onClick={() =>
                     beginName('rename-system', selectedSystem.name)
                   }
@@ -1260,10 +1514,11 @@ export default function TemplatesPage({ canManage }: { canManage: boolean }) {
                 </button>
                 <button
                   className="btn-danger-outline"
+                  disabled={writeLocked}
                   onClick={() => {
                     setNotice('')
                     showActionError(
-                      childCount ? '此系統還有查核項目，請先處理項目。' : '',
+                      childCount ? '此系統還有檢查表，請先處理項目。' : '',
                     )
                     setMode(childCount ? 'view' : 'delete-system')
                   }}
@@ -1281,6 +1536,7 @@ export default function TemplatesPage({ canManage }: { canManage: boolean }) {
                   </Notice>
                 )}
                 <button
+                  disabled={writeLocked}
                   className="btn-primary"
                   onClick={() =>
                     beginItem(
@@ -1290,7 +1546,7 @@ export default function TemplatesPage({ canManage }: { canManage: boolean }) {
                   }
                   type="button"
                 >
-                  新增查核項目
+                  新增檢查表
                 </button>
               </>
             )}
@@ -1300,16 +1556,17 @@ export default function TemplatesPage({ canManage }: { canManage: boolean }) {
               confirmLabel="確認刪除"
               label="刪除確認"
               onCancel={() => setMode('view')}
+              busy={writeBusy}
               onConfirm={confirmDelete}
               variant="danger"
             >
               <p>刪除「{selectedSystem.name}」？刪除後無法復原。</p>
             </ConfirmBox>
           )}
-          <h3>查核項目（{systemItems.length}）</h3>
+          <h3>檢查表（{systemItems.length}）</h3>
           {systemItems.length === 0 ? (
             <p className="tpl-empty-small muted-text">
-              這個系統還沒有查核項目。新增第一個查核項目。
+              這個系統還沒有檢查表。新增第一個檢查表。
             </p>
           ) : (
             <ul className="tpl-detail-list">
@@ -1343,21 +1600,23 @@ export default function TemplatesPage({ canManage }: { canManage: boolean }) {
             {editable && (
               <>
                 <button
+                  disabled={writeLocked}
                   className="btn-primary"
                   onClick={() => beginItem(selectedItem, 'edit-item')}
                   type="button"
                 >
-                  編輯查核項目
+                  編輯檢查表
                 </button>
                 <button
                   className="btn-danger-outline"
+                  disabled={writeLocked}
                   onClick={() => {
                     showActionError('')
                     setMode('delete-item')
                   }}
                   type="button"
                 >
-                  刪除查核項目
+                  刪除檢查表
                 </button>
                 {actionError && (
                   <Notice
@@ -1376,13 +1635,14 @@ export default function TemplatesPage({ canManage }: { canManage: boolean }) {
               confirmLabel="確認刪除"
               label="刪除確認"
               onCancel={() => setMode('view')}
+              busy={writeBusy}
               onConfirm={confirmDelete}
               variant="danger"
             >
               <p>刪除「{selectedItem.title}」？刪除後無法復原。</p>
             </ConfirmBox>
           )}
-          <h3>查核項次（{selectedItem.inspection_points.length}）</h3>
+          <h3>檢查項目（{selectedItem.inspection_points.length}）</h3>
           {selectedItem.inspection_points.map((point, index) => (
             <InspectionPointCard
               index={index}
@@ -1396,7 +1656,7 @@ export default function TemplatesPage({ canManage }: { canManage: boolean }) {
     return (
       <div className="tpl-empty">
         <h2>選一個項目</h2>
-        <p>從左側選一個工程類別、系統或查核項目，這裡會顯示內容。</p>
+        <p>從左側選一個工程類別、系統或檢查表，這裡會顯示內容。</p>
       </div>
     )
   }
@@ -1410,6 +1670,34 @@ export default function TemplatesPage({ canManage }: { canManage: boolean }) {
         <h1 id="templates-heading">{TEMPLATE_TAB_LABELS.items}</h1>
         {readOnly && <span className="tpl-readonly">唯讀查看</span>}
       </header>
+      {uncertainWrite && (
+        <Notice variant="warning" className="tpl-write-uncertain">
+          <p>
+            {uncertainWrite.operation}
+            的結果還不確定。請先重新讀取並核對範本資料，在核對前不能再次寫入。
+          </p>
+          <div className="tpl-write-uncertain-actions">
+            <button
+              disabled={verificationBusy || Boolean(guard)}
+              onClick={() => void verifyUncertainWrite()}
+              type="button"
+            >
+              {verificationBusy ? '正在重新讀取…' : '重新讀取並核對'}
+            </button>
+          </div>
+          {verificationNotice && (
+            <p className="field-hint">{verificationNotice}</p>
+          )}
+          {verificationError && (
+            <FieldError id="tpl-write-verification-error">
+              {verificationError}
+            </FieldError>
+          )}
+        </Notice>
+      )}
+      {verificationNotice && !uncertainWrite && (
+        <Notice variant="info">{verificationNotice}</Notice>
+      )}
       {loading ? (
         <p>載入中…</p>
       ) : (
@@ -1433,6 +1721,7 @@ export default function TemplatesPage({ canManage }: { canManage: boolean }) {
                 })
               }
               readOnly={readOnly}
+              writeDisabled={writeLocked}
               selected={selected}
               systems={systems}
               mode="manage"

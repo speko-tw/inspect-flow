@@ -167,6 +167,7 @@ function renderAt(
     entries: Array<string | { pathname: string; state?: unknown }>
     index: number
     backOnCreated?: boolean
+    switchProject?: boolean
   },
 ) {
   const initialPath =
@@ -194,6 +195,7 @@ function renderAt(
             <CurrentUserProvider value={{ user, clear: vi.fn() }}>
               <AdminPage />
               <MemberTestNavigation />
+              {history?.switchProject && <ProjectSwitchTestLink />}
               {history?.backOnCreated && <ImmediateBackAfterCreate />}
             </CurrentUserProvider>
           }
@@ -247,6 +249,10 @@ function ImmediateBackAfterCreate() {
     void navigate(-1)
   }, [location.state, navigate])
   return null
+}
+
+function ProjectSwitchTestLink() {
+  return <Link to="/projects/project-2/edit">切換到第二專案</Link>
 }
 
 function MemberTestNavigation() {
@@ -612,6 +618,7 @@ const restoreScrollMocks: Array<() => void> = []
 
 afterEach(() => {
   restoreScrollMocks.splice(0).forEach((restore) => restore())
+  vi.useRealTimers()
   vi.unstubAllGlobals()
 })
 
@@ -792,7 +799,7 @@ describe('admin projects page', () => {
     const card = screen
       .getByRole('heading', { name: '示範工程' })
       .closest('tr') as HTMLElement
-    expect(card.querySelector('.card-actions')).not.toBeNull()
+    expect(card.querySelector('.data-table-actions')).not.toBeNull()
     expect(
       within(card).getAllByRole('link', { name: /修改專案/ }),
     ).toHaveLength(1)
@@ -1112,10 +1119,10 @@ describe('admin projects page', () => {
     ).toBeVisible()
     expect(await screen.findAllByText('示範工程')).toHaveLength(2)
     expect(screen.getByRole('table', { name: '專案工作台' })).toBeVisible()
-    // 業主與預定開工日在卡片上；沒有預定完工日就不顯示該行。
+    // 未提供的預定完工日不顯示，避免用破折號佔據資料列。
     expect(screen.getAllByText('業主：示範業主')).toHaveLength(2)
     expect(screen.getAllByText('預定開工：2026/10/1')).toHaveLength(2)
-    expect(screen.getAllByText('預定完工：—')).toHaveLength(2)
+    expect(screen.queryByText('預定完工：—')).not.toBeInTheDocument()
     expect(screen.getByText('（代號重複）')).toBeVisible()
     expect(
       screen.getByRole('heading', {
@@ -1233,6 +1240,37 @@ describe('admin projects page', () => {
     )
   })
 
+  it('filters archived projects and marks the selected filter', async () => {
+    projectFetch({
+      projects: [
+        makeProject(),
+        makeProject({
+          id: 'project-2',
+          name: '已封存示範工程',
+          lifecycle_state: 'ARCHIVED',
+        }),
+      ],
+    })
+    renderAt('/projects/manage')
+
+    const filter = await screen.findByRole('checkbox', {
+      name: '顯示已封存專案',
+    })
+    expect(filter).not.toBeChecked()
+    expect(
+      screen.queryByRole('heading', { name: '已封存示範工程' }),
+    ).not.toBeInTheDocument()
+    expect(filter.closest('label')).not.toHaveClass('is-selected')
+
+    fireEvent.click(filter)
+
+    expect(filter).toBeChecked()
+    expect(filter.closest('label')).toHaveClass('is-selected')
+    expect(
+      screen.getByRole('heading', { name: '已封存示範工程' }),
+    ).toBeVisible()
+  })
+
   it('shows planned completion on the card and hides empty lines', async () => {
     projectFetch({
       projects: [
@@ -1255,11 +1293,10 @@ describe('admin projects page', () => {
     const cards = document.querySelectorAll('.project-list-table tbody tr')
     const withDates = within(cards[0] as HTMLElement)
     expect(withDates.getByText('預定完工：2027/4/1')).toBeVisible()
-    expect(withDates.getByText('預定開工：—')).toBeVisible()
+    expect(withDates.queryByText('預定開工：—')).not.toBeInTheDocument()
     const bare = within(cards[1] as HTMLElement)
     expect(bare.queryByText(/業主：/)).not.toBeInTheDocument()
-    expect(bare.getByText('預定開工：—')).toBeVisible()
-    expect(bare.getByText('預定完工：—')).toBeVisible()
+    expect(bare.queryByText(/預定開工：|預定完工：/)).not.toBeInTheDocument()
   })
 
   it('keeps the empty state hidden while searching and clearing', async () => {
@@ -1387,6 +1424,35 @@ describe('admin projects page', () => {
         within(form).getByRole('button', { name: '新增專案' }),
       ) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy()
+  })
+
+  it('新增逾時後保留輸入並鎖住重送', async () => {
+    const fetchMock = projectFetch()
+    renderAt('/projects/new')
+    const form = (await screen.findByLabelText(/工程名稱/)).closest(
+      'form',
+    ) as HTMLFormElement
+    fillProjectForm()
+    await waitForNewProjectSubmit()
+    const original = fetchMock.getMockImplementation()
+    fetchMock.mockImplementation((input, init) => {
+      if (init?.method === 'POST' && /\/projects$/.test(String(input)))
+        return new Promise<Response>(() => undefined)
+      return original!(input, init)
+    })
+    vi.useFakeTimers()
+    fireEvent.click(within(form).getByRole('button', { name: '新增專案' }))
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(30_000)
+    })
+    vi.useRealTimers()
+    expect(screen.getByRole('alert')).toHaveTextContent('新增結果還不確定')
+    expect(screen.getByLabelText(/工程名稱/)).toHaveValue('第二示範工程')
+    expect(
+      within(form).getByRole('button', { name: '新增專案' }),
+    ).toBeDisabled()
+    fireEvent.submit(form)
+    expect(calls(fetchMock, 'POST', /\/projects$/)).toHaveLength(1)
   })
 
   it('warns about a duplicate project code but still saves', async () => {
@@ -1560,6 +1626,7 @@ describe('admin projects page', () => {
       .getAllByRole('button')
       .filter((button) => button.classList.contains('btn-primary'))
 
+    expect(box).toHaveTextContent('之後新增的查驗單改為新的檢查層級')
     expect(box).toHaveTextContent('既有查驗單與已產生的報告維持原樣')
     expect(box).toHaveTextContent('由「承攬施工方」改為「監造方」')
     expect(saveButton).toBeDisabled()
@@ -2436,6 +2503,303 @@ describe('admin projects page', () => {
     )
   })
 
+  it('修改逾時後只在重新讀取成功時解除寫入鎖', async () => {
+    const fetchMock = projectFetch()
+    renderAt('/projects')
+    await screen.findAllByText('示範工程')
+    await openProjectEdit()
+    fireEvent.change(screen.getByLabelText(/工程名稱/), {
+      target: { value: '可能已儲存的新名稱' },
+    })
+    const original = fetchMock.getMockImplementation()
+    let failVerificationRead = true
+    fetchMock.mockImplementation((input, init) => {
+      const url = String(input)
+      if (init?.method === 'PATCH' && /\/projects\/project-1$/.test(url))
+        return new Promise<Response>(() => undefined)
+      if (
+        failVerificationRead &&
+        (init?.method ?? 'GET') === 'GET' &&
+        /\/projects\/project-1$/.test(url)
+      ) {
+        failVerificationRead = false
+        return Promise.resolve(
+          Response.json({ error: { code: 'server.error' } }, { status: 503 }),
+        )
+      }
+      return original!(input, init)
+    })
+    vi.useFakeTimers()
+    fireEvent.click(screen.getByRole('button', { name: '儲存專案' }))
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(30_000)
+    })
+    vi.useRealTimers()
+    expect(screen.getByRole('alert')).toHaveTextContent('儲存結果還不確定')
+    expect(screen.getByRole('button', { name: '儲存專案' })).toBeDisabled()
+    expect(screen.getByLabelText(/工程名稱/)).toHaveValue('可能已儲存的新名稱')
+    fireEvent.change(screen.getByLabelText(/工程名稱/), {
+      target: { value: '修改草稿仍保留不確定狀態' },
+    })
+    expect(screen.getByRole('alert')).toHaveTextContent('儲存結果還不確定')
+    expect(screen.getByRole('button', { name: '儲存專案' })).toBeDisabled()
+    expect(calls(fetchMock, 'PATCH', /\/projects\/project-1$/)).toHaveLength(1)
+
+    fireEvent.click(
+      screen.getByRole('button', { name: '重新讀取已儲存內容…' }),
+    )
+    expect(screen.getByText('將捨棄本頁專案與公司設定草稿。')).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: '捨棄變更' }))
+    await screen.findByRole('button', { name: '重新載入' })
+    expect(
+      screen
+        .getByText(/重新讀取失敗，儲存結果仍不確定/)
+        .closest('.notice-error'),
+    ).toBeVisible()
+    expect(calls(fetchMock, 'PATCH', /\/projects\/project-1$/)).toHaveLength(1)
+    fireEvent.click(screen.getByRole('button', { name: '重新載入' }))
+    const verified = await screen.findByText(/已重新讀取專案狀態/)
+    expect(verified.closest('.notice-info')).toBeVisible()
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(screen.getByLabelText(/工程名稱/)).toHaveValue('示範工程')
+    expect(screen.getByRole('button', { name: '儲存專案' })).toBeEnabled()
+    expect(calls(fetchMock, 'PATCH', /\/projects\/project-1$/)).toHaveLength(1)
+  })
+
+  it('角色修改 PATCH 逾時後關閉舊確認並以 fresh GET 清除舊草稿', async () => {
+    const fetchMock = projectFetch()
+    renderAt('/projects')
+    await screen.findAllByText('示範工程')
+    await openProjectEdit()
+    fireEvent.change(await screen.findByLabelText(/本公司在這個案子的角色/), {
+      target: { value: 'supervisor' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: '儲存專案' }))
+    const original = fetchMock.getMockImplementation()
+    fetchMock.mockImplementation((input, init) => {
+      if (
+        init?.method === 'PATCH' &&
+        /\/projects\/project-1$/.test(String(input))
+      )
+        return new Promise<Response>(() => undefined)
+      return original!(input, init)
+    })
+    const roleBox = await screen.findByRole('group', {
+      name: '修改本公司角色',
+    })
+    fireEvent.change(within(roleBox).getByLabelText('變更原因'), {
+      target: { value: '調整施工責任' },
+    })
+    vi.useFakeTimers()
+    fireEvent.click(
+      within(roleBox).getByRole('button', { name: '確認修改角色' }),
+    )
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(30_000)
+    })
+    vi.useRealTimers()
+    expect(screen.getByRole('alert')).toHaveTextContent('儲存結果還不確定')
+    expect(
+      screen.queryByRole('group', { name: '修改本公司角色' }),
+    ).not.toBeInTheDocument()
+    expect(
+      screen.getByRole('button', { name: '重新讀取已儲存內容…' }),
+    ).toBeVisible()
+    expect(calls(fetchMock, 'PATCH', /\/projects\/project-1$/)).toHaveLength(1)
+
+    fireEvent.click(
+      screen.getByRole('button', { name: '重新讀取已儲存內容…' }),
+    )
+    fireEvent.click(screen.getByRole('button', { name: '捨棄變更' }))
+    const verified = await screen.findByText(/已重新讀取專案狀態/)
+    expect(verified.closest('.notice-info')).toBeVisible()
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(screen.queryByRole('group', { name: '修改本公司角色' })).toBeNull()
+    const role = screen.getByLabelText(/本公司在這個案子的角色/)
+    expect(role).toHaveValue('contractor')
+    fireEvent.change(role, { target: { value: 'supervisor' } })
+    fireEvent.click(screen.getByRole('button', { name: '儲存專案' }))
+    const reopened = await screen.findByRole('group', {
+      name: '修改本公司角色',
+    })
+    expect(within(reopened).getByLabelText('變更原因')).toHaveValue('')
+    expect(calls(fetchMock, 'PATCH', /\/projects\/project-1$/)).toHaveLength(1)
+  })
+
+  it('專案不確定寫入後的確認 GET 逾時仍保留鎖並可再讀取', async () => {
+    const fetchMock = projectFetch()
+    renderAt('/projects')
+    await screen.findAllByText('示範工程')
+    await openProjectEdit()
+    fireEvent.change(screen.getByLabelText(/工程名稱/), {
+      target: { value: '可能已儲存的新名稱' },
+    })
+    const original = fetchMock.getMockImplementation()
+    let holdSummary = false
+    let resolveLateSummary!: (response: Response) => void
+    fetchMock.mockImplementation((input, init) => {
+      const url = String(input)
+      if (init?.method === 'PATCH' && /\/projects\/project-1$/.test(url))
+        return new Promise<Response>(() => undefined)
+      if (
+        holdSummary &&
+        (init?.method ?? 'GET') === 'GET' &&
+        /\/projects\/project-1\/workflow-summary$/.test(url)
+      )
+        return new Promise<Response>((resolve) => {
+          resolveLateSummary = resolve
+        })
+      return original!(input, init)
+    })
+
+    vi.useFakeTimers()
+    fireEvent.click(screen.getByRole('button', { name: '儲存專案' }))
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(30_000)
+    })
+    vi.useRealTimers()
+    expect(screen.getByRole('alert')).toHaveTextContent('儲存結果還不確定')
+    holdSummary = true
+    fireEvent.click(
+      screen.getByRole('button', { name: '重新讀取已儲存內容…' }),
+    )
+    vi.useFakeTimers()
+    fireEvent.click(screen.getByRole('button', { name: '捨棄變更' }))
+    await act(async () => {
+      for (let index = 0; index < 8; index += 1) await Promise.resolve()
+    })
+    expect(
+      fetchMock.mock.calls.some(
+        ([input, init]) =>
+          (init?.method ?? 'GET') === 'GET' &&
+          String(input).endsWith('/projects/project-1/workflow-summary'),
+      ),
+    ).toBe(true)
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(30_000)
+    })
+    vi.useRealTimers()
+
+    const readTimeout = screen.getByText(/重新讀取逾時，儲存結果仍不確定/)
+    expect(readTimeout.closest('.notice-error')).toBeVisible()
+    expect(screen.getByRole('button', { name: '重新載入' })).toBeEnabled()
+    expect(screen.queryByLabelText(/工程名稱/)).toBeNull()
+    expect(
+      fetchMock.mock.calls.filter(([, init]) => init?.method === 'PATCH'),
+    ).toHaveLength(1)
+
+    resolveLateSummary(
+      Response.json({
+        project: {
+          id: 'project-1',
+          project_code: 'DEMO-001',
+          name: '可能已儲存的新名稱',
+          company_role: 'contractor',
+          lifecycle_state: 'ACTIVE',
+        },
+        can_update_companies: true,
+        viewer_permission_codes: ['project.read', 'project.update'],
+      }),
+    )
+    await act(async () => {
+      for (let index = 0; index < 8; index += 1) await Promise.resolve()
+    })
+    expect(
+      screen
+        .getByText(/重新讀取逾時，儲存結果仍不確定/)
+        .closest('.notice-error'),
+    ).toBeVisible()
+
+    holdSummary = false
+    fireEvent.click(screen.getByRole('button', { name: '重新載入' }))
+    const verified = await screen.findByText(/已重新讀取專案狀態/)
+    expect(verified.closest('.notice-info')).toBeVisible()
+    expect(screen.getByLabelText(/工程名稱/)).toHaveValue('示範工程')
+    expect(
+      fetchMock.mock.calls.filter(([, init]) => init?.method === 'PATCH'),
+    ).toHaveLength(1)
+  })
+
+  it('切換專案時隔離逾時狀態與晚到的重新讀取結果', async () => {
+    const fetchMock = projectFetch({
+      projects: [
+        makeProject(),
+        makeProject({
+          id: 'project-2',
+          project_code: 'DEMO-002',
+          name: '第二示範工程',
+        }),
+      ],
+    })
+    renderAt('/projects/project-1/edit', adminUser, {
+      entries: ['/projects/project-1/edit'],
+      index: 0,
+      switchProject: true,
+    })
+    await screen.findByDisplayValue('示範工程')
+    fireEvent.change(screen.getByLabelText(/工程名稱/), {
+      target: { value: '專案一可能已儲存的名稱' },
+    })
+    const original = fetchMock.getMockImplementation()
+    let deferVerificationRead = false
+    let resolveVerification!: (response: Response) => void
+    fetchMock.mockImplementation((input, init) => {
+      const url = String(input)
+      if (init?.method === 'PATCH' && /\/projects\/project-1$/.test(url))
+        return new Promise<Response>(() => undefined)
+      if (
+        (init?.method ?? 'GET') === 'GET' &&
+        /\/projects\/project-1$/.test(url)
+      ) {
+        if (deferVerificationRead) {
+          deferVerificationRead = false
+          return new Promise<Response>((resolve) => {
+            resolveVerification = resolve
+          })
+        }
+      }
+      return original!(input, init)
+    })
+    vi.useFakeTimers()
+    fireEvent.click(screen.getByRole('button', { name: '儲存專案' }))
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(30_000)
+    })
+    vi.useRealTimers()
+    expect(screen.getByRole('alert')).toHaveTextContent('儲存結果還不確定')
+    deferVerificationRead = true
+    fireEvent.click(
+      screen.getByRole('button', { name: '重新讀取已儲存內容…' }),
+    )
+    fireEvent.click(screen.getByRole('button', { name: '捨棄變更' }))
+    await screen.findByText('正在載入專案…')
+    await waitFor(() => expect(resolveVerification).toBeTypeOf('function'))
+
+    fireEvent.click(screen.getByRole('link', { name: '切換到第二專案' }))
+    expect(await screen.findByLabelText(/工程名稱/)).toHaveValue(
+      '第二示範工程',
+    )
+    await act(async () => {
+      resolveVerification(
+        Response.json(makeProject({ name: '專案一晚到讀取' })),
+      )
+    })
+    expect(screen.getByLabelText(/工程名稱/)).toHaveValue('第二示範工程')
+    expect(screen.queryByText(/專案一晚到讀取/)).not.toBeInTheDocument()
+    const save = screen.getByRole('button', { name: '儲存專案' })
+    expect(save).toBeEnabled()
+    fireEvent.change(screen.getByLabelText(/工程名稱/), {
+      target: { value: '專案二的新名稱' },
+    })
+    fireEvent.click(save)
+    await waitFor(() =>
+      expect(calls(fetchMock, 'PATCH', /\/projects\/project-2$/)).toHaveLength(
+        1,
+      ),
+    )
+    expect(calls(fetchMock, 'PATCH', /\/projects\/project-1$/)).toHaveLength(1)
+  })
+
   it('shows a project edit save error beside the form', async () => {
     const scroll = mockScrollIntoView()
     const fetchMock = projectFetch({
@@ -2879,7 +3243,7 @@ describe('admin project members', () => {
       '查看資料並執行查核、拍照與填寫結果，適合現場人員。',
     )
     expect(screen.getByLabelText('專案工程師')).toHaveAccessibleDescription(
-      '查看資料、執行查核，並開查驗單與派出任務、產生報告，適合內業人員。',
+      '查看資料、執行查核，並開查驗單、派出、產生報告，適合內業人員。',
     )
     expect(screen.queryAllByText('可執行查核')).toHaveLength(0)
     expect(document.body.textContent).not.toMatch(/inspection_|project_/)
@@ -4534,6 +4898,22 @@ describe('B4a 專案清單與流程表單驗收', () => {
     )
   })
 
+  it('修改操作列位於頁面底部並透過 form 關聯提交', async () => {
+    projectFetch()
+    renderAt('/projects')
+    await screen.findAllByText('示範工程')
+    await openProjectEdit()
+
+    const bar = screen.getByRole('group', { name: '專案表單操作' })
+    expect(bar.closest('.project-settings-card')).toBeNull()
+    expect(bar.parentElement).toHaveClass('project-edit-page')
+    expect(bar.parentElement?.lastElementChild).toBe(bar)
+    expect(bar).toHaveAttribute('data-desktop-sticky')
+    expect(
+      within(bar).getByRole('button', { name: '儲存專案' }),
+    ).toHaveAttribute('form', 'project-edit-form')
+  })
+
   it('新增表單只有一個底部操作列，欄位必填與下拉語意完整', async () => {
     projectFetch()
     renderAt('/projects/new')
@@ -4703,7 +5083,7 @@ describe('R1 兩區草稿保護', () => {
     fireEvent.change(designer, { target: { value: 'company-1' } })
     expect(screen.queryByText(/相關公司還沒儲存/)).toBeNull()
   })
-  it('R2-9 角色確認框在專案資料卡片內，緊鄰儲存專案，取消後下拉在畫面內', async () => {
+  it('R2-9 角色確認框留在專案資料卡，頁級儲存可讀取提示，取消後下拉在畫面內', async () => {
     setup()
     const scroll = mockScrollIntoView()
     const role = await screen.findByLabelText(/本公司在這個案子的角色/)
@@ -4715,7 +5095,10 @@ describe('R1 兩區草稿保護', () => {
     const companyCard = screen.getByRole('region', { name: '專案相關公司' })
     expect(projectCard).toContainElement(box)
     expect(companyCard).not.toContainElement(box)
-    const actions = within(projectCard).getByLabelText('專案表單操作')
+    const actions = screen.getByLabelText('專案表單操作')
+    expect(projectCard).not.toContainElement(actions)
+    expect(companyCard).not.toContainElement(actions)
+    expect(actions.parentElement).toHaveClass('project-edit-page')
     expect(
       box.compareDocumentPosition(actions) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy()

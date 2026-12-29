@@ -1,3 +1,4 @@
+import { Button } from '../../components'
 import { useState } from 'react'
 
 import { Notice } from '../../ui/Notice'
@@ -12,14 +13,22 @@ const MISPLACED = [
 
 /** 檢查不過時一次列出全部問題，使用者在 Word 改一次就能再傳。 */
 export function ReportTemplateIssues({ issues }: { issues: TemplateIssue[] }) {
-  const [copied, setCopied] = useState<{ index: number; text: string }>()
+  const [copied, setCopied] = useState<{
+    index: number
+    text: string
+    failed: boolean
+  }>()
 
   async function copy(index: number, value: string) {
     try {
       await navigator.clipboard.writeText(value)
-      setCopied({ index, text: `已複製 ${value}` })
+      setCopied({ index, text: `已複製 ${value}`, failed: false })
     } catch {
-      setCopied({ index, text: '無法自動複製，請選取文字手動複製。' })
+      setCopied({
+        index,
+        text: '無法自動複製，請選取文字手動複製。',
+        failed: true,
+      })
     }
   }
 
@@ -59,17 +68,22 @@ export function ReportTemplateIssues({ issues }: { issues: TemplateIssue[] }) {
                       : '請加上：'}
                   <code>{issue.suggestion}</code>
                 </span>
-                <button
+                <Button
                   type="button"
                   aria-label={`複製 ${issue.suggestion}`}
                   onClick={() => void copy(index, issue.suggestion!)}
                 >
                   複製
-                </button>
+                </Button>
               </span>
             )}
             {copied?.index === index && (
-              <Notice autoReveal={false}>{copied.text}</Notice>
+              <Notice
+                autoReveal={false}
+                variant={copied.failed ? 'error' : 'success'}
+              >
+                {copied.text}
+              </Notice>
             )}
           </li>
         ))}

@@ -60,7 +60,7 @@ function taskLocation(task: DashboardTask): string {
 }
 
 /** ADM-R06：以四項白名單欄位
- * 呈現專案任務的唯讀清單與明細。
+ * 呈現專案查驗單的唯讀清單與明細。
  */
 export default function DashboardTaskPage() {
   const { projectId = '', sheetId: taskId } = useParams()
@@ -259,9 +259,9 @@ export default function DashboardTaskPage() {
       </nav>
       <header className="dashboard-task-heading">
         <div>
-          <p className="dashboard-task-eyebrow">專案任務</p>
+          <p className="dashboard-task-eyebrow">專案查驗單</p>
           <h1>{projectName}</h1>
-          <p>以下是此專案目前可查看的任務進度。</p>
+          <p>以下是此專案目前可查看的查驗單進度。</p>
         </div>
         <Tag className="dashboard-task-scope">全部進度・唯讀</Tag>
       </header>
@@ -277,7 +277,7 @@ export default function DashboardTaskPage() {
       )}
       {projectInfo?.projectId === projectId && projectInfo.error && (
         <Notice variant="error">
-          <p>進度摘要載入失敗，任務清單仍可查看。</p>
+          <p>進度摘要載入失敗，查驗單清單仍可查看。</p>
           <button onClick={() => setSummaryRetry((n) => n + 1)}>
             重新載入摘要
           </button>
@@ -301,7 +301,8 @@ export default function DashboardTaskPage() {
         </section>
       )}
       <p className="dashboard-task-notice">
-        {'顯示任務、狀態、地點與建議指派。' + '照片與查核結果不在此權限範圍。'}
+        {'顯示查驗單、狀態、地點與建議指派。' +
+          '照片與查核結果不在此權限範圍。'}
       </p>
       <ListDetailLayout
         detail={
@@ -314,7 +315,7 @@ export default function DashboardTaskPage() {
             />
           ) : undefined
         }
-        detailTitle="任務明細"
+        detailTitle="查驗單明細"
         list={
           <TaskList
             activeTaskId={taskId}
@@ -327,7 +328,7 @@ export default function DashboardTaskPage() {
             state={currentList.state}
           />
         }
-        listTitle="任務清單"
+        listTitle="查驗單清單"
         onBack={() => navigate(basePath)}
       />
     </section>
@@ -356,12 +357,12 @@ function TaskList({
   return (
     <section className="dashboard-task-panel">
       <header className="dashboard-task-panel-heading">
-        <h2>任務清單</h2>
+        <h2>查驗單清單</h2>
         {state === 'ready' && <span>{items.length} 項</span>}
       </header>
       {state === 'loading' && (
         <ResourceState
-          message="正在載入專案任務。"
+          message="正在載入專案查驗單。"
           state="loading"
           title="載入中"
         />
@@ -369,17 +370,17 @@ function TaskList({
       {state === 'error' && (
         <ResourceState
           actionLabel="重新載入"
-          message="任務清單載入失敗，請重新載入。"
+          message="查驗單清單載入失敗，請重新載入。"
           onAction={onRetry}
           state="error"
-          title="無法載入任務"
+          title="無法載入查驗單"
         />
       )}
       {state === 'ready' && items.length === 0 && (
         <ResourceState
-          message="此專案目前沒有可查看的任務。"
+          message="此專案目前沒有可查看的查驗單。"
           state="empty"
-          title="目前沒有任務"
+          title="目前沒有查驗單"
         />
       )}
       {state === 'ready' && items.length > 0 && (
@@ -399,7 +400,7 @@ function TaskList({
                 >
                   <span className="dashboard-task-row-title">
                     <strong>{taskLocation(task)}</strong>
-                    <span>任務名稱：{task.name}</span>
+                    <span>查驗單名稱：{task.name}</span>
                     <Badge variant={status.variant}>{status.label}</Badge>
                   </span>
                   <span className="dashboard-task-row-meta">
@@ -417,7 +418,7 @@ function TaskList({
           onClick={loadMore}
           variant="secondary"
         >
-          載入更多任務
+          載入更多查驗單
         </Button>
       )}
     </section>
@@ -438,7 +439,7 @@ function TaskDetail({
   if (state === 'loading') {
     return (
       <ResourceState
-        message="正在載入任務明細。"
+        message="正在載入查驗單明細。"
         state="loading"
         title="載入中"
       />
@@ -448,10 +449,10 @@ function TaskDetail({
     return (
       <ResourceState
         actionLabel="重新載入"
-        message="任務明細載入失敗，請重新載入。"
+        message="查驗單明細載入失敗，請重新載入。"
         onAction={onRetry}
         state="error"
-        title="無法載入任務明細"
+        title="無法載入查驗單明細"
       />
     )
   }
@@ -469,7 +470,7 @@ function TaskDetail({
       <div className="dashboard-task-facts">
         <InfoRow label="狀態" value={status.label} />
         <InfoRow label="地點" value={taskLocation(detail)} />
-        <InfoRow label="任務名稱" value={detail.name} />
+        <InfoRow label="查驗單名稱" value={detail.name} />
         <InfoRow label="建議指派" value={assignee} />
       </div>
       <footer className="dashboard-task-detail-footer">

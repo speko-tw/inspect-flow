@@ -1,3 +1,6 @@
+import { Badge } from '../components'
+import { Button } from '../components'
+import { Card } from '../components'
 import { Notice } from '../ui/Notice'
 // 支援頁區塊 ①：先找你們公司的窗口（SUP-R07、R08）。
 //
@@ -31,96 +34,98 @@ function ContactCard({
   const mail = mailtoHref(contact.email)
   const phoneLabel = contact.phone ?? contact.tel
   return (
-    <article className="support-contact">
-      <h3>{contact.title}</h3>
-      {contact.name ? (
-        <p className="support-contact__name">{contact.name}</p>
-      ) : null}
-      {contact.scope ? (
-        <p className="support-contact__scope">
-          <span className="support-tag">可以問</span> {contact.scope}
-        </p>
-      ) : null}
-      <dl className="support-contact__list">
-        {phoneLabel ? (
-          <>
-            <dt>電話</dt>
-            <dd>
-              {dial ? (
-                <a className="btn" href={dial}>
-                  {phoneLabel}
-                </a>
-              ) : (
-                phoneLabel
-              )}
-            </dd>
-          </>
+    <Card>
+      <article className="support-contact">
+        <h3 className="card-name">{contact.title}</h3>
+        {contact.name ? (
+          <p className="support-contact__name card-name">{contact.name}</p>
         ) : null}
-        {contact.email ? (
-          <>
-            <dt>Email</dt>
-            <dd>
-              <span className="support-contact__email">
-                {mail ? (
-                  <a className="support-contact__mail" href={mail}>
-                    {contact.email}
+        {contact.scope ? (
+          <p className="support-contact__scope">
+            <Badge className="support-tag">可以問</Badge> {contact.scope}
+          </p>
+        ) : null}
+        <dl className="support-contact__list">
+          {phoneLabel ? (
+            <>
+              <dt className="text-note">電話</dt>
+              <dd className="meta-data">
+                {dial ? (
+                  <a className="btn" href={dial}>
+                    {phoneLabel}
                   </a>
                 ) : (
-                  <span className="support-contact__text">
-                    {contact.email}
-                  </span>
+                  phoneLabel
                 )}
-                <button
-                  className="btn"
-                  onClick={(event) => {
-                    const row = event.currentTarget.parentElement
-                    onCopy(
-                      contact.email ?? '',
-                      row?.querySelector<HTMLElement>(
-                        '.support-contact__mail, .support-contact__text',
-                      ) ?? null,
-                    )
-                  }}
-                  type="button"
+              </dd>
+            </>
+          ) : null}
+          {contact.email ? (
+            <>
+              <dt className="text-note">Email</dt>
+              <dd className="meta-data">
+                <span className="support-contact__email">
+                  {mail ? (
+                    <a className="support-contact__mail" href={mail}>
+                      {contact.email}
+                    </a>
+                  ) : (
+                    <span className="support-contact__text">
+                      {contact.email}
+                    </span>
+                  )}
+                  <Button
+                    className="btn"
+                    onClick={(event) => {
+                      const row = event.currentTarget.parentElement
+                      onCopy(
+                        contact.email ?? '',
+                        row?.querySelector<HTMLElement>(
+                          '.support-contact__mail, .support-contact__text',
+                        ) ?? null,
+                      )
+                    }}
+                    type="button"
+                  >
+                    複製
+                  </Button>
+                </span>
+                <Notice
+                  className={`support-feedback ${
+                    copyState === 'copied'
+                      ? 'notice-success'
+                      : copyState === 'failed'
+                        ? 'notice-error'
+                        : ''
+                  }`}
+                  autoReveal={copyState !== 'idle'}
+                  variant={copyState === 'failed' ? 'error' : 'success'}
+                  requestKey={requestKey}
                 >
-                  複製
-                </button>
-              </span>
-              <Notice
-                className={`support-feedback ${
-                  copyState === 'copied'
-                    ? 'notice-success'
+                  {copyState === 'copied'
+                    ? '已複製'
                     : copyState === 'failed'
-                      ? 'notice-error'
-                      : ''
-                }`}
-                autoReveal={copyState !== 'idle'}
-                variant={copyState === 'failed' ? 'error' : 'success'}
-                requestKey={requestKey}
-              >
-                {copyState === 'copied'
-                  ? '已複製'
-                  : copyState === 'failed'
-                    ? '無法自動複製，請長按信箱文字手動選取'
-                    : ''}
-              </Notice>
-            </dd>
-          </>
-        ) : null}
-        {contact.hours ? (
-          <>
-            <dt>服務時間</dt>
-            <dd>{contact.hours}</dd>
-          </>
-        ) : null}
-        {contact.note ? (
-          <>
-            <dt>備註</dt>
-            <dd>{contact.note}</dd>
-          </>
-        ) : null}
-      </dl>
-    </article>
+                      ? '無法自動複製，請長按信箱文字手動選取'
+                      : ''}
+                </Notice>
+              </dd>
+            </>
+          ) : null}
+          {contact.hours ? (
+            <>
+              <dt className="text-note">服務時間</dt>
+              <dd className="meta-data">{contact.hours}</dd>
+            </>
+          ) : null}
+          {contact.note ? (
+            <>
+              <dt className="text-note">備註</dt>
+              <dd className="meta-data">{contact.note}</dd>
+            </>
+          ) : null}
+        </dl>
+      </article>
+    </Card>
   )
 }
 
@@ -187,7 +192,7 @@ export default function ContactSection({
 
   let body
   if (state.status === 'loading') {
-    body = <p className="support-muted">載入窗口資料中…</p>
+    body = <p className="support-muted text-note">載入窗口資料中…</p>
   } else if (state.status === 'error') {
     body = (
       <Notice
@@ -197,7 +202,7 @@ export default function ContactSection({
         requestKey={manualRetry}
       >
         <p>暫時無法載入聯絡窗口資料。</p>
-        <button
+        <Button
           className="btn"
           onClick={() => {
             manualPending.current = location.key
@@ -207,31 +212,33 @@ export default function ContactSection({
           type="button"
         >
           重新載入
-        </button>
+        </Button>
       </Notice>
     )
   } else if (state.profile.support.contacts.length === 0) {
     body = (
       <div className="support-empty">
-        <p>
-          <strong>你們公司尚未提供支援窗口資料。</strong>
-        </p>
-        <p>
-          <span className="support-sentence">
-            請先問你的主管或系統管理員。
-          </span>
-          <span className="support-sentence">
-            如果是系統本身的錯誤，可以直接回報給開發商。
-          </span>
-        </p>
-        <div className="support-empty__actions">
-          <button className="btn" onClick={onReport} type="button">
-            回報系統問題
-          </button>
-          {adminLink ? (
-            <span>系統管理員：窗口資料怎麼新增，請看〈{adminLink}〉。</span>
-          ) : null}
-        </div>
+        <Card>
+          <p>
+            <strong>你們公司尚未提供支援窗口資料。</strong>
+          </p>
+          <p>
+            <span className="support-sentence">
+              請先問你的主管或系統管理員。
+            </span>
+            <span className="support-sentence">
+              如果是系統本身的錯誤，可以直接回報給開發商。
+            </span>
+          </p>
+          <div className="support-empty__actions">
+            <Button className="btn" onClick={onReport} type="button">
+              回報系統問題
+            </Button>
+            {adminLink ? (
+              <span>系統管理員：窗口資料怎麼新增，請看〈{adminLink}〉。</span>
+            ) : null}
+          </div>
+        </Card>
       </div>
     )
   } else {
@@ -260,11 +267,11 @@ export default function ContactSection({
             />
           ))}
         </div>
-        <p className="support-muted">
+        <p className="support-muted text-note">
           聯絡資料如果有誤或已不通，請用下方 ③ 通知開發商更新。
         </p>
         {adminLink ? (
-          <p className="support-muted">
+          <p className="support-muted text-note">
             你是系統管理員？窗口資料要更新時，請看〈{adminLink}〉。
           </p>
         ) : null}
@@ -273,25 +280,27 @@ export default function ContactSection({
   }
 
   return (
-    <section
-      aria-labelledby="support-contact-heading"
-      className="support-block"
-      id="contact"
-      tabIndex={-1}
-    >
-      <h2 id="support-contact-heading">
-        <span aria-hidden="true" className="support-num">
-          1
-        </span>
-        先找你們公司的窗口
-      </h2>
-      <p className="support-lead">
-        <span className="support-sentence">
-          帳號、密碼、權限、「我該怎麼做」這類問題，貴公司的窗口最快，
-        </span>
-        <span className="support-sentence">也最清楚你們的狀況。</span>
-      </p>
-      {body}
-    </section>
+    <Card className="support-surface">
+      <section
+        aria-labelledby="support-contact-heading"
+        className="support-block"
+        id="contact"
+        tabIndex={-1}
+      >
+        <h2 id="support-contact-heading">
+          <span aria-hidden="true" className="support-num">
+            <Badge>1</Badge>
+          </span>
+          先找你們公司的窗口
+        </h2>
+        <p className="support-lead text-note">
+          <span className="support-sentence">
+            帳號、密碼、權限、「我該怎麼做」這類問題，貴公司的窗口最快，
+          </span>
+          <span className="support-sentence">也最清楚你們的狀況。</span>
+        </p>
+        {body}
+      </section>
+    </Card>
   )
 }

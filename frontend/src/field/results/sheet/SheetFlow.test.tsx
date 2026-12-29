@@ -975,6 +975,18 @@ describe('T32 現場逐項流程', () => {
     ).toBeInTheDocument()
     expect(await screen.findByText('✓ 符合')).toBeInTheDocument()
   })
+  it('清單頁的剩餘項數不把填齊但未確認的草稿算成完成', async () => {
+    snapshot.points[0]!.draft = draft('PASS')
+    snapshot.points[0]!.photo_count = 1
+    mount('/sheets/sheet-1')
+    await screen.findByText('這 1 項還沒確認')
+    expect(
+      screen.getByRole('button', { name: '完成查驗（還剩 2 項）' }),
+    ).toBeInTheDocument()
+    expect(screen.getByText(/已填齊/)).toHaveTextContent(
+      /已填齊\s*0／\s*2\s*項/,
+    )
+  })
   it('SHT-AC98：清單與完成按鈕用 complete_count，按完成定位未填齊', async () => {
     snapshot.progress = {
       ...snapshot.progress,

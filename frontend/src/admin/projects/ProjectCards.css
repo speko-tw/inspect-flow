@@ -12,20 +12,12 @@
 .project-list-table p {
   margin-block: var(--space-1);
 }
-.project-list-table .project-card-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-}
 @media (max-width: 40rem) {
   .project-list-page > .btn-primary {
     width: 100%;
   }
-  .project-list-table .project-card-actions {
-    width: 100%;
-  }
-  .project-list-table .project-card-actions > a {
-    flex: 1;
+  .project-search-row > button {
+    min-height: var(--control-input-height-mobile);
   }
 }
 
@@ -45,6 +37,52 @@
   flex: 1;
   min-width: 0;
 }
+
+.project-search-row input {
+  font-size: var(--font-size-body);
+  line-height: var(--line-height-control);
+}
+
+.project-archive-filter {
+  min-height: var(--control-input-height);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md);
+}
+.project-archive-filter.is-selected {
+  background: var(--color-selected-fill);
+  color: var(--color-selected-text);
+  font-weight: 700;
+}
+.project-archive-filter.is-selected::after {
+  content: '✓';
+  margin-inline-start: var(--space-1);
+}
+
+.project-list-action-row {
+  display: flex;
+  justify-content: flex-end;
+}
+
+/* 列卡保留主要名稱的字級，位置、角色與日期仍以完整內容顯示。 */
+.project-list-page .project-list-table td[data-card-area='title'] {
+  font-weight: 500;
+}
+@media (max-width: 62.5rem) {
+  .project-list-page .project-list-table :is(h2, h3) {
+    font-size: var(--font-size-name);
+    font-weight: 700;
+  }
+}
+.project-list-page .project-list-table td[data-card-area='title'] :is(h2, h3) {
+  font-weight: 700;
+}
+.project-list-page
+  .project-list-table
+  :is(td[data-card-area='meta'], td[data-card-area='note']) {
+  color: var(--color-text-primary);
+  font-size: var(--font-size-body);
+  font-weight: 500;
+}
 .project-create-form .form-pattern-group,
 .project-create-form > fieldset {
   border: 0;
@@ -56,6 +94,10 @@
   .project-list-heading {
     align-items: stretch;
     flex-direction: column;
+  }
+  .project-list-page .project-member-count {
+    display: block;
+    text-align: start;
   }
 }
 

@@ -390,7 +390,13 @@ function SheetWork({
       unconfirmed.has(row.point_id) &&
       readyAnswer(row, edits[row.point_id]?.value ?? answerFrom(row), sheet),
   ).length
-  const displayComplete = review ? sheet.progress.complete_count : liveComplete
+  // 填寫頁即時反映剛填齊的最後一項；清單頁與完成前檢視和正式統計一致，
+  // 填齊但尚未確認的項目不算完成，避免清單先顯示剩 0 項、下一頁才變 1 項。
+  const displayComplete = review
+    ? sheet.progress.complete_count
+    : list
+      ? liveComplete - unconfirmedReady
+      : liveComplete
   const left = Math.max(0, sheet.progress.point_count - displayComplete)
   const currentReady = Boolean(
     point && value && readyAnswer(point, value, sheet),

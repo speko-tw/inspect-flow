@@ -547,9 +547,9 @@
   },
   {
     "file": "auth/AppearanceSettings.tsx",
-    "signature": "80135463",
+    "signature": "d006f3d9",
     "reason": "feedbackRef 精確接 useFeedbackReveal；僅保存終態揭露，保留常駐 live 容器",
-    "excerpt": "<p ref={feedbackRef} role={error ? 'alert' : feedback ? 'status' : undefined} tabIndex={error ? -1 : undefined} aria-live=\"polite\" aria-atomic=\"true\" className="
+    "excerpt": "<p ref={feedbackRef} role={ error && !uncertain ? 'alert' : feedback ? 'status' : undefined } tabIndex={error && !uncertain ? -1 : undefined} aria-live=\"polite\""
   },
   {
     "file": "auth/ChangePasswordPage.tsx",
@@ -691,15 +691,15 @@
   },
   {
     "file": "support/licenses/LicensesSection.tsx",
-    "signature": "e4f2f678",
+    "signature": "f9e20266",
     "reason": "輸入即時搜尋結果：保留搜尋輸入焦點",
-    "excerpt": "<p aria-live=\"polite\" className=\"support-muted\"> {shown.length === packages.length ? `顯示全部 ${packages.length} 個套件` : `找到 ${shown.length} 個套件`} </p>"
+    "excerpt": "<p aria-live=\"polite\" className=\"support-muted text-note\"> {shown.length === packages.length ? `顯示全部 ${packages.length} 個套件` : `找到 ${shown.length} 個套件`} </p>"
   },
   {
     "file": "support/manual/SupportSearch.tsx",
-    "signature": "ee74a8fd",
+    "signature": "34f1fc0a",
     "reason": "輸入即時搜尋結果：保留搜尋輸入焦點",
-    "excerpt": "<div aria-live=\"polite\" className=\"support-results\"> {trimmed === '' ? null : results.length > 0 ? ( <> <p className=\"support-muted\"> 找到 {results.length} 筆（Q&am"
+    "excerpt": "<div aria-live=\"polite\" className=\"support-results\"> {trimmed === '' ? null : results.length > 0 ? ( <> <p className=\"support-muted text-note\"> 找到 {results.leng"
   },
   {
     "file": "ui/Form.tsx",
@@ -745,9 +745,9 @@
   },
   {
     "file": "support/ReportSection.tsx",
-    "signature": "80d6b945",
+    "signature": "8f5fb8d",
     "reason": "SUP-R49 收據結果：來源表單送出後消失，由 result ref 的 effect 揭露並聚焦收據，不另啟動第二套 Notice 焦點。",
-    "excerpt": "<div role=\"status\" tabIndex={-1} ref={receipt ? result : undefined} className={receipt ? 'report-result' : 'support-feedback'} > {receipt ? ( <> <h3>已收到你的回報</h3"
+    "excerpt": "<div role=\"status\" tabIndex={-1} ref={receipt ? result : undefined} className={receipt ? 'report-result' : 'support-feedback'} > {receipt ? ( <Card> <h3>已收到你的回報"
   },
   {
     "file": "support/ReportSection.tsx",
@@ -763,9 +763,9 @@
   },
   {
     "file": "support/ReportSection.tsx",
-    "signature": "79c97dc",
+    "signature": "babc9ce9",
     "reason": "SUP-R49 圖片處理進度及容量衍生狀態：逐張完成時只播報，避免打斷仍在選圖或輸入的人。",
-    "excerpt": "<p role=\"status\" className=\"support-muted report-image-usage\"> {processing ? '圖片處理中…' : pictures.length ? `已用 ${usedMB} / ${IMAGE_LIMIT / 1048576} MB` : ''} </p"
+    "excerpt": "<p role=\"status\" className=\"meta-data report-image-usage\"> {processing ? '圖片處理中…' : pictures.length ? `已用 ${usedMB} / ${IMAGE_LIMIT / 1048576} MB` : ''} </p>"
   },
   {
     "file": "support/ReportSection.tsx",
@@ -775,9 +775,9 @@
   },
   {
     "file": "support/ReportSection.tsx",
-    "signature": "dc1b93d4",
+    "signature": "60a7ed5b",
     "reason": "SUP-R49 代寄失敗與模擬結果：由 result ref 的 effect 揭露並聚焦常駐結果，並保留文字圖片與複製備援。",
-    "excerpt": "<div role=\"status\" tabIndex={-1} ref={result} className={feedback ? 'report-result' : 'support-feedback'} > {feedback} </div>"
+    "excerpt": "<div role=\"status\" tabIndex={-1} ref={result} className={feedback ? 'report-result' : 'support-feedback'} > {(feedback || receipt) && <Card>{feedback}</Card>} <"
   },
   {
     "file": "support/ReportSection.tsx",

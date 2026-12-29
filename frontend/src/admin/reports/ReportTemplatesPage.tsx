@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link, useLocation } from 'react-router'
 
+import { Card, EmptyState, FormField, Input, Badge } from '../../components'
+import { PageHeader } from '../../components/PageHeader'
+import { BackLink } from '../../layout/BackLink'
 import { Notice } from '../../ui/Notice'
 import * as api from './ReportTemplateApi'
 import { ReportTemplateCatalog } from './ReportTemplateCatalog'
@@ -19,14 +22,18 @@ export default function ReportTemplatesPage({
   const [error, setError] = useState('')
   const [search, setSearch] = useState('')
   const reload = useCallback(async () => {
-    const { items } = await api.listTemplates()
+    const { items } = await api.listTemplates(
+      undefined,
+      api.TEMPLATE_TIMEOUT_MS,
+    )
     setTemplates(items)
     setError('')
+    return items
   }, [])
   useEffect(() => {
     let alive = true
     api
-      .listTemplates()
+      .listTemplates(undefined, api.TEMPLATE_TIMEOUT_MS)
       .then(({ items }) => {
         if (alive) setTemplates(items)
       })
@@ -51,6 +58,7 @@ export default function ReportTemplatesPage({
         <Notice variant="error">
           {error}
           <button
+            className="btn btn-secondary"
             type="button"
             onClick={() =>
               void reload().catch((caught) =>
@@ -66,14 +74,16 @@ export default function ReportTemplatesPage({
         (tail[0] && tail[0] !== 'new' && !template ? (
           <section>
             <h1>找不到這份樣板</h1>
-            <Link to="/templates/report">返回報告樣板</Link>
+            <BackLink to="/templates/report">返回報告樣板</BackLink>
           </section>
         ) : upload ? (
           canManage ? (
             <ReportTemplateUpload
               key={pathname}
               templates={templates}
-              onSaved={reload}
+              onSaved={async () => {
+                await reload()
+              }}
               templateId={tail[0] === 'new' ? undefined : tail[0]}
             />
           ) : (
@@ -93,34 +103,39 @@ export default function ReportTemplatesPage({
           ) : (
             <section>
               <h1>找不到這份樣板</h1>
-              <Link to="/templates/report">返回報告樣板</Link>
+              <BackLink to="/templates/report">返回報告樣板</BackLink>
             </section>
           )
         ) : (
           <section>
-            <header className="report-template-heading">
-              <div>
-                <h1>報告樣板</h1>
-                <p>建立報告時可選這裡啟用中的版本。</p>
-              </div>
-              {canManage && (
-                <Link className="btn-primary" to="/templates/report/new">
-                  上傳新樣板
-                </Link>
-              )}
-            </header>
+            <PageHeader
+              title="報告樣板"
+              description="建立報告時可選這裡啟用中的版本。"
+              action={
+                canManage ? (
+                  <Link className="btn btn-primary" to="/templates/report/new">
+                    上傳新樣板
+                  </Link>
+                ) : undefined
+              }
+            />
             {!canManage && (
               <Notice variant="info" autoReveal={false}>
                 你可以查看；上傳、改名、啟用與移除需要範本管理權。
               </Notice>
             )}
-            <label htmlFor="template-search">搜尋名稱或說明</label>
-            <input
-              id="template-search"
-              type="search"
-              value={search}
-              onChange={(event) => setSearch(event.target.value)}
-            />
+            <div className="report-template-search">
+              <FormField label="搜尋名稱或說明" id="template-search">
+                {(control) => (
+                  <Input
+                    {...control}
+                    type="search"
+                    value={search}
+                    onChange={(event) => setSearch(event.target.value)}
+                  />
+                )}
+              </FormField>
+            </div>
             <ul className="report-template-list">
               {templates
                 .filter((row) =>
@@ -130,45 +145,81 @@ export default function ReportTemplatesPage({
                 )
                 .map((row) => (
                   <li key={row.id}>
-                    <h2>
-                      <Link to={`/templates/report/${row.id}`}>
-                        {row.name}
-                      </Link>
-                    </h2>
-                    {row.is_builtin && <p>系統內建報告樣板</p>}
-                    <p>{row.description || '尚未填寫說明'}</p>
-                    <dl className="report-template-facts">
-                      <div>
-                        <dt>使用中的版本</dt>
-                        <dd>
-                          {row.active_version
-                            ? `v${row.active_version}`
-                            : '尚未啟用'}
-                        </dd>
-                      </div>
-                      {row.active_version && api.templateUsage(row) && (
-                        <div>
-                          <dt>使用這版的報告</dt>
-                          <dd>{api.templateUsage(row)}</dd>
-                        </div>
+                    <Card data-report-template-card>
+                      <h2 className="card-name">
+                        <Link
+                          className="meta-data"
+                          to={`/templates/report/${row.id}`}
+                        >
+                          <strong className="card-name">{row.name}</strong>
+                        </Link>
+                      </h2>
+                      {row.is_builtin && (
+                        <Badge variant="info">系統內建報告樣板</Badge>
                       )}
-                      <div>
-                        <dt>最後更新</dt>
-                        <dd>{api.templateDate(row.updated_at)}</dd>
-                      </div>
-                    </dl>
+                      {row.description && (
+                        <p className="text-note">{row.description}</p>
+                      )}
+                      <dl className="report-template-facts">
+                        <div>
+                          <dt className="text-note">使用中的版本</dt>
+                          <dd>
+                            <strong>
+                              {row.active_version
+                                ? `v${row.active_version}`
+                                : '尚未啟用'}
+                            </strong>
+                          </dd>
+                        </div>
+                        {canManage &&
+                          row.active_version &&
+                          api.templateUsage(row) && (
+                            <div>
+                              <dt className="text-note">使用這版的報告</dt>
+                              <dd>
+                                <strong>{api.templateUsage(row)}</strong>
+                              </dd>
+                            </div>
+                          )}
+                        {row.updated_at && (
+                          <div>
+                            <dt className="text-note">最後更新</dt>
+                            <dd>
+                              <strong>
+                                {api.templateDate(row.updated_at)}
+                              </strong>
+                            </dd>
+                          </div>
+                        )}
+                      </dl>
+                    </Card>
                   </li>
                 ))}
             </ul>
             {templates.length === 0 && (
-              <p>還沒有報告樣板。上傳 Word 檔開始建立。</p>
+              <EmptyState
+                kind="empty"
+                subject="報告樣板"
+                description={
+                  canManage
+                    ? '上傳 Word 檔開始建立。'
+                    : '目前沒有可查看的報告樣板。'
+                }
+              />
             )}
             {templates.length > 0 &&
               !templates.some((row) =>
                 `${row.name} ${row.description}`
                   .toLocaleLowerCase()
                   .includes(search.trim().toLocaleLowerCase()),
-              ) && <p>找不到符合的樣板，請換個名稱或清除搜尋。</p>}
+              ) && (
+                <EmptyState
+                  kind="filtered"
+                  subject="樣板"
+                  description="請換個名稱或清除搜尋。"
+                  action={{ label: '清除搜尋', onClick: () => setSearch('') }}
+                />
+              )}
             <ReportTemplateCatalog />
           </section>
         ))}

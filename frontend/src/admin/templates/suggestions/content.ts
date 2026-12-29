@@ -8,7 +8,7 @@ import { forWire, localizeInspectionPoints } from '../templateEditorUtils'
 import type { SuggestionStatus } from './api'
 
 // 建議內容快照（TPL-R30）與共用項目編輯器模型之間的轉換、完整性檢查
-// 與相鄰兩版差異。快照形狀對齊後端 `template_suggestions` 模型：項次與
+// 與相鄰兩版差異。快照形狀對齊後端 `template_suggestions` 模型：檢查項目與
 // 欄位以 `logical_id` 在本件內穩定識別，不帶來源資料庫主鍵。
 
 export interface SuggestionField {
@@ -116,7 +116,7 @@ export function toEditorItem(content: SuggestionContent): TemplateItem {
   }
 }
 
-/** 每個項次的照片張數草稿（編輯器以字串保存，允許輸入中的空值）。 */
+/** 每個檢查項目的照片張數草稿（編輯器以字串保存，允許輸入中的空值）。 */
 export function photoDraftOf(item: TemplateItem): Record<string, string> {
   return Object.fromEntries(
     item.inspection_points.map((point, index) => [
@@ -240,7 +240,7 @@ export function completenessErrors(
   })
 }
 
-/** 單一項次的標準白話文字，供讀取畫面與差異比對共用。 */
+/** 單一檢查項目的標準白話文字，供讀取畫面與差異比對共用。 */
 export function standardText(point: SuggestionPoint): string {
   const numeric = point.numeric_standard
   return formatInspectionStandard({
@@ -274,7 +274,7 @@ export interface Difference {
   label: string
   before: string
   after: string
-  /** 跳轉用：差異所在的項次；項目層級的差異為 null。 */
+  /** 跳轉用：差異所在的檢查項目；項目層級的差異為 null。 */
   pointId: string | null
 }
 
@@ -322,7 +322,7 @@ export function backendDifferences(pair: {
       if (before !== after) add('modified', label, before, after)
     }
     if (change.entity === 'item') {
-      changed('查核項目名稱', pair.from.content.title, pair.to.content.title)
+      changed('檢查表名稱', pair.from.content.title, pair.to.content.title)
       changed(
         '檢查說明',
         pair.from.content.instruction,
@@ -339,16 +339,16 @@ export function backendDifferences(pair: {
             .join('／')
         add(
           'reordered',
-          '查核項次',
+          '檢查項目',
           describe(change.before as string[], oldPoints),
           describe(change.after as string[], newPoints),
         )
       } else if (change.kind === 'added') {
-        add('added', '查核項次', '（無）', newPoint?.title ?? '（未填標題）')
+        add('added', '檢查項目', '（無）', newPoint?.title ?? '（未填標題）')
       } else if (change.kind === 'removed') {
         add(
           'removed',
-          '查核項次',
+          '檢查項目',
           oldPoint?.title ?? '（未填標題）',
           '（已移除）',
         )
@@ -378,7 +378,7 @@ export function backendDifferences(pair: {
         )
       }
     } else {
-      const label = `${newPoint?.title ?? oldPoint?.title ?? '查核項次'}／實測欄位`
+      const label = `${newPoint?.title ?? oldPoint?.title ?? '檢查項目'}／實測欄位`
       if (change.kind === 'reordered') {
         const describe = (ids: string[], point?: SuggestionPoint) =>
           ids

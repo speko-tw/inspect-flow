@@ -41,7 +41,7 @@ export function suggestionPath(
   return tail ? `${base}/${id}/${tail}` : `${base}/${id}`
 }
 
-/** 專案查核項目頁，從專案進入個人清單後返回的位置。 */
+/** 專案檢查表頁，從專案進入個人清單後返回的位置。 */
 export function projectItemsPath(projectId: string): string {
   return `/projects/${projectId}/checklists`
 }

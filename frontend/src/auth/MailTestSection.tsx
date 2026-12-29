@@ -2,7 +2,11 @@ import { useRef, useState, type FormEvent } from 'react'
 
 import { useCurrentUser } from './useCurrentUser'
 import { Button, FormField, FormGroup, Input } from '../components'
-import { httpErrorMessage, request } from '../http'
+import { HttpTimeoutError, httpErrorMessage, request } from '../http'
+import {
+  UNCERTAIN_MAIL_MESSAGE,
+  SETTINGS_WRITE_TIMEOUT_MS,
+} from './settingsWrite'
 import { Notice } from '../ui/Notice'
 
 /** PDP-R42／KD-44：Admin 指定收件者，排程不冒稱已送達。 */
@@ -12,26 +16,37 @@ export default function MailTestSection() {
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
   const [failed, setFailed] = useState(false)
+  const [uncertain, setUncertain] = useState(false)
   const inFlight = useRef(false)
   if (!user.is_admin) return null
 
   async function send(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (inFlight.current) return
+    if (inFlight.current || uncertain) return
     inFlight.current = true
     setBusy(true)
     setMessage('')
     setFailed(false)
     try {
-      await request('/admin/mail/test', {
-        method: 'POST',
-        body: JSON.stringify({ recipient: recipient.trim() }),
-      })
+      await request(
+        '/admin/mail/test',
+        {
+          method: 'POST',
+          body: JSON.stringify({ recipient: recipient.trim() }),
+        },
+        undefined,
+        { timeoutMs: SETTINGS_WRITE_TIMEOUT_MS },
+      )
       setMessage(
         '測試信已排程。模擬模式不會真寄；' +
           '未收到時請聯絡部署人員檢查寄送紀錄。',
       )
     } catch (error) {
+      if (error instanceof HttpTimeoutError) {
+        setUncertain(true)
+        setMessage(UNCERTAIN_MAIL_MESSAGE)
+        return
+      }
       setFailed(true)
       setMessage(
         httpErrorMessage(error, {
@@ -69,11 +84,18 @@ export default function MailTestSection() {
             />
           )}
         </FormField>
-        <Button type="submit" loading={busy}>
+        <Button
+          type="submit"
+          variant="primary"
+          loading={busy}
+          disabled={uncertain}
+        >
           寄測試信
         </Button>
         {message && (
-          <Notice variant={failed ? 'error' : 'info'}>{message}</Notice>
+          <Notice variant={uncertain ? 'warning' : failed ? 'error' : 'info'}>
+            {message}
+          </Notice>
         )}
       </FormGroup>
     </form>

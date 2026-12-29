@@ -34,14 +34,18 @@ def digest(value: str) -> str:
     return hashlib.sha256(value.lower().encode()).hexdigest()
 
 
-def _take(db: Session, scope: str, window: int, limit: int) -> bool:
-    """依固定時窗占用一個名額；名額用完回傳 False。
+def _take(
+    db: Session, scope: str, window: int, limit: int, amount: int = 1
+) -> bool:
+    """依固定時窗占用 ``amount`` 個名額（預設一個）；放不下回傳 False。
 
     一個時窗只有一列計數，以單一 ``INSERT ... ON CONFLICT DO UPDATE``
     條件式遞增：已達上限時 WHERE 不成立、沒有任何列被寫入也沒有回傳列，
     多程序併發由資料庫保證不超額；也不像「每個名額一列」那樣在被灌爆
     時放大寫入量。
     """
+    if amount > limit:
+        return False
     now = clock.utc_now()
     bucket = int(now.timestamp()) // window
     values = {
@@ -49,7 +53,7 @@ def _take(db: Session, scope: str, window: int, limit: int) -> bool:
         "created_at": now,
         "updated_at": now,
         "slot_key": f"{scope}:{bucket}",
-        "count": 1,
+        "count": amount,
         "expires_at": now + timedelta(seconds=window * 2),
     }
     insert = (
@@ -61,10 +65,10 @@ def _take(db: Session, scope: str, window: int, limit: int) -> bool:
     statement = statement.on_conflict_do_update(
         index_elements=[MailRateSlot.slot_key],
         set_={
-            "count": MailRateSlot.count + 1,
+            "count": MailRateSlot.count + amount,
             "updated_at": now,
         },
-        where=MailRateSlot.count < limit,
+        where=MailRateSlot.count + amount <= limit,
     ).returning(MailRateSlot.count)
     return db.execute(statement).first() is not None
 

@@ -14,6 +14,10 @@ import {
   submitSuggestion,
   withdrawSuggestion,
 } from './api'
+import {
+  SuggestionWriteTimeoutError,
+  SUGGESTION_WRITE_TIMEOUT_MS,
+} from './deadline'
 import { makeContent, revisionResponse } from './fixtures'
 
 afterEach(() => vi.unstubAllGlobals())
@@ -39,6 +43,52 @@ const EXPECTED = {
   expected_revision_id: 'rev-1',
   expected_status: 'PENDING',
 } as const
+
+describe('範本建議寫入期限', () => {
+  it('六個 POST 都傳 signal、逾時回 typed error，且不自動重送', async () => {
+    vi.useFakeTimers()
+    const fetchMock = vi.fn<typeof fetch>(
+      () => new Promise<Response>(() => undefined),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+    const writes = [
+      createSuggestion('p1', 'item-1'),
+      saveRevision('s1', makeContent(), EXPECTED),
+      submitSuggestion('s1', EXPECTED),
+      withdrawSuggestion('s1', EXPECTED),
+      returnSuggestion('s1', '請補充', EXPECTED),
+      approveSuggestion(
+        's1',
+        { category_id: 'c1', system_id: 'sys1' },
+        EXPECTED,
+      ),
+    ]
+    try {
+      const settled = writes.map((write) =>
+        write.then(
+          () => ({ ok: true as const }),
+          (error: unknown) => ({ ok: false as const, error }),
+        ),
+      )
+      expect(fetchMock).toHaveBeenCalledTimes(6)
+      for (const [, init] of fetchMock.mock.calls as [string, RequestInit][]) {
+        expect(init?.signal).toBeInstanceOf(AbortSignal)
+      }
+      await vi.advanceTimersByTimeAsync(SUGGESTION_WRITE_TIMEOUT_MS)
+      const results = await Promise.all(settled)
+      expect(results).toHaveLength(6)
+      for (const result of results) {
+        expect(result.ok).toBe(false)
+        if (!result.ok) {
+          expect(result.error).toBeInstanceOf(SuggestionWriteTimeoutError)
+        }
+      }
+      expect(fetchMock).toHaveBeenCalledTimes(6)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+})
 
 describe('範本建議 API 契約（TPL-R29～R36）', () => {
   it('從專案項目提出建議：只送項目識別，身分由登入者決定', async () => {

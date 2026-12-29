@@ -134,12 +134,13 @@ function Output() {
 function renderPeople(
   path: string,
   onTemporaryPassword: () => void = vi.fn(),
+  viewer: Parameters<typeof currentUserFixture>[0] = { is_admin: true },
 ) {
   render(
     <DataMemoryRouter initialEntries={[path]}>
       <CurrentUserProvider
         value={{
-          user: currentUserFixture({ is_admin: true }),
+          user: currentUserFixture(viewer),
           clear: vi.fn(),
         }}
       >
@@ -319,4 +320,54 @@ it('建帳限流仍保留新增結果，明確提示稍後重寄', async () => {
   ).toBeVisible()
   expect(screen.getByText(/人員已建立.*請稍後再試/)).toBeVisible()
   expect(screen.queryByText(/已排入寄送邀請信給/)).toBeNull()
+})
+
+describe('待接受且已持有管理權的帳號', () => {
+  const peopleManager = {
+    is_admin: false,
+    management_rights: { people: true, all_projects: false, templates: false },
+  }
+  const withRight = {
+    ...pendingQueued,
+    management_rights: { people: false, all_projects: false, templates: true },
+  }
+
+  it('人員管理者：不顯示改用臨時密碼，說明請找系統管理員', async () => {
+    stubBackend(withRight)
+    renderPeople('/accounts/new-person', vi.fn(), peopleManager)
+    expect(
+      await screen.findByRole('button', { name: '重寄邀請' }),
+    ).toBeVisible()
+    expect(screen.queryByRole('button', { name: '改用臨時密碼' })).toBeNull()
+    expect(screen.getByText(/改用臨時密碼請找系統管理員/)).toBeVisible()
+  })
+
+  it('人員管理者：Email 不能改，說明請找系統管理員；其他欄位照舊', async () => {
+    stubBackend(withRight)
+    renderPeople('/accounts/new-person', vi.fn(), peopleManager)
+    fireEvent.click(
+      await screen.findByRole('button', { name: '修改基本資料' }),
+    )
+    expect(
+      await screen.findByRole('textbox', { name: /Email/ }),
+    ).toBeDisabled()
+    expect(screen.getByText(/更正 Email 請找系統管理員/)).toBeVisible()
+    expect(screen.getByRole('textbox', { name: /中文姓名/ })).toBeEnabled()
+  })
+
+  it('系統管理員：仍可改用臨時密碼', async () => {
+    stubBackend(withRight)
+    renderPeople('/accounts/new-person')
+    expect(
+      await screen.findByRole('button', { name: '改用臨時密碼' }),
+    ).toBeVisible()
+  })
+
+  it('人員管理者：沒有管理權的待接受帳號維持現行規則', async () => {
+    stubBackend(pendingQueued)
+    renderPeople('/accounts/new-person', vi.fn(), peopleManager)
+    expect(
+      await screen.findByRole('button', { name: '改用臨時密碼' }),
+    ).toBeVisible()
+  })
 })
