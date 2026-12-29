@@ -157,21 +157,16 @@ const openProject = async (page) => {
 const tab = (page, name) =>
   page.getByRole('link', { name, exact: true }).first().click()
 
-/** 選用完整施工檢查表，避免用舊版單一項目標籤代替檢查表。 */
-const selectStopValveChecklist = async (page) => {
+/** 用現行選擇器明選整張表，確認類型與檢查項目數。 */
+const selectChecklist = async (page, type, title, pointCount) => {
   await page.getByRole('button', { name: '換一張', exact: true }).click()
   const picker = page.getByRole('dialog', { name: '選擇檢查表' })
-  await picker
-    .getByLabel('檢查表類型')
-    .selectOption({ label: '施工' })
-  await picker
-    .getByRole('radio', { name: /^止水閥標示檢查/ })
-    .check()
+  await picker.getByLabel('檢查表類型').selectOption({ label: type })
+  await picker.getByRole('radio', { name: new RegExp(`^${title}`) }).check()
   await picker.getByRole('button', { name: '用這份', exact: true }).click()
-  await page
-    .locator('#open-checklist_id')
-    .getByText('止水閥標示檢查', { exact: true })
-    .waitFor()
+  const current = page.locator('#open-checklist_id')
+  await current.getByText(title, { exact: true }).waitFor()
+  await current.getByText(`${pointCount} 個檢查項目`, { exact: true }).waitFor()
 }
 
 
@@ -260,7 +255,7 @@ try {
     await page.getByRole('link', { name: '＋ 開查驗單' }).first().click()
     await page.getByRole('button', { name: '施工', exact: true }).click()
     await page.getByLabel(/系統/).first().selectOption({ label: '給排水' })
-    await selectStopValveChecklist(page)
+    await selectChecklist(page, '施工', '止水閥標示檢查', 1)
     await page.getByLabel(/分項名稱/).fill(nameOne)
     await page.getByRole('button', { name: '一樓', exact: true }).click()
     await page.getByLabel('派給').selectOption({ label: '吳怡君' })
@@ -277,6 +272,7 @@ try {
     await page.getByRole('button', { name: '一次多張' }).click()
     await page.getByRole('button', { name: '測試', exact: true }).click()
     await page.getByLabel(/系統/).first().selectOption({ label: '給排水' })
+    await selectChecklist(page, '測試', '給水管試壓檢查', 2)
     await page.getByLabel(/檢查表/).first().selectOption({ label: '給水管試壓檢查' })
     await page.getByLabel('第 1 列 分項名稱').fill(`STORY 多張丙 ${stamp}`)
     await page.getByRole('button', { name: '貼上 Excel 資料' }).click()
@@ -534,7 +530,7 @@ try {
     await page.getByRole('link', { name: '＋ 開查驗單' }).first().click()
     await page.getByRole('button', { name: '施工', exact: true }).click()
     await page.getByLabel(/系統/).first().selectOption({ label: '給排水' })
-    await selectStopValveChecklist(page)
+    await selectChecklist(page, '施工', '止水閥標示檢查', 1)
     await page.getByLabel(/分項名稱/).fill(draftName)
     await page.getByRole('button', { name: '先存草稿' }).click()
     await page.getByRole('region', { name: '開單結果' }).waitFor()
