@@ -931,6 +931,30 @@ describe('本頁目錄點擊鎖定（SUP-R45）', () => {
     },
   )
 
+  it('點擊的導覽還沒落地就先有使用者操作：不被稍後落地的鎖定吞掉', async () => {
+    const update = stubObserver()
+    await renderAt(`/support/manual/${slug}`)
+    const toc = await screen.findByRole('navigation', { name: '本頁目錄' })
+    const links = within(toc).getAllByRole('link')
+    stubBottom(headingIds())
+    // 不包 act：路由更新還沒提交，就先收到捲動鍵。
+    links[links.length - 2].dispatchEvent(
+      new MouseEvent('click', { bubbles: true, button: 0, cancelable: true }),
+    )
+    fireEvent.keyDown(window, { key: 'PageUp' })
+    await waitFor(() => expect(window.location.hash || 'x').toBeTruthy())
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 50))
+    })
+    fireEvent.scroll(window)
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 150))
+    })
+    update()
+    expect(links.at(-1)).toHaveAttribute('aria-current', 'location')
+    expect(current(toc)).toHaveLength(1)
+  })
+
   it('點目錄連結本身的滑鼠按下與 Enter 不算使用者捲動', async () => {
     const update = stubObserver()
     await renderAt(`/support/manual/${slug}`)

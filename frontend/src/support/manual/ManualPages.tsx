@@ -13,7 +13,13 @@ import { Card } from '../../components'
 // 有「這篇沒有解決你的問題？」連到窗口與回報。公開頁，不含任何專案、
 // 公司或使用者資料。
 
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import {
+  useEffect,
+  useRef,
+  useState,
+  type MouseEvent,
+  type ReactNode,
+} from 'react'
 import { Link, matchPath, useLocation } from 'react-router'
 
 import { ROUTES } from '../../routes'
@@ -311,9 +317,17 @@ function PageToc({ blocks, state }: { blocks: Block[]; state: unknown }) {
   // render 時重新判定，沒有錨點或錨點不是本頁標題時回到閱讀線規則。
   const [pinnedId, setPinnedId] = useState(() => anchorOf(location.hash))
   const [seenKey, setSeenKey] = useState(location.key)
+  // 點擊當下就先鎖定（導覽落地前就可能有使用者操作）；落地前已被使用者
+  // 操作解除的，導覽落地後不得再被補鎖。
+  const [clicked, setClicked] = useState<{
+    id: string
+    released: boolean
+  } | null>(null)
   if (seenKey !== location.key) {
     setSeenKey(location.key)
-    setPinnedId(anchorOf(location.hash))
+    const anchored = anchorOf(location.hash)
+    setPinnedId(clicked?.id === anchored && clicked.released ? null : anchored)
+    setClicked(null)
   }
   const pin = useRef<AnchorPin | null>(null)
   /** 重新依閱讀線判定目前項；沒有 observer 時為 null。 */
@@ -392,7 +406,11 @@ function PageToc({ blocks, state }: { blocks: Block[]; state: unknown }) {
     if (pin.current) window.clearTimeout(pin.current.timer)
     pin.current = null
     const target = hashId ? document.getElementById(hashId) : null
-    if (!target || !headings.some((heading) => heading.id === hashId)) {
+    if (
+      !target ||
+      !headings.some((heading) => heading.id === hashId) ||
+      pinnedId !== hashId
+    ) {
       // 從鎖定項導覽到沒有錨點的位置：解除後立刻依閱讀線重算。
       if (hadPin) refresh.current?.()
       return
@@ -430,6 +448,9 @@ function PageToc({ blocks, state }: { blocks: Block[]; state: unknown }) {
       pin.current = null
       setCurrent(active.id)
       setPinnedId(null)
+      setClicked((prev) =>
+        prev?.id === active.id ? { ...prev, released: true } : prev,
+      )
     }
     // 程式捲動期間每個 scroll 事件都延後「結束」判定；結束後的第一個
     // scroll 事件才是使用者捲動。
@@ -467,6 +488,29 @@ function PageToc({ blocks, state }: { blocks: Block[]; state: unknown }) {
       window.removeEventListener('pointerdown', onPointerDown)
     }
   }, [])
+  /** 點擊目錄連結當下就鎖定，不等導覽提交；開新分頁等修飾鍵點擊不鎖。 */
+  const armClick = (event: MouseEvent<HTMLAnchorElement>, id: string) => {
+    if (
+      event.defaultPrevented ||
+      event.button !== 0 ||
+      event.metaKey ||
+      event.ctrlKey ||
+      event.shiftKey ||
+      event.altKey
+    )
+      return
+    if (pin.current) window.clearTimeout(pin.current.timer)
+    const armed: AnchorPin = {
+      id,
+      programmatic: true,
+      timer: window.setTimeout(() => {
+        if (pin.current === armed) armed.programmatic = false
+      }, PROGRAMMATIC_SCROLL_SETTLE_MS),
+    }
+    pin.current = armed
+    setPinnedId(id)
+    setClicked({ id, released: false })
+  }
   const shown = pinnedId ?? current
   const active = headings.some((heading) => heading.id === shown)
     ? shown
@@ -480,6 +524,7 @@ function PageToc({ blocks, state }: { blocks: Block[]; state: unknown }) {
           <li key={heading.id}>
             <RouteLink
               aria-current={heading.id === active ? 'location' : undefined}
+              onClick={(event) => armClick(event, heading.id)}
               state={state}
               to={{ hash: `#${heading.id}`, pathname: location.pathname }}
             >
