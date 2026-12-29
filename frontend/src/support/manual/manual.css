@@ -107,6 +107,31 @@
   scroll-margin-top: var(--space-3);
 }
 
+/* 點本頁目錄後，目的標題短暫標示（SUP-R45）。預設淡出；減少動態
+   效果時不做動畫，改成同樣的靜態底色，時間到由程式移除。 */
+.manual-article .manual-anchor-hit {
+  background-color: var(--color-selected-fill);
+  box-shadow: 0 0 0 var(--space-1) var(--color-selected-fill);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .manual-article .manual-anchor-hit {
+    animation: manual-anchor-hit 1.8s ease-out forwards;
+  }
+}
+
+@keyframes manual-anchor-hit {
+  from {
+    background-color: var(--color-selected-fill);
+    box-shadow: 0 0 0 var(--space-1) var(--color-selected-fill);
+  }
+
+  to {
+    background-color: transparent;
+    box-shadow: 0 0 0 var(--space-1) transparent;
+  }
+}
+
 .manual-article > .manual-meta + h2,
 .manual-article > .manual-meta + p {
   margin-top: var(--space-2);

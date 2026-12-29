@@ -64,4 +64,19 @@ describe('手冊目錄樣式（SUP-R43、R44）', () => {
       /^\s*(?:color|background|font-size|border-radius):/m,
     )
   })
+
+  it('目的標題提示：基本樣式是靜態底色，只有允許動態時才淡出', () => {
+    expect(css).toMatch(
+      /\.manual-article \.manual-anchor-hit\s*\{[^}]*background-color: var\(--color-selected-fill\)/,
+    )
+    // animation 只能出現在 no-preference 區塊；減少動態時不閃動。
+    const outside = css.replace(
+      /@media \(prefers-reduced-motion: no-preference\)\s*\{[\s\S]*?\n\}\n/,
+      '',
+    )
+    expect(outside).not.toMatch(/^\s*animation:/m)
+    expect(css).toMatch(
+      /@media \(prefers-reduced-motion: no-preference\)\s*\{\s*\.manual-article \.manual-anchor-hit\s*\{\s*animation: manual-anchor-hit/,
+    )
+  })
 })

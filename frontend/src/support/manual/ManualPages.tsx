@@ -268,13 +268,46 @@ function FaqToc({
   )
 }
 
-/** 右側本頁目錄與目前段落標示（SUP-R45）。 */
+/** 程式捲動後，隔多久沒有新的 scroll 事件才算捲動結束。 */
+const PROGRAMMATIC_SCROLL_SETTLE_MS = 150
+/** 目的標題的短暫提示持續時間。 */
+const ANCHOR_HIT_MS = 1800
+const ANCHOR_HIT_CLASS = 'manual-anchor-hit'
+
+/** 點目錄或直開網址後鎖定的項目；使用者自己再捲動才解除。 */
+type AnchorPin = {
+  id: string
+  /** 程式造成的捲動還沒結束，期間的 scroll 事件不算使用者捲動。 */
+  programmatic: boolean
+  timer: number | undefined
+}
+
+/**
+ * 右側本頁目錄與目前段落標示（SUP-R45）。
+ *
+ * 頁面已在底部時，點倒數第二節無法再捲，到底規則會一直標最後一節，
+ * 看起來像沒反應；所以點擊（或網址帶錨點）後標示鎖在該項，直到使用者
+ * 自己再捲動。程式造成的捲動（scrollIntoView）不算使用者捲動。
+ */
 function PageToc({ blocks, state }: { blocks: Block[]; state: unknown }) {
   const location = useLocation()
   const headings = blocks.filter(
     (block): block is Extract<Block, { t: 'h2' | 'h3' }> => block.t === 'h2',
   )
   const [current, setCurrent] = useState<string | null>(null)
+  const anchorOf = (hash: string) =>
+    headings.find((heading) => heading.id === hash.slice(1))?.id ?? null
+  // 鎖定項的顯示狀態：每次導覽（含重複點同一項、上一頁、下一頁）在
+  // render 時重新判定，沒有錨點或錨點不是本頁標題時回到閱讀線規則。
+  const [pinnedId, setPinnedId] = useState(() => anchorOf(location.hash))
+  const [seenKey, setSeenKey] = useState(location.key)
+  if (seenKey !== location.key) {
+    setSeenKey(location.key)
+    setPinnedId(anchorOf(location.hash))
+  }
+  const pin = useRef<AnchorPin | null>(null)
+  /** 重新依閱讀線判定目前項；沒有 observer 時為 null。 */
+  const refresh = useRef<(() => void) | null>(null)
   useEffect(() => {
     if (typeof IntersectionObserver !== 'function') return
     const targets = blocks
@@ -292,6 +325,8 @@ function PageToc({ blocks, state }: { blocks: Block[]; state: unknown }) {
     let readingEdge = 1
     let scrollTimer: number | undefined
     const updateCurrent = () => {
+      // 點擊鎖定中不被閱讀線或到底規則改寫。
+      if (pin.current) return
       const positioned = targets.map((target) => ({
         target,
         rect: target.getBoundingClientRect(),
@@ -329,17 +364,77 @@ function PageToc({ blocks, state }: { blocks: Block[]; state: unknown }) {
       targets.forEach((target) => observer.observe(target))
     }
     observe()
+    refresh.current = updateCurrent
     window.addEventListener('resize', observe)
     window.addEventListener('scroll', settleScroll, { passive: true })
     return () => {
+      refresh.current = null
       window.clearTimeout(scrollTimer)
       window.removeEventListener('scroll', settleScroll)
       window.removeEventListener('resize', observe)
       observer.disconnect()
     }
   }, [blocks])
-  const active = headings.some((heading) => heading.id === current)
-    ? current
+  // 鎖定的副作用：程式捲動窗口與標題提示；顯示狀態見上方 pinnedId。
+  const hashId = location.hash.slice(1)
+  useEffect(() => {
+    const hadPin = pin.current !== null
+    if (pin.current) window.clearTimeout(pin.current.timer)
+    pin.current = null
+    const target = hashId ? document.getElementById(hashId) : null
+    if (!target || !headings.some((heading) => heading.id === hashId)) {
+      // 從鎖定項導覽到沒有錨點的位置：解除後立刻依閱讀線重算。
+      if (hadPin) refresh.current?.()
+      return
+    }
+    const settle = () => {
+      if (pin.current) pin.current.programmatic = false
+    }
+    pin.current = {
+      id: hashId,
+      programmatic: true,
+      timer: window.setTimeout(settle, PROGRAMMATIC_SCROLL_SETTLE_MS),
+    }
+    // 短暫提示：重複點同一項時先移除再強制重排，動畫才會重播。
+    target.classList.remove(ANCHOR_HIT_CLASS)
+    void target.offsetWidth
+    target.classList.add(ANCHOR_HIT_CLASS)
+    const hitTimer = window.setTimeout(
+      () => target.classList.remove(ANCHOR_HIT_CLASS),
+      ANCHOR_HIT_MS,
+    )
+    return () => {
+      window.clearTimeout(hitTimer)
+      target.classList.remove(ANCHOR_HIT_CLASS)
+      if (pin.current) window.clearTimeout(pin.current.timer)
+    }
+    // headings 由 blocks 決定；換篇時 location.key 也會變。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hashId, location.key, blocks])
+  useEffect(() => {
+    // 程式捲動期間每個 scroll 事件都延後「結束」判定；結束後的第一個
+    // scroll 事件才是使用者捲動，解除鎖定並回到一般規則。
+    const onScroll = () => {
+      const active = pin.current
+      if (!active) return
+      if (active.programmatic) {
+        window.clearTimeout(active.timer)
+        active.timer = window.setTimeout(() => {
+          if (pin.current === active) active.programmatic = false
+        }, PROGRAMMATIC_SCROLL_SETTLE_MS)
+        return
+      }
+      pin.current = null
+      // 解除後先停在原項，等閱讀線重算，避免跳回舊位置。
+      setCurrent(active.id)
+      setPinnedId(null)
+    }
+    window.addEventListener('scroll', onScroll, { passive: true })
+    return () => window.removeEventListener('scroll', onScroll)
+  }, [])
+  const shown = pinnedId ?? current
+  const active = headings.some((heading) => heading.id === shown)
+    ? shown
     : headings[0]?.id
   if (headings.length < 2) return null
   return (
