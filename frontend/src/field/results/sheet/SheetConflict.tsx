@@ -10,6 +10,7 @@ import type { SheetAnswer } from './answer'
 /** 版本衝突後並列最新內容；使用者核對前保留自己的輸入。 */
 export function SheetConflict({ flow }: { flow: SheetFlow }) {
   const {
+    ownerId,
     sheet,
     conflict,
     comparison,
@@ -37,9 +38,15 @@ export function SheetConflict({ flow }: { flow: SheetFlow }) {
     draftConflictSource === 'draft'
       ? draftConflict?.draft?.saved_by.name_zh
       : draftConflict?.result?.filled_by.name_zh
+  const localInput =
+    (draftConflict && edits[draftConflict.point_id]?.value) ??
+    (draftConflict?.draft && draftConflict.draft.saved_by.id === ownerId
+      ? draftConflict.draft
+      : null)
   return (
     <div ref={panel} tabIndex={-1}>
       {draftConflict &&
+        !conflict &&
         (draftConflict.draft || edits[draftConflict.point_id]) && (
           <Notice variant="warning" autoReveal={false}>
             <h2 className="sheet-conflict-heading">
@@ -55,11 +62,7 @@ export function SheetConflict({ flow }: { flow: SheetFlow }) {
                 draftConflictSource === 'draft' ? '已暫存' : '已送出'
               }）`}
               left={other ?? null}
-              right={
-                edits[draftConflict.point_id]?.value ??
-                draftConflict.draft ??
-                null
-              }
+              right={localInput}
             />
             <div className="sheet-fill-navigation sheet-conflict-actions">
               <Button
@@ -76,7 +79,7 @@ export function SheetConflict({ flow }: { flow: SheetFlow }) {
                 用對方的
               </Button>
               <Button
-                disabled={saving}
+                disabled={saving || !localInput}
                 onClick={() =>
                   void flow.run(() =>
                     flow.resolveDraftConflict(draftConflict.point_id, 'draft'),
@@ -90,19 +93,20 @@ export function SheetConflict({ flow }: { flow: SheetFlow }) {
         )}
       {conflict && (
         <Notice variant="warning" autoReveal={false}>
-          {sheet.points
-            .filter((p) => edits[p.point_id])
-            .map((p) => (
-              <p key={p.point_id}>
-                {p.title}
-                ：這項內容剛被改過。重新讀取後，你填的內容還在；請看過後再送出。
-              </p>
-            ))}
+          {draftConflict && (
+            <p>
+              {draftConflict.title}
+              ：這項內容剛被改過。
+              {edits[draftConflict.point_id]
+                ? '你填的內容還在，請看過後再送出。'
+                : '請重新讀取目前內容。'}
+            </p>
+          )}
           <Button
             disabled={saving}
             onClick={() => void flow.run(() => flow.reloadConflict())}
           >
-            {Object.keys(edits).length > 0
+            {draftConflict && edits[draftConflict.point_id]
               ? '重新讀取內容，保留我的輸入'
               : '重新讀取目前內容'}
           </Button>
