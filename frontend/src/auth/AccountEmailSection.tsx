@@ -46,7 +46,7 @@ export default function AccountEmailSection({
   const [verifyMessage, setVerifyMessage] = useState('')
   const [verifyFailed, setVerifyFailed] = useState(false)
   const [newEmail, setNewEmail] = useState('')
-  const [submittedEmail, setSubmittedEmail] = useState('')
+  const [queuedEmail, setQueuedEmail] = useState('')
   const [password, setPassword] = useState('')
   const [errors, setErrors] = useState<{
     email?: string
@@ -63,8 +63,8 @@ export default function AccountEmailSection({
   const returnToTrigger = useRef(false)
   const inFlight = useRef(false)
   useEffect(() => {
-    onDirtyChange(Boolean(password || newEmail.trim() !== submittedEmail))
-  }, [password, newEmail, submittedEmail, onDirtyChange])
+    onDirtyChange(Boolean(password || newEmail.trim()))
+  }, [password, newEmail, onDirtyChange])
 
   useEffect(() => {
     if (changeExpanded) {
@@ -124,8 +124,15 @@ export default function AccountEmailSection({
   }
 
   function requestCloseChangeForm() {
-    if (busy || uncertain) return
-    if (password || newEmail.trim() !== submittedEmail) {
+    if (busy) return
+    if (uncertain) {
+      setPassword('')
+      setNewEmail('')
+      setErrors({})
+      closeChangeForm()
+      return
+    }
+    if (password || newEmail.trim()) {
       setConfirmDiscard(true)
       return
     }
@@ -133,15 +140,15 @@ export default function AccountEmailSection({
   }
 
   function discardChangeDraft() {
-    setNewEmail(submittedEmail)
+    setNewEmail('')
     setPassword('')
     setErrors({})
-    setChangeMessage('')
     closeChangeForm()
   }
 
   async function submitChange(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    if (inFlight.current || uncertain) return
     setChangeMessage('')
     const next: typeof errors = {}
     if (newEmail.trim() === '') next.email = '請輸入新信箱。'
@@ -152,11 +159,14 @@ export default function AccountEmailSection({
       return
     }
     setErrors({})
+    const attemptedEmail = newEmail.trim()
     await guarded(async () => {
       try {
-        const notice = await requestEmailChange(password, newEmail.trim())
+        const notice = await requestEmailChange(password, attemptedEmail)
         setPassword('')
-        setSubmittedEmail(newEmail.trim())
+        setNewEmail('')
+        setErrors({})
+        if (notice.delivery === 'queued') setQueuedEmail(attemptedEmail)
         setChangeMessage(
           deliveryText(
             notice,
@@ -165,8 +175,8 @@ export default function AccountEmailSection({
             '此環境不會寄出實際郵件，所以不會收到確認信；信箱不會變更。',
           ),
         )
+        closeChangeForm()
       } catch (error) {
-        if (error instanceof HttpTimeoutError) setUncertain(true)
         const message = mailFlowErrorMessage(
           error,
           {
@@ -177,6 +187,15 @@ export default function AccountEmailSection({
           '無法送出變更申請，請確認新信箱與目前密碼後再試。',
         )
         const code = (error as { code?: string } | null)?.code
+        if (error instanceof HttpTimeoutError) {
+          setUncertain(true)
+          setPassword('')
+          setNewEmail('')
+          setErrors({})
+          setChangeMessage(`${message} 新信箱：${attemptedEmail}`)
+          closeChangeForm()
+          return
+        }
         // UDS-R32：能對應到欄位的錯誤綁在欄位上，其餘顯示在表單。
         setErrors(
           code === 'auth.current_password_incorrect'
@@ -207,6 +226,17 @@ export default function AccountEmailSection({
           {user.email_verified ? '已驗證' : '尚未驗證'}
         </Badge>
       </div>
+      {!user.email_verified ? (
+        <p className="personal-settings-email-hint">
+          未驗證的信箱收不到重設密碼等安全通知。按下「寄驗證信」後，到信箱點連結即可完成驗證。
+        </p>
+      ) : null}
+      {simulated ? (
+        <Notice variant="info" autoReveal={false}>
+          {'此環境不會寄出實際郵件：下面的操作只會記錄模擬結果，不會收到信，'}
+          {'信箱也不會真的變更。需要處理請找系統管理員。'}
+        </Notice>
+      ) : null}
       <div className="personal-settings-actions">
         {!user.email_verified ? (
           <Button
@@ -225,23 +255,17 @@ export default function AccountEmailSection({
             type="button"
             variant={user.email_verified ? 'primary' : 'secondary'}
             className="personal-settings-email-trigger"
-            onClick={() => setChangeExpanded(true)}
+            onClick={() => {
+              setErrors({})
+              setPassword('')
+              setNewEmail('')
+              setChangeExpanded(true)
+            }}
           >
             變更登入信箱
           </Button>
         ) : null}
       </div>
-      {simulated ? (
-        <Notice variant="info" autoReveal={false}>
-          {'此環境不會寄出實際郵件：下面的操作只會記錄模擬結果，不會收到信，'}
-          {'信箱也不會真的變更。需要處理請找系統管理員。'}
-        </Notice>
-      ) : null}
-      {!user.email_verified ? (
-        <p className="personal-settings-email-hint">
-          未驗證的信箱收不到重設密碼等安全通知。按下「寄驗證信」後，到信箱點連結即可完成驗證。
-        </p>
-      ) : null}
       {verifyMessage ? (
         <Notice
           variant={uncertain ? 'warning' : verifyFailed ? 'error' : 'info'}
@@ -249,10 +273,15 @@ export default function AccountEmailSection({
           {verifyMessage}
         </Notice>
       ) : null}
-      {user.pending_email ? (
+      {queuedEmail || user.pending_email ? (
         <Notice variant="info" autoReveal={false}>
-          待確認的新信箱：{user.pending_email}
+          待確認的新信箱：{queuedEmail || user.pending_email}
           。請到新信箱開啟確認連結並輸入目前密碼；確認前仍用目前信箱登入。
+        </Notice>
+      ) : null}
+      {changeMessage ? (
+        <Notice variant={uncertain ? 'warning' : 'info'}>
+          {changeMessage}
         </Notice>
       ) : null}
       {changeExpanded ? (
@@ -331,7 +360,7 @@ export default function AccountEmailSection({
               <Button
                 type="button"
                 aria-label="取消變更信箱"
-                disabled={busy || uncertain}
+                disabled={busy}
                 onClick={requestCloseChangeForm}
               >
                 取消
@@ -349,9 +378,6 @@ export default function AccountEmailSection({
               <Notice variant={uncertain ? 'warning' : 'error'}>
                 {errors.form}
               </Notice>
-            ) : null}
-            {changeMessage ? (
-              <Notice variant="info">{changeMessage}</Notice>
             ) : null}
           </section>
         </form>

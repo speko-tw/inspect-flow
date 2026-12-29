@@ -177,8 +177,7 @@ export function PersonalContactsSettings({
             <FormField
               key={key}
               id={`personal-${key}`}
-              label={label}
-              description="選填"
+              label={`${label}（選填）`}
               error={fieldErrors[key]}
             >
               {(control) => (

@@ -16,7 +16,13 @@
 // 頁面也放了 `LogoutButton`：臨時密碼帳號被導到本頁後，若不想現
 // 在改密碼，仍可登出（AUT-R30、AUT-R33 允許登出）。
 
-import { useCallback, useEffect, useState, type FormEvent } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+} from 'react'
 import { useLocation, useNavigate } from 'react-router'
 
 import { BackLink } from '../layout/BackLink'
@@ -120,6 +126,7 @@ export default function ChangePasswordPage() {
   >(null)
   const [errorAttempt, setErrorAttempt] = useState(0)
   const [serverError, setServerError] = useState(false)
+  const focusSettingsAfterForcedSuccess = useRef(false)
   const [contactsDirty, setContactsDirty] = useState(false)
   const [emailDirty, setEmailDirty] = useState(false)
   const [mailPasswordDirty, setMailPasswordDirty] = useState(false)
@@ -145,6 +152,12 @@ export default function ChangePasswordPage() {
       mailPasswordDirty,
     ),
   )
+
+  useEffect(() => {
+    if (!success || !focusSettingsAfterForcedSuccess.current) return
+    document.getElementById('personal-settings-heading')?.focus()
+    focusSettingsAfterForcedSuccess.current = false
+  }, [success])
 
   useEffect(() => {
     if (!errorAttempt || !errorField || errorField === 'form') return
@@ -214,6 +227,7 @@ export default function ChangePasswordPage() {
       await changePassword(currentPassword, newPassword)
 
       if (!hasFeatureAccess) {
+        focusSettingsAfterForcedSuccess.current = forced
         setCurrentPassword('')
         setNewPassword('')
         setConfirmPassword('')
@@ -400,11 +414,19 @@ export default function ChangePasswordPage() {
         )
       ) : null}
       {success && !forced && <Notice>{success}</Notice>}
-      <BottomBar desktopSticky>
-        <FormSubmitButton className="btn-primary" disabled={uncertain}>
-          變更密碼
-        </FormSubmitButton>
-      </BottomBar>
+      {forced ? (
+        <BottomBar desktopSticky>
+          <FormSubmitButton className="btn-primary" disabled={uncertain}>
+            變更密碼
+          </FormSubmitButton>
+        </BottomBar>
+      ) : (
+        <div className="personal-settings-direct-actions">
+          <FormSubmitButton className="btn-primary" disabled={uncertain}>
+            變更密碼
+          </FormSubmitButton>
+        </div>
+      )}
     </Form>
   )
 
@@ -440,7 +462,9 @@ export default function ChangePasswordPage() {
       <div className="personal-settings-page__container">
         <header className="personal-settings-page__header">
           <BackLink to={target}>返回{landingLabel(target)}</BackLink>
-          <h1>{PAGE_TITLES.personalSettings}</h1>
+          <h1 id="personal-settings-heading" tabIndex={-1}>
+            {PAGE_TITLES.personalSettings}
+          </h1>
           {hasFeatureAccess ? (
             <p className="personal-settings-page__lead">
               調整外觀、更新聯絡方式或變更密碼。
@@ -489,7 +513,7 @@ export default function ChangePasswordPage() {
               <SettingsSuggestionsSection />
             </SettingsSection>
             <SettingsSection>
-              <h2 className="personal-settings-section-title">逾期通知</h2>
+              <h2 className="personal-settings-section-title">逾期通知信</h2>
               <OverdueMailSettings />
             </SettingsSection>
             {user.is_admin ? (

@@ -66,8 +66,10 @@ it('PATCH 僅送契約欄位並顯示成功回饋', async () => {
       </CurrentUserProvider>
     </DataMemoryRouter>,
   )
-  await waitFor(() => expect(screen.getByLabelText('手機')).toBeEnabled())
-  fireEvent.change(screen.getByLabelText('手機'), {
+  await waitFor(() =>
+    expect(screen.getByLabelText('手機（選填）')).toBeEnabled(),
+  )
+  fireEvent.change(screen.getByLabelText('手機（選填）'), {
     target: { value: '0987654321' },
   })
   fireEvent.click(screen.getByRole('button', { name: '儲存聯絡方式' }))
@@ -102,8 +104,10 @@ it.each([401, 403])('呈現 %i 未授權錯誤', async (status) => {
       </CurrentUserProvider>
     </DataMemoryRouter>,
   )
-  await waitFor(() => expect(screen.getByLabelText('手機')).toBeEnabled())
-  fireEvent.change(screen.getByLabelText('手機'), {
+  await waitFor(() =>
+    expect(screen.getByLabelText('手機（選填）')).toBeEnabled(),
+  )
+  fireEvent.change(screen.getByLabelText('手機（選填）'), {
     target: { value: '0987654321' },
   })
   fireEvent.click(screen.getByRole('button', { name: '儲存聯絡方式' }))
@@ -126,27 +130,38 @@ it('將空白聯絡欄位清為 null，並套用契約長度上限', async () =>
       </CurrentUserProvider>
     </DataMemoryRouter>,
   )
-  await waitFor(() => expect(screen.getByLabelText('手機')).toBeEnabled())
-  const mobile = screen.getByLabelText('手機')
-  const responsibilities = screen.getByLabelText('職務說明')
+  await waitFor(() =>
+    expect(screen.getByLabelText('手機（選填）')).toBeEnabled(),
+  )
+  const mobile = screen.getByLabelText('手機（選填）')
+  const responsibilities = screen.getByLabelText('職務說明（選填）')
   expect(mobile).toHaveAttribute('maxLength', '64')
-  expect(screen.getByLabelText('LINE ID')).toHaveAttribute('maxLength', '64')
-  expect(screen.getByLabelText('WeChat ID')).toHaveAttribute('maxLength', '64')
-  expect(screen.getByLabelText('分機一')).toHaveAttribute('maxLength', '64')
-  expect(screen.getByLabelText('分機二')).toHaveAttribute('maxLength', '64')
+  expect(screen.getByLabelText('LINE ID（選填）')).toHaveAttribute(
+    'maxLength',
+    '64',
+  )
+  expect(screen.getByLabelText('WeChat ID（選填）')).toHaveAttribute(
+    'maxLength',
+    '64',
+  )
+  expect(screen.getByLabelText('分機一（選填）')).toHaveAttribute(
+    'maxLength',
+    '64',
+  )
+  expect(screen.getByLabelText('分機二（選填）')).toHaveAttribute(
+    'maxLength',
+    '64',
+  )
   expect(responsibilities).toHaveAttribute('maxLength', '2000')
-  expect(screen.getAllByText('選填')).toHaveLength(6)
-  for (const field of [
-    mobile,
-    screen.getByLabelText('LINE ID'),
-    screen.getByLabelText('WeChat ID'),
-    screen.getByLabelText('分機一'),
-    screen.getByLabelText('分機二'),
-    responsibilities,
+  for (const name of [
+    '手機',
+    'LINE ID',
+    'WeChat ID',
+    '分機一',
+    '分機二',
+    '職務說明',
   ]) {
-    const describedBy = field.getAttribute('aria-describedby')
-    expect(describedBy).toBeTruthy()
-    expect(document.getElementById(describedBy!)).toHaveTextContent('選填')
+    expect(screen.getByLabelText(`${name}（選填）`)).toBeVisible()
   }
 
   fireEvent.change(mobile, { target: { value: '   ' } })
@@ -190,11 +205,18 @@ it('422 JSON pointer 錯誤標到對應欄位', async () => {
       </CurrentUserProvider>
     </DataMemoryRouter>,
   )
-  await waitFor(() => expect(screen.getByLabelText('手機')).toBeEnabled())
-  fireEvent.change(screen.getByLabelText('手機'), { target: { value: 'bad' } })
+  await waitFor(() =>
+    expect(screen.getByLabelText('手機（選填）')).toBeEnabled(),
+  )
+  fireEvent.change(screen.getByLabelText('手機（選填）'), {
+    target: { value: 'bad' },
+  })
   fireEvent.click(screen.getByRole('button', { name: '儲存聯絡方式' }))
   expect(await screen.findByText('格式不正確，請修正此欄位。')).toBeVisible()
-  expect(screen.getByLabelText('手機')).toHaveAttribute('aria-invalid', 'true')
+  expect(screen.getByLabelText('手機（選填）')).toHaveAttribute(
+    'aria-invalid',
+    'true',
+  )
 })
 
 it('dirty 導覽可取消並保留草稿，捨棄後才離頁', async () => {
@@ -209,8 +231,10 @@ it('dirty 導覽可取消並保留草稿，捨棄後才離頁', async () => {
       </CurrentUserProvider>
     </DataMemoryRouter>,
   )
-  await waitFor(() => expect(screen.getByLabelText('手機')).toBeEnabled())
-  const phone = screen.getByLabelText('手機')
+  await waitFor(() =>
+    expect(screen.getByLabelText('手機（選填）')).toBeEnabled(),
+  )
+  const phone = screen.getByLabelText('手機（選填）')
   fireEvent.change(phone, { target: { value: '0987654321' } })
   fireEvent.click(screen.getByRole('link', { name: '離開此頁' }))
   expect(await screen.findByText('有尚未儲存的變更')).toBeVisible()
@@ -236,8 +260,10 @@ it('full me 回應不污染第二次 PATCH，成功儲存後 contacts 變乾淨'
       </CurrentUserProvider>
     </DataMemoryRouter>,
   )
-  await waitFor(() => expect(screen.getByLabelText('手機')).toBeEnabled())
-  const phone = await screen.findByLabelText('手機')
+  await waitFor(() =>
+    expect(screen.getByLabelText('手機（選填）')).toBeEnabled(),
+  )
+  const phone = await screen.findByLabelText('手機（選填）')
   fireEvent.change(phone, { target: { value: '0987654321' } })
   fireEvent.click(screen.getByRole('button', { name: '儲存聯絡方式' }))
   expect(await screen.findByText('聯絡方式已儲存。')).toBeVisible()
@@ -279,8 +305,10 @@ it('保存失敗時保留聯絡草稿並維持 dirty', async () => {
       </CurrentUserProvider>
     </DataMemoryRouter>,
   )
-  await waitFor(() => expect(screen.getByLabelText('手機')).toBeEnabled())
-  const phone = await screen.findByLabelText('手機')
+  await waitFor(() =>
+    expect(screen.getByLabelText('手機（選填）')).toBeEnabled(),
+  )
+  const phone = await screen.findByLabelText('手機（選填）')
   fireEvent.change(phone, { target: { value: '0987654321' } })
   fireEvent.click(screen.getByRole('button', { name: '儲存聯絡方式' }))
   expect(await screen.findByText(/聯絡方式儲存失敗/)).toBeVisible()
@@ -327,5 +355,7 @@ it('讀取失敗時按鈕叫「重新載入」，按下後重讀並恢復表單'
   expect(screen.queryByRole('button', { name: /重試/ })).toBeNull()
   failing = false
   fireEvent.click(screen.getByRole('button', { name: '重新載入' }))
-  await waitFor(() => expect(screen.getByLabelText('手機')).toBeEnabled())
+  await waitFor(() =>
+    expect(screen.getByLabelText('手機（選填）')).toBeEnabled(),
+  )
 })
