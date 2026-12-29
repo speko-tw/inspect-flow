@@ -16,7 +16,7 @@ afterEach(() => {
 
 async function openDialog() {
   const user = userEvent.setup()
-  const buttons = await screen.findAllByRole('button', { name: '處理缺失' })
+  const buttons = await screen.findAllByRole('button', { name: '再登記一次' })
   await user.click(buttons[0])
   return { user, dialog: screen.getByRole('dialog') }
 }
@@ -40,7 +40,7 @@ describe('缺失與處置共用分頁', () => {
     const { container } = render(
       <DeficienciesTab sheet={sheet} userId="demo" />,
     )
-    await screen.findAllByRole('button', { name: '處理缺失' })
+    await screen.findAllByRole('button', { name: '再登記一次' })
     expect(container.querySelectorAll('[data-deficiency-card]')).toHaveLength(
       items.length,
     )
@@ -53,7 +53,7 @@ describe('缺失與處置共用分頁', () => {
     const { container } = render(
       <DeficienciesTab sheet={sheet} userId="demo" />,
     )
-    await screen.findAllByRole('button', { name: '處理缺失' })
+    await screen.findAllByRole('button', { name: '再登記一次' })
     const card = container.querySelector<HTMLElement>(
       '[data-deficiency-card]',
     )!
@@ -77,12 +77,29 @@ describe('缺失與處置共用分頁', () => {
     expect(within(heading).queryByRole('button')).toBeNull()
     expect(
       within(parts[2]).getByRole('button', {
-        name: '處理缺失',
+        name: '再登記一次',
       }),
     ).toBeVisible()
     // 兩個內容區塊都在 body 內，由 CSS 決定並排或單欄。
     expect(within(parts[3]).getAllByRole('region')).toHaveLength(2)
   })
+
+  it.each([
+    ['OPEN', 'engineer', '處理缺失'],
+    ['IMPROVING', 'engineer', '處理缺失'],
+    ['IMPROVED', 'engineer', '再登記一次'],
+    ['IMPROVED', 'inspector', '登記改善中／補拍照片'],
+  ] as const)(
+    '卡片按鈕文字：缺失 %s、%s → %s（已改善後不再叫處理缺失，#1305）',
+    async (state, role, label) => {
+      const { sheet, items } = await setupDeficiencies(role)
+      vi.spyOn(deficienciesApi, 'list').mockResolvedValue({
+        items: [{ ...items[0], state }],
+      })
+      render(<DeficienciesTab sheet={sheet} userId="demo" />)
+      expect(await screen.findByRole('button', { name: label })).toBeVisible()
+    },
+  )
 
   it('沒有處理權限時卡片不留按鈕區塊，其餘內容照常', async () => {
     const { sheet, items } = await setupDeficiencies()
@@ -98,6 +115,7 @@ describe('缺失與處置共用分頁', () => {
       container.querySelector('.deficiency-card-layout[data-actionable]'),
     ).toBeNull()
     expect(screen.queryByRole('button', { name: '處理缺失' })).toBeNull()
+    expect(screen.queryByRole('button', { name: '再登記一次' })).toBeNull()
     expect(screen.getByRole('region', { name: '歷次改善紀錄' })).toBeVisible()
   })
 
@@ -177,7 +195,9 @@ describe('缺失與處置共用分頁', () => {
         ],
       })
       const view = render(<DeficienciesTab sheet={sheet} userId="demo" />)
-      const button = await screen.findByRole('button', { name: '處理缺失' })
+      const button = await screen.findByRole('button', {
+        name: allImproved ? '再登記一次' : '處理缺失',
+      })
       expect(button).toHaveClass(allImproved ? 'btn-secondary' : 'btn-primary')
       expect(view.container.querySelectorAll('.btn-primary')).toHaveLength(
         allImproved ? 0 : 1,
@@ -407,7 +427,7 @@ describe('缺失與處置共用分頁', () => {
     render(
       <DeficienciesTab sheet={sheet} userId="demo" onChanged={onChanged} />,
     )
-    await screen.findAllByRole('button', { name: '處理缺失' })
+    await screen.findAllByRole('button', { name: '再登記一次' })
     await userEvent.click(
       screen.getByRole('button', { name: '新增另一處缺失' }),
     )
@@ -443,7 +463,7 @@ describe('缺失與處置共用分頁', () => {
     expect(screen.getAllByText('另一側也鬆脫').length).toBeGreaterThan(0)
     expect(onChanged).toHaveBeenCalledTimes(1)
     expect(
-      screen.getAllByRole('button', { name: '處理缺失' }).length,
+      screen.getAllByRole('button', { name: '再登記一次' }).length,
     ).toBeGreaterThanOrEqual(items.length)
   })
 
@@ -497,7 +517,7 @@ describe('缺失與處置共用分頁', () => {
     render(<DeficienciesTab sheet={sheet} userId="demo" />)
     const retry = await screen.findByRole('button', { name: '重新載入' })
     await userEvent.click(retry)
-    await screen.findAllByRole('button', { name: '處理缺失' })
+    await screen.findAllByRole('button', { name: '再登記一次' })
   })
 
   it('取消與卸載再進入仍保留輸入，切帳號與主動登出清空', async () => {

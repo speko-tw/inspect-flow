@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Badge, Button, Card, Thumb } from '../components'
 import { photoImageUrl } from '../field/evidence/evidenceApi'
 import type { DeficiencyOut } from '../sheets'
+import { BUTTON_COPY } from '../terms'
 import { METHOD_LABELS, SEVERITY_LABELS, STATE_LABELS } from './copy'
 import type { InitialPhoto } from './types'
 
@@ -39,6 +40,13 @@ export function DeficiencyCard({
   const canRegister =
     writable &&
     (improved || deficiency.allowed_actions.includes('register_improving'))
+  // 已改善後入口不再叫「處理缺失」，避免看起來像沒處理完；查核人員只能
+  // 補登「改善中」，維持原本說明動作的文字（#1305）。
+  const buttonLabel = !improved
+    ? '登記改善中／補拍照片'
+    : deficiency.state === 'IMPROVED'
+      ? BUTTON_COPY.registerAgain
+      : BUTTON_COPY.handleDeficiency
   const history = [...deficiency.follow_ups].sort((a, b) =>
     b.created_at.localeCompare(a.created_at),
   )
@@ -83,7 +91,7 @@ export function DeficiencyCard({
               variant={primary ? 'primary' : 'secondary'}
               onClick={onRegister}
             >
-              {improved ? '處理缺失' : '登記改善中／補拍照片'}
+              {buttonLabel}
             </Button>
           </div>
         )}

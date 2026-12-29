@@ -4,6 +4,7 @@ import { FormField } from '../components'
 import { HttpError } from '../http'
 import { deficienciesApi, type DeficiencyOut, type Severity } from '../sheets'
 import { ConfirmBox } from '../ui/ConfirmBox'
+import { RequiredMark } from '../ui/Form'
 import { Notice } from '../ui/Notice'
 import { useModalInert } from '../ui/useModalInert'
 import {
@@ -212,7 +213,10 @@ export function AddPlaceDialog({
           className="deficiency-result-options"
           aria-describedby={validated && !severity ? severityError : undefined}
         >
-          <legend>嚴重度（必填）</legend>
+          <legend>
+            嚴重度
+            <RequiredMark announce />
+          </legend>
           {SEVERITIES.map((value) => (
             <label key={value}>
               <input
