@@ -2372,6 +2372,35 @@ describe('預檢未回來就按完成', () => {
     expect(screen.queryByRole('dialog')).toBeNull()
   })
 
+  it('較舊的不通過晚到：不關掉較新結果已開啟的確認框', async () => {
+    fillAll()
+    const releases = sequencedChecks()
+    mount('/sheets/sheet-1/review')
+    await screen.findByLabelText(/實際檢查日/)
+    fireEvent.click(finishButton())
+    fireEvent.click(screen.getByRole('button', { name: '重新載入完成前檢視' }))
+    await waitFor(() => expect(releases.length).toBeGreaterThan(1))
+    // 重新載入可能連帶多發一次；只放行最新的，載入時那次留到最後。
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    })
+    releases[releases.length - 1](READY)
+    await screen.findByRole('dialog', { name: '確認完成這張查驗單？' })
+    releases[0]({
+      ready: false,
+      problems: [
+        { kind: 'result_missing', item_id: 'item-1', point_id: 'point-1' },
+      ],
+      summary: { ...READY.summary, answered_count: 1, pass_count: 1 },
+    })
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    })
+    expect(
+      screen.getByRole('dialog', { name: '確認完成這張查驗單？' }),
+    ).toBeVisible()
+  })
+
   it('等待中改了完成日期，用目前輸入驗證；有效就直接開框並帶新日期', async () => {
     fillAll()
     const release = gateCheck()
