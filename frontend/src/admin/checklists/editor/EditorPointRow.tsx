@@ -1,4 +1,10 @@
-import { Fragment, useState, type ComponentProps } from 'react'
+import {
+  Fragment,
+  useEffect,
+  useRef,
+  useState,
+  type ComponentProps,
+} from 'react'
 import { Button } from '../../../components'
 import { controlId, PointRowView } from '../../templates/PointRowView'
 import { MeasurementFields } from './MeasurementFields'
@@ -69,6 +75,29 @@ export function EditorPointRow({
     </div>
   )
   const [manuallyExpanded, setExpanded] = useState(false)
+  const menuRef = useRef<HTMLDetailsElement>(null)
+  const [menuOpen, setMenuOpen] = useState(false)
+  useEffect(() => {
+    if (!menuOpen) return
+    const close = (restoreFocus = false) => {
+      if (menuRef.current) menuRef.current.open = false
+      if (restoreFocus)
+        menuRef.current?.querySelector('summary')?.focus()
+      setMenuOpen(false)
+    }
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') close(true)
+    }
+    const onPointerDown = (event: PointerEvent) => {
+      if (!menuRef.current?.contains(event.target as Node)) close()
+    }
+    document.addEventListener('keydown', onKeyDown)
+    document.addEventListener('pointerdown', onPointerDown)
+    return () => {
+      document.removeEventListener('keydown', onKeyDown)
+      document.removeEventListener('pointerdown', onPointerDown)
+    }
+  }, [menuOpen])
   const expanded =
     manuallyExpanded ||
     Object.keys(errors).some((key) => key.startsWith(`${row.id}:field-`))
@@ -245,7 +274,21 @@ export function EditorPointRow({
       >
         實測 {row.fields.length} 欄
       </Button>
-      <details className="checklist-row-menu">
+      <details
+        className="checklist-row-menu"
+        ref={menuRef}
+        onToggle={(event) => {
+          const menu = event.currentTarget
+          if (menu.open) {
+            document
+              .querySelectorAll<HTMLDetailsElement>('.checklist-row-menu')
+              .forEach((other) => {
+                if (other !== menu) other.open = false
+              })
+          }
+          setMenuOpen(menu.open)
+        }}
+      >
         <summary>更多操作</summary>
         <div
           className="checklist-icon-actions"

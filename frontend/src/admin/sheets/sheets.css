@@ -562,8 +562,10 @@
   content: '✓';
   color: var(--color-text-on-primary);
 }
-.sheet-list .bottom-bar {
-  padding: var(--space-3) var(--space-4);
+@media (min-width: 40.0625rem) {
+  .sheet-list .bottom-bar {
+    padding: var(--space-3) var(--space-4);
+  }
 }
 .sheet-list .bottom-bar-note > span {
   display: inline-block;

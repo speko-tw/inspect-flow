@@ -42,12 +42,22 @@ function ChecklistsContent({
     checklistSaved?: boolean
     savedChecklistId?: string
   } | null
-  const saved = savedState?.checklistSaved === true
-  const savedId =
+  const [saved] = useState(() => savedState?.checklistSaved === true)
+  const [savedId] = useState(() =>
     typeof savedState?.savedChecklistId === 'string'
       ? savedState.savedChecklistId
-      : ''
+      : '',
+  )
+  const [savedPinId, setSavedPinId] = useState(() =>
+    savedState?.checklistSaved === true
+      ? (savedState.savedChecklistId ?? '')
+      : '',
+  )
+  const [savedNotice, setSavedNotice] = useState(
+    () => savedState?.checklistSaved === true,
+  )
   const located = useRef(false)
+  const savedStateConsumed = useRef(false)
   const lifecycle = projectShell.useProjectLifecycleState()
   const canEdit =
     lifecycle === 'ACTIVE' &&
@@ -98,6 +108,8 @@ function ChecklistsContent({
       setRows((current) =>
         current.map((item) => (item.id === updated.id ? updated : item)),
       )
+      setSavedPinId('')
+      setSavedNotice(false)
       setTarget(null)
       setNotice(`已${updated.is_active ? '恢復' : '停用'}「${row.title}」。`)
     } catch (caught) {
@@ -117,7 +129,9 @@ function ChecklistsContent({
   const systemName = (row: ChecklistOut) =>
     row.default_system?.name ?? '\uffff'
   const savedRow =
-    saved && canEdit ? rows.find((row) => row.id === savedId) : undefined
+    saved && canEdit && savedPinId
+      ? rows.find((row) => row.id === savedPinId)
+      : undefined
   const activeRows = rows
     .filter((row) => row.is_active && matches(row))
     .sort((a, b) => {
@@ -128,10 +142,40 @@ function ChecklistsContent({
       return (
         Number(bSystem === preferred) - Number(aSystem === preferred) ||
         aSystem.localeCompare(bSystem, 'zh-TW') ||
-        (savedRow ? Number(b.id === savedId) - Number(a.id === savedId) : 0)
+        (savedRow
+          ? Number(b.id === savedPinId) - Number(a.id === savedPinId)
+          : 0)
       )
     })
   const inactiveRows = rows.filter((row) => !row.is_active && matches(row))
+  useEffect(() => {
+    if (
+      !saved ||
+      !canEdit ||
+      !savedPinId ||
+      savedStateConsumed.current ||
+      !rows.some((row) => row.id === savedPinId)
+    )
+      return
+    savedStateConsumed.current = true
+    navigate(
+      {
+        pathname: location.pathname,
+        search: location.search,
+        hash: location.hash,
+      },
+      { replace: true, state: null },
+    )
+  }, [
+    canEdit,
+    location.hash,
+    location.pathname,
+    location.search,
+    navigate,
+    rows,
+    saved,
+    savedPinId,
+  ])
   const columns: DataColumn<ChecklistOut>[] = [
     {
       key: 'title',
@@ -234,6 +278,7 @@ function ChecklistsContent({
             : {
                 label: '重新載入',
                 onClick: () => {
+                  setSavedPinId('')
                   setLoading(true)
                   setError('')
                   setRetry((value) => value + 1)
@@ -269,7 +314,7 @@ function ChecklistsContent({
       <div className="checklists-suggestions">
         <ProjectSuggestionLink projectId={projectId} refreshKey={0} />
       </div>
-      {saved && canEdit && (
+      {savedNotice && canEdit && (
         <Notice autoReveal={false}>
           已儲存檢查表。
           {rows.find((row) => row.id === savedId) && (
@@ -315,14 +360,20 @@ function ChecklistsContent({
             label="類型"
             options={TYPE_OPTIONS}
             value={type}
-            onChange={setType}
+            onChange={(value) => {
+              setSavedPinId('')
+              setType(value)
+            }}
           />
           <label className="checklists-search">
             搜尋檢查表
             <Input
               type="search"
               value={query}
-              onChange={(event) => setQuery(event.target.value)}
+              onChange={(event) => {
+                setSavedPinId('')
+                setQuery(event.target.value)
+              }}
             />
           </label>
           <DataTable
@@ -331,7 +382,7 @@ function ChecklistsContent({
               if (
                 !saved ||
                 !canEdit ||
-                row.id !== savedId ||
+                row.id !== savedPinId ||
                 !element ||
                 located.current
               )

@@ -1,7 +1,19 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { cleanup, render, screen, within } from '@testing-library/react'
+import {
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter, Route, Routes } from 'react-router'
+import {
+  MemoryRouter,
+  Route,
+  Routes,
+  useLocation,
+  useNavigate,
+} from 'react-router'
 
 import { setSheetsTransport, SheetsTimeoutError } from '../../../sheets'
 import { createMockSheets, PROJECT_ID } from '../../../sheets/mock'
@@ -46,6 +58,7 @@ function show({
         },
       ]}
     >
+      <LocationStateMarker />
       <ProjectLifecycleContext value={closed ? 'CLOSED' : 'ACTIVE'}>
         <Routes>
           <Route
@@ -72,11 +85,31 @@ function show({
           />
           <Route
             path="/projects/:projectId/checklists/:checklistId"
-            element={<p>編輯檢查表入口</p>}
+            element={<ChecklistDetailStub />}
           />
         </Routes>
       </ProjectLifecycleContext>
     </MemoryRouter>,
+  )
+}
+
+function ChecklistDetailStub() {
+  const navigate = useNavigate()
+  return (
+    <>
+      <p>編輯檢查表入口</p>
+      <button onClick={() => navigate(-1)}>返回檢查表清單</button>
+    </>
+  )
+}
+
+function LocationStateMarker() {
+  const location = useLocation()
+  const state = location.state as { checklistSaved?: boolean } | null
+  return (
+    <output data-testid="location-state">
+      {state?.checklistSaved ? 'saved' : 'clear'}
+    </output>
   )
 }
 
@@ -594,4 +627,92 @@ it('剛儲存的表優先顯示，提供可直接返回的入口', async () => {
   expect(
     screen.getByRole('link', { name: `查看剛儲存的「${saved.title}」` }),
   ).toHaveAttribute('href', expect.stringContaining(saved.id))
+})
+
+it('置頂狀態只消費一次；搜尋後清除時回到一般順序', async () => {
+  const user = userEvent.setup()
+  const active = mock.controls
+    .world()
+    .checklists.filter((row) => row.is_active)
+  active.forEach((row, index) => {
+    row.default_system = { code: null, name: index === 0 ? 'AAA' : 'ZZZ' }
+  })
+  const saved = active.at(-1)!
+  show({ saved: true })
+  const table = await screen.findByRole('table', { name: '使用中的檢查表' })
+  const savedLink = within(table).getByRole('link', { name: saved.title })
+  await waitForFocus(savedLink.closest('tr')!)
+  expect(within(table).getAllByRole('link')[0]).toHaveTextContent(saved.title)
+  await waitFor(() =>
+    expect(screen.getByTestId('location-state')).toHaveTextContent('clear'),
+  )
+  const search = screen.getByRole('searchbox', { name: '搜尋檢查表' })
+  await user.type(search, 'DEMO 無此檢查表')
+  await screen.findByText('找不到符合的使用中的檢查表')
+  await user.clear(search)
+  const first = await within(
+    await screen.findByRole('table', { name: '使用中的檢查表' }),
+  ).findAllByRole('link')
+  expect(first[0]).not.toHaveTextContent(saved.title)
+})
+
+it('進入詳情再返回時不會重新置頂已儲存的表', async () => {
+  const user = userEvent.setup()
+  const active = mock.controls
+    .world()
+    .checklists.filter((row) => row.is_active)
+  active.forEach((row, index) => {
+    row.default_system = { code: null, name: index === 0 ? 'AAA' : 'ZZZ' }
+  })
+  const saved = active.at(-1)!
+  show({ saved: true })
+  const table = await screen.findByRole('table', { name: '使用中的檢查表' })
+  await waitForFocus(
+    within(table).getByRole('link', { name: saved.title }).closest('tr')!,
+  )
+  await waitFor(() =>
+    expect(screen.getByTestId('location-state')).toHaveTextContent('clear'),
+  )
+  await user.click(within(table).getByRole('link', { name: saved.title }))
+  await user.click(screen.getByRole('button', { name: '返回檢查表清單' }))
+  const returned = await screen.findByRole('table', {
+    name: '使用中的檢查表',
+  })
+  expect(within(returned).getAllByRole('link')[0]).not.toHaveTextContent(
+    saved.title,
+  )
+})
+
+it('成功停用剛儲存的表後恢復一般排序', async () => {
+  const user = userEvent.setup()
+  const active = mock.controls
+    .world()
+    .checklists.filter((row) => row.is_active)
+  active.forEach((row, index) => {
+    row.default_system = { code: null, name: index === 0 ? 'AAA' : 'ZZZ' }
+  })
+  const saved = active.at(-1)!
+  show({ saved: true })
+  let table = await screen.findByRole('table', { name: '使用中的檢查表' })
+  await waitForFocus(
+    within(table).getByRole('link', { name: saved.title }).closest('tr')!,
+  )
+  await waitFor(() =>
+    expect(screen.getByTestId('location-state')).toHaveTextContent('clear'),
+  )
+  await user.click(
+    within(table).getByRole('button', { name: `停用：${saved.title}` }),
+  )
+  await user.click(screen.getByRole('button', { name: '停用檢查表' }))
+  await screen.findByText(`已停用「${saved.title}」。`)
+  table = screen.getByRole('table', { name: '使用中的檢查表' })
+  expect(within(table).getAllByRole('link')[0]).not.toHaveTextContent(
+    saved.title,
+  )
+  expect(
+    within(screen.getByRole('table', { name: '已停用的檢查表' })).getByRole(
+      'link',
+      { name: saved.title },
+    ),
+  ).toBeInTheDocument()
 })

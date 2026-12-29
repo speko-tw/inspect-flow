@@ -453,16 +453,28 @@
   padding-block: 0;
 }
 
-.extraFilters {
-  margin-block: 0 var(--space-2);
+.filterPanel {
+  margin-block-end: var(--space-2);
 }
-.extraFilters > summary {
+.filterSummaryRow {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+.filterSummaryRow > .filterPanel {
+  flex: 1;
+  min-width: 0;
+}
+.filterPanel > summary {
   cursor: pointer;
   min-height: 44px;
   align-content: center;
 }
+.extraFilters {
+  margin-block: 0 var(--space-2);
+}
 @media (min-width: 40.0625rem) {
-  .extraFilters > summary {
+  .filterPanel > summary {
     display: none;
   }
 }

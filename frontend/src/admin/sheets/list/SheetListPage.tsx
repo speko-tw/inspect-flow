@@ -194,21 +194,25 @@ export default function SheetListPage({
       ? error
         ? '按「重新載入」再試一次'
         : '載入中，請稍候'
-      : rows.length
-        ? dispatchable.length
-          ? `按「一起派出」派出 ${dispatchable.length} 張草稿`
-          : reportable.length
-            ? `按「做成報告」收錄 ${reportable.length} 張已完成查驗單`
-            : rows.some((row) => selectableKind(row) === 'dispatch')
-              ? '勾選草稿後派出，讓現場開始填寫'
-              : rows.some((row) => selectableKind(row) === 'report')
-                ? '勾選已完成查驗單後做成報告'
-                : '點名稱查看進度與可做的動作'
-        : activeFilters.length
-          ? '清除篩選'
-          : canCreate
-            ? '按「＋ 開查驗單」'
-            : '請找專案經理確認'
+      : dispatchable.length > 50
+        ? '派出一次最多 50 張；目前選取 ' +
+          `${dispatchable.length} 張草稿，` +
+          '請取消部分勾選後再按「一起派出」'
+        : rows.length
+          ? dispatchable.length
+            ? `按「一起派出」派出 ${dispatchable.length} 張草稿`
+            : reportable.length
+              ? `按「做成報告」收錄 ${reportable.length} 張已完成查驗單`
+              : rows.some((row) => selectableKind(row) === 'dispatch')
+                ? '勾選草稿後派出，讓現場開始填寫'
+                : rows.some((row) => selectableKind(row) === 'report')
+                  ? '勾選已完成查驗單後做成報告'
+                  : '點名稱查看進度與可做的動作'
+          : activeFilters.length
+            ? '清除篩選'
+            : canCreate
+              ? '按「＋ 開查驗單」'
+              : '請找專案經理確認'
 
   useEffect(() => {
     listMemory.delete(memoryKey)

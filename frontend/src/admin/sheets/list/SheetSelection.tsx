@@ -24,7 +24,7 @@ export default function SheetSelection({
     if (!rows.some((s) => selectableKind(s))) return null
     return (
       <div className="sheet-toolbar-actions">
-        <p className="visually-hidden">{helpText(rows, stats)}</p>
+        <p className="visually-hidden">{helpText(rows, stats, selected)}</p>
         <SelectionButtons
           rows={rows}
           selected={selected}
@@ -42,7 +42,7 @@ export default function SheetSelection({
         >
           <summary>可以勾選多張一起處理</summary>
           <p className="sheet-selection-help text-note">
-            {helpText(rows, stats)}
+            {helpText(rows, stats, selected)}
           </p>
         </details>
       )}
@@ -57,16 +57,29 @@ export default function SheetSelection({
   )
 }
 
-function helpText(rows: Sheet[], stats: SheetStats | null): string {
+function helpText(
+  rows: Sheet[],
+  stats: SheetStats | null,
+  selected: Map<string, Sheet>,
+): string {
   const count = (kind: string) =>
     rows.filter((s) => selectableKind(s) === kind).length
+  const hasVisibleDraft = rows.some((sheet) => sheet.status === 'DRAFT')
+  const hasSelectedDraft = [...selected.values()].some(
+    (sheet) => selectableKind(sheet) === 'dispatch',
+  )
+  const hasSelectedCompleted = [...selected.values()].some(
+    (sheet) => selectableKind(sheet) === 'report',
+  )
   return (
     '可以勾選多張一起處理：' +
     (stats?.by_view.DRAFT != null
       ? `草稿一起派出（${count('dispatch')}張可勾）；`
       : '') +
     `已完成、還沒收進報告的一起做成報告（${count('report')}張可勾）。` +
-    '混選時，派出只處理草稿；報告只收錄已完成的單。'
+    (hasVisibleDraft && hasSelectedDraft && hasSelectedCompleted
+      ? '混選時，派出只處理草稿；報告只收錄已完成的單。'
+      : '')
   )
 }
 

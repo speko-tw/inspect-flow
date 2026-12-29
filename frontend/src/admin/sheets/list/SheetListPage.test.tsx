@@ -414,6 +414,9 @@ describe('SheetListPage', () => {
       ),
     ).toBeDisabled()
     expect(screen.getByText(/一次最多派出 50 張/)).toBeVisible()
+    expect(screen.getByText('下一步：').closest('p')).toHaveTextContent(
+      '派出一次最多 50 張；目前選取 60 張草稿，請取消部分勾選後再按「一起派出」',
+    )
     fireEvent.click(
       within(document.querySelector('.sheet-selection-row')!).getByText(
         '取消全選',
@@ -561,6 +564,36 @@ describe('SheetListPage', () => {
         name: '刪除草稿',
       }),
     ).toBeInTheDocument()
+    app.restore()
+  })
+
+  it('混選說明只在頁面有草稿且同時選取草稿與已完成時顯示', async () => {
+    const app = setup(undefined, 'manager')
+    await screen.findAllByRole('table')
+    const help = () =>
+      document.querySelector('.sheet-selection-help')?.textContent ?? ''
+    expect(help()).not.toContain('混選時')
+    const world = app.controls.world()
+    const visibleRows = [
+      ...document.querySelectorAll('.sheet-system tbody tr'),
+    ]
+    const rowForStatus = (status: string) =>
+      visibleRows.find((row) => {
+        const id = row
+          .querySelector<HTMLAnchorElement>('a[href*="/sheets/"]')
+          ?.getAttribute('href')
+          ?.split('/')
+          .at(-1)
+        return world.sheets.find((sheet) => sheet.id === id)?.status === status
+      })!
+    const draft = rowForStatus('DRAFT')
+    const completed = rowForStatus('COMPLETED')
+    fireEvent.click(within(draft).getByRole('checkbox'))
+    expect(help()).not.toContain('混選時')
+    fireEvent.click(within(completed).getByRole('checkbox'))
+    expect(help()).toContain('混選時，派出只處理草稿；報告只收錄已完成的單。')
+    fireEvent.click(within(draft).getByRole('checkbox'))
+    expect(help()).not.toContain('混選時')
     app.restore()
   })
 
