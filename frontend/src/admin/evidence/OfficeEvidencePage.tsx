@@ -1,3 +1,4 @@
+import { PhotoImage } from '../../components'
 import { Notice } from '../../ui/Notice'
 import {
   Fragment,
@@ -723,6 +724,7 @@ function OfficeEvidenceContent({
                         <div className="office-comparison office-comparison-tab">
                           <figure>
                             <button
+                              aria-describedby={`photo-unavailable-${photo.id}`}
                               aria-label={`查看大圖，${photoIdentity(photo)}`}
                               className="office-photo-thumb"
                               onClick={(event) => {
@@ -731,8 +733,10 @@ function OfficeEvidenceContent({
                               }}
                               type="button"
                             >
-                              <img
+                              <PhotoImage
                                 alt={`內業版，${photoIdentity(photo)}`}
+                                interactive={false}
+                                messageId={`photo-unavailable-${photo.id}`}
                                 src={officeImageUrl(
                                   taskId,
                                   photo.id,
@@ -747,7 +751,7 @@ function OfficeEvidenceContent({
                           </figure>
                           {canCompare && comparing.includes(photo.id) && (
                             <figure>
-                              <img
+                              <PhotoImage
                                 alt={`現場版，${photoIdentity(photo)}`}
                                 src={officeImageUrl(
                                   taskId,
@@ -763,7 +767,7 @@ function OfficeEvidenceContent({
                       ) : (
                         <div className="office-comparison">
                           <figure>
-                            <img
+                            <PhotoImage
                               alt={`現場版，${photoIdentity(photo)}`}
                               src={officeImageUrl(
                                 taskId,
@@ -775,7 +779,7 @@ function OfficeEvidenceContent({
                             <figcaption>現場版</figcaption>
                           </figure>
                           <figure>
-                            <img
+                            <PhotoImage
                               alt={`內業版，${photoIdentity(photo)}`}
                               src={officeImageUrl(
                                 taskId,
