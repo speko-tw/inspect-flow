@@ -575,7 +575,9 @@ describe('SheetListPage', () => {
     expect(help()).not.toContain('混選時')
     const world = app.controls.world()
     const visibleRows = [
-      ...document.querySelectorAll('.sheet-system tbody tr'),
+      ...document.querySelectorAll<HTMLTableRowElement>(
+        '.sheet-system tbody tr',
+      ),
     ]
     const rowForStatus = (status: string) =>
       visibleRows.find((row) => {
