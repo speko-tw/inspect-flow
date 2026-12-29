@@ -305,6 +305,62 @@ def verify_renderer_watermark(output: Path) -> None:
     )
 
 
+def _pdf_pages(path: Path) -> list[str]:
+    text = _run("pdftotext", "-raw", str(path), "-")
+    return [page for page in text.split("\f") if page.strip()]
+
+
+def verify_format_2_word_fonts(output: Path) -> None:
+    """格式 2（正黑體）：轉 PDF 嵌入 Noto、頁數相同、浮水印一層。"""
+    pages = {}
+    for preview in (True, False):
+        label = "preview" if preview else "formal"
+        docx = render_sample(preview=preview, photos=3, format_version=2)
+        with ZipFile(io.BytesIO(docx)) as package:
+            assert b"Microsoft JhengHei" in package.read("word/document.xml")
+            headers = [
+                name
+                for name in package.namelist()
+                if name.startswith("word/header") and name.endswith(".xml")
+            ]
+            shapes = sum(
+                len(
+                    etree.fromstring(package.read(name)).findall(
+                        ".//{urn:schemas-microsoft-com:vml}shape"
+                    )
+                )
+                for name in headers
+            )
+        assert shapes == (len(headers) if preview else 0), (label, shapes)
+        (output / f"format2-{label}.docx").write_bytes(docx)
+        pdf = output / f"format2-{label}.pdf"
+        pdf.write_bytes(convert_docx_to_pdf(docx, preview=preview))
+        fonts = _run("pdffonts", str(pdf))
+        (output / f"format2-{label}.fonts.txt").write_text(fonts)
+        cjk = [line for line in fonts.splitlines() if "NotoSansCJK" in line]
+        assert cjk and all("yes" in line for line in cjk), fonts
+        assert "JhengHei" not in fonts, fonts
+        page_texts = _pdf_pages(pdf)
+        counts = [_watermark_counts(page) for page in page_texts]
+        # 浮水印一定只有一層：預覽每頁恰好一組，正式檔完全沒有。
+        expected = (1, 1) if preview else (0, 0)
+        assert all(pair == expected for pair in counts), (label, counts)
+        pages[preview] = len(page_texts)
+        _run(
+            "pdftoppm",
+            "-scale-to",
+            "1200",
+            "-png",
+            str(pdf),
+            str(output / f"format2-{label}-page"),
+        )
+    assert pages[True] == pages[False], pages
+    print(
+        f"PASS format 2: Noto embedded, {pages[True]} pages in both, "
+        "preview has one watermark layer per page, formal has none"
+    )
+
+
 def verify_photo_page_count(output: Path) -> None:
     """照片排滿一頁以上時，預覽與正式檔的頁數必須相同（#1294）。"""
     for photos in (3, 7):
@@ -344,6 +400,7 @@ def main() -> None:
     for case in _CASES:
         verify_case(output, case)
     verify_renderer_watermark(output)
+    verify_format_2_word_fonts(output)
     verify_photo_page_count(output)
     verify_many_photos_on_one_point(output)
     try:

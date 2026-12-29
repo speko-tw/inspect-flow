@@ -48,25 +48,35 @@ _VML_NS = "urn:schemas-microsoft-com:vml"
 _V2_DOCX_FONT = "Microsoft JhengHei"
 _PDF_FONT = "Noto Sans CJK TC"
 _PREVIEW_FONT_ALTERNATE = "PingFang TC"
+# fc-list 正常在數秒內完成；卡住就視為字型不可用，不拖住轉檔。
+_FONT_QUERY_TIMEOUT_SECONDS = 10
 
 
 def _noto_font_installed() -> bool:
-    """只接受 fontconfig 回報的精確字族與存在的字型檔。"""
+    """只接受 fontconfig 回報的精確字族與存在的字型檔。
+
+    查詢失敗、逾時、輸出無法解碼或沒有 fc-list 時一律當成不可用，
+    由呼叫端以 unavailable 失敗，不讓未處理例外穿出轉檔流程。
+    """
     try:
         result = subprocess.run(
             ["fc-list", "--format=%{family}\t%{file}\n"],
             check=True,
             capture_output=True,
-            text=True,
+            timeout=_FONT_QUERY_TIMEOUT_SECONDS,
         )
-    except (OSError, subprocess.CalledProcessError):
+        output = result.stdout.decode("utf-8")
+    except (OSError, subprocess.SubprocessError, UnicodeDecodeError):
         return False
-    for line in result.stdout.splitlines():
+    for line in output.splitlines():
         family, separator, filename = line.partition("\t")
         families = {name.strip().casefold() for name in family.split(",")}
         if separator and _PDF_FONT.casefold() in families:
-            if Path(filename).is_file():
-                return True
+            try:
+                if Path(filename).is_file():
+                    return True
+            except (OSError, ValueError):
+                continue
     return False
 
 

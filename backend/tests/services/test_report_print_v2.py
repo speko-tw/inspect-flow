@@ -115,7 +115,7 @@ def test_print_v2_uses_word_font_and_report_date(world):
                 if node.get("style")
             ]
             assert watermark_styles == [
-                'font-family:"Microsoft JhengHei";font-size:48pt'
+                'font-family:"Microsoft JhengHei";font-size:1pt'
             ]
 
 

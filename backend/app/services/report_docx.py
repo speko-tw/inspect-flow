@@ -152,7 +152,7 @@ from app.services.report_layout import (
     UNSELECTED,
     WATERMARK_COLOR,
     WATERMARK_HEIGHT_PT,
-    WATERMARK_OFFSET_PT,
+    WATERMARK_OPACITY,
     WATERMARK_WIDTH_PT,
     configure_builtin_document,
     keep_measurement_words,
@@ -179,6 +179,7 @@ from app.services.report_templates import (
 _MARKER = re.compile(r"{{\s*(?:[#/]\s*)?([^{}]+?)\s*}}")
 _VML = "urn:schemas-microsoft-com:vml"
 _OFFICE = "urn:schemas-microsoft-com:office:office"
+_WORD_OFFICE = "urn:schemas-microsoft-com:office:word"
 etree = import_module("lxml.etree")
 
 
@@ -1844,22 +1845,26 @@ def _watermarks(document, *, font_name=FONT_NAME):
             shape = etree.SubElement(pict, f"{{{_VML}}}shape")
             shape.set("type", "#_x0000_t136")
             shape.set("id", f"InspectFlowPreviewWatermark{index}")
+            shape.set(f"{{{_OFFICE}}}spid", f"_x0000_s{2048 + index}")
+            # 垂直、水平都只用 mso-position 置中並以內文邊界為準，不再疊
+            # margin-top 位移；兩種定位並存時 Word 與其他軟體的解讀會不同。
             shape.set(
                 "style",
-                f"position:absolute;rotation:315;width:{WATERMARK_WIDTH_PT}pt;"
-                f"height:{WATERMARK_HEIGHT_PT}pt;"
-                f"margin-top:{WATERMARK_OFFSET_PT}pt;"
+                f"position:absolute;width:{WATERMARK_WIDTH_PT}pt;"
+                f"height:{WATERMARK_HEIGHT_PT}pt;rotation:315;"
+                "z-index:-251654144;"
                 "mso-position-horizontal:center;"
-                "mso-position-horizontal-relative:page;"
+                "mso-position-horizontal-relative:margin;"
                 "mso-position-vertical:center;"
-                "mso-position-vertical-relative:page;"
-                "z-index:-251654144",
+                "mso-position-vertical-relative:margin",
             )
             shape.set("fillcolor", f"#{WATERMARK_COLOR}")
             shape.set("stroked", "f")
-            # 放在表格裡的段落時，仍以整頁為準定位，不受儲存格限制。
+            # 放在表格裡的段落時，仍以內文邊界定位，不受儲存格限制。
             shape.set(f"{{{_OFFICE}}}allowincell", "f")
-            etree.SubElement(shape, f"{{{_VML}}}path").set("textpathok", "t")
+            etree.SubElement(shape, f"{{{_VML}}}fill").set(
+                "opacity", WATERMARK_OPACITY
+            )
             text = etree.SubElement(shape, f"{{{_VML}}}textpath")
             text.set("on", "t")
             text.set("fitshape", "t")
@@ -1868,6 +1873,9 @@ def _watermarks(document, *, font_name=FONT_NAME):
                 f'font-family:"{font_name}";font-size:{FONT_WATERMARK_PT}pt',
             )
             text.set("string", "預覽 PREVIEW")
+            wrap = etree.SubElement(shape, f"{{{_WORD_OFFICE}}}wrap")
+            wrap.set("anchorx", "margin")
+            wrap.set("anchory", "margin")
             paragraph.add_run()._r.append(pict)
 
 
