@@ -528,7 +528,7 @@ button.thumb-image {
   min-height: 48px;
 }
 .evidence-section[data-presentation='scoped'] .evidence-photo-grid {
-  grid-template-columns: repeat(auto-fit, minmax(82px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
 }
 
 .evidence-photo[data-compact='true'] {
@@ -553,10 +553,6 @@ button.thumb-image {
   min-height: var(--touch-target);
   padding-inline: var(--space-2);
   white-space: nowrap;
-}
-.evidence-section[data-presentation='scoped']
-  .evidence-photo[data-compact='true']:not([data-expanded='true']) {
-  grid-template-columns: 64px minmax(0, 1fr) 44px;
 }
 .evidence-section[data-presentation='scoped']
   .evidence-photo:not([data-expanded='true'])
@@ -584,6 +580,18 @@ button.thumb-image {
   .evidence-actions[data-compact='true']
   button {
   height: 48px;
+}
+
+.evidence-section[data-presentation='scoped']
+  .evidence-photo[data-compact='true']
+  .evidence-actions[data-compact='true']
+  button.evidence-photo-modify {
+  box-sizing: border-box;
+  width: auto;
+  min-width: var(--touch-target);
+  min-height: var(--touch-target);
+  padding-inline: var(--space-2);
+  white-space: nowrap;
 }
 
 /*
