@@ -1184,6 +1184,9 @@ export function useSheetFlow(id: string, ownerId: string) {
   // 預檢的請求版本：較舊的回應不得蓋掉較新的結果，換單也一併作廢。
   const checkSeq = useRef(0)
   const checksInFlight = useRef(0)
+  // 最新一次預檢失敗的次數；等預檢的呼叫端（非自己發的請求也要知道）用它
+  // 判斷「進行中的那次失敗了」。
+  const [precheckFailures, setPrecheckFailures] = useState(0)
   const precheck = useCallback(async () => {
     const seq = ++checkSeq.current
     checksInFlight.current += 1
@@ -1191,6 +1194,10 @@ export function useSheetFlow(id: string, ownerId: string) {
       const latest = await withFieldDeadline(resultsApi.completionCheck(id))
       if (alive.current && seq === checkSeq.current) setCheck(latest)
       return latest
+    } catch (cause) {
+      if (alive.current && seq === checkSeq.current)
+        setPrecheckFailures((count) => count + 1)
+      throw cause
     } finally {
       checksInFlight.current -= 1
     }
@@ -1428,6 +1435,7 @@ export function useSheetFlow(id: string, ownerId: string) {
     hasEdits: () => Object.keys(editsRef.current).length > 0,
     precheck,
     precheckPending: () => checksInFlight.current > 0,
+    precheckFailures,
     reloadAfterPhoto,
     bulkNa,
     setError,

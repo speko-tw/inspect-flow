@@ -258,6 +258,7 @@ function SheetWork({
   // render 的狀態重新走 requestFinish，處理後立即清除，只觸發一次。
   const [finishIntent, setFinishIntent] = useState(false)
   const intentLive = useRef(false)
+  const failuresAtStart = useRef(0)
   const noticeRef = useRef(notice)
   useEffect(() => {
     noticeRef.current = notice
@@ -561,14 +562,12 @@ function SheetWork({
   }
   function startFinishIntent() {
     intentLive.current = true
+    failuresAtStart.current = flow.precheckFailures
     setFinishIntent(true)
     flow.setNotice(FINISH_WAIT_NOTICE)
     if (flow.precheckPending()) return
-    void flow.precheck().catch(() => {
-      if (!intentLive.current) return
-      endFinishIntent()
-      flow.setNotice(FINISH_WAIT_FAILED)
-    })
+    // 失敗由 precheckFailures 統一處理（進行中的可能不是自己發的）。
+    void flow.precheck().catch(() => {})
   }
   function pressFinish() {
     if (finishIntent) return
@@ -590,6 +589,23 @@ function SheetWork({
   useEffect(() => {
     if (finishIntent && check) settleRef.current()
   }, [finishIntent, check])
+  // 進行中的預檢失敗（含頁面載入時發的那次）：立刻恢復並請使用者再按，
+  // 不等逾時計時器。
+  const failRef = useRef<() => void>(() => {})
+  useEffect(() => {
+    failRef.current = () => {
+      endFinishIntent()
+      flow.setNotice(FINISH_WAIT_FAILED)
+    }
+  })
+  useEffect(() => {
+    if (
+      finishIntent &&
+      intentLive.current &&
+      flow.precheckFailures > failuresAtStart.current
+    )
+      failRef.current()
+  }, [finishIntent, flow.precheckFailures])
   function validCompletion() {
     if (
       !validateDateInputs(document.querySelector('.sheet-completion-inputs'))

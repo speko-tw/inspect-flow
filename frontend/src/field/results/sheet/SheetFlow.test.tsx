@@ -2401,6 +2401,104 @@ describe('預檢未回來就按完成', () => {
     expect(screen.queryByRole('dialog')).toBeNull()
   })
 
+  it('等待中勾代登、選外部人員並填姓名：預檢通過直接開框且帶新姓名', async () => {
+    fillAll()
+    const release = gateCheck()
+    mount('/sheets/sheet-1/review')
+    await screen.findByLabelText(/實際檢查日/)
+    fireEvent.click(finishButton())
+    fireEvent.click(screen.getByLabelText(/我替別人登錄/))
+    fireEvent.change(screen.getByLabelText(/實際檢查人/), {
+      target: { value: '__external__' },
+    })
+    fireEvent.change(await screen.findByLabelText(/外部人員姓名/), {
+      target: { value: '王小明' },
+    })
+    release(READY)
+    const dialog = await screen.findByRole('dialog', {
+      name: '確認完成這張查驗單？',
+    })
+    expect(within(dialog).getByLabelText(/外部人員姓名/)).toHaveValue('王小明')
+  })
+
+  it('等待中勾代登但沒選人：預檢通過也不開框，顯示欄位錯誤', async () => {
+    fillAll()
+    const release = gateCheck()
+    mount('/sheets/sheet-1/review')
+    await screen.findByLabelText(/實際檢查日/)
+    fireEvent.click(finishButton())
+    fireEvent.click(screen.getByLabelText(/我替別人登錄/))
+    release(READY)
+    await screen.findByText('符合 2')
+    await waitFor(() =>
+      expect(
+        document.getElementById('/actual_inspector_project_member_id-error'),
+      ).not.toBeNull(),
+    )
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(finishButton()).toBeEnabled()
+  })
+
+  it('等待中登入逾時：回應後不開框', async () => {
+    fillAll()
+    const release = gateCheck()
+    mount('/sheets/sheet-1/review')
+    await screen.findByLabelText(/實際檢查日/)
+    fireEvent.click(finishButton())
+    act(() => {
+      window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT))
+    })
+    release(READY)
+    await screen.findByText('符合 2')
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('等待中重讀後單據變成唯讀（失去填寫權限）：回應後不開框', async () => {
+    fillAll()
+    const release = gateCheck()
+    mount('/sheets/sheet-1/review')
+    await screen.findByLabelText(/實際檢查日/)
+    fireEvent.click(finishButton())
+    snapshot.allowed_actions = snapshot.allowed_actions.filter(
+      (action) => action !== 'fill',
+    )
+    fireEvent.click(screen.getByRole('button', { name: '模擬照片傳完' }))
+    // 照片傳完會在 100ms 後合併重讀；等重讀完成再放行預檢。
+    await waitFor(() =>
+      expect(vi.mocked(fieldApi.get).mock.calls.length).toBeGreaterThan(1),
+    )
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 50))
+    })
+    release(READY)
+    await act(async () => {
+      await Promise.resolve()
+    })
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('進行中的預檢不是自己發的（頁面載入時那次）失敗：立刻恢復並請再按，不等逾時', async () => {
+    fillAll()
+    const rejects: ((reason: unknown) => void)[] = []
+    vi.mocked(resultsApi.completionCheck).mockImplementation(
+      () =>
+        new Promise((_resolve, reject) => {
+          rejects.push(reject)
+        }) as never,
+    )
+    mount('/sheets/sheet-1/review')
+    await screen.findByLabelText(/實際檢查日/)
+    fireEvent.click(finishButton())
+    expect(rejects).toHaveLength(1)
+    await waitFor(() => expect(finishButton()).toBeDisabled())
+    rejects[0](new Error('network'))
+    expect(
+      await screen.findByText(/無法確認可否完成，請再按一次/),
+    ).toBeInTheDocument()
+    await waitFor(() => expect(finishButton()).toBeEnabled())
+    expect(screen.queryByText('正在確認可否完成…')).toBeNull()
+  })
+
   it('等待中「暫存離開」仍可按，只有「完成」停用', async () => {
     fillAll()
     gateCheck()
