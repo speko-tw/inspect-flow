@@ -1166,7 +1166,22 @@ print(json.dumps(item, sort_keys=True))
                 raise RuntimeError("拒絕清理非本輪 SAVE 子目錄")
             shutil.rmtree(path)
         if self.save_root_created:
-            self.save_root.rmdir()
+            info = self.save_root.lstat()
+            if (
+                not stat.S_ISDIR(info.st_mode)
+                or info.st_uid != os.getuid()
+                or any(self.save_root.iterdir())
+            ):
+                raise RuntimeError(
+                    "拒絕移除非本輪私有或仍有內容的 SAVE 根目錄"
+                )
+            if os.access(self.save_root.parent, os.W_OK | os.X_OK):
+                self.save_root.rmdir()
+            else:
+                # 子目錄由維護者擁有，移除仍需要 root 父目錄的寫入權。
+                self.run(["sudo", "-n", "rmdir", str(self.save_root)])
+            if self.save_root.exists():
+                raise RuntimeError("本輪建立的 SAVE 根目錄未移除")
 
     def failure_path(self, kind: str) -> str:
         """只在測試 child 的 PATH 注入失敗，不修改產品或 Docker 設定。"""
@@ -2416,7 +2431,11 @@ print(json.dumps(item, sort_keys=True))
         if not cleanup_errors:
             try:
                 self.clean_deployment_saves()
-            except (OSError, RuntimeError) as error:
+            except (
+                OSError,
+                RuntimeError,
+                subprocess.SubprocessError,
+            ) as error:
                 cleanup_errors.append(str(error))
         if self.uid999_temp_may_exist and not cleanup_errors:
             try:

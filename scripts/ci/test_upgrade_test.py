@@ -889,6 +889,41 @@ class UpgradeTests(unittest.TestCase):
                 runner.proxy_container,
             )
 
+    def test_created_save_root_cleanup_uses_privilege_for_parent(self):
+        with tempfile.TemporaryDirectory() as directory:
+            runner = Runner(Path(directory) / "output")
+            parent = Path(directory) / "protected-parent"
+            runner.save_root = parent / "saves"
+            runner.save_root.mkdir(parents=True, mode=0o700)
+            save = runner.save_root / "snapshot"
+            save.mkdir(mode=0o700)
+            runner.saved_deployments = [save]
+            runner.save_pointer = Path(directory) / "pointer"
+            runner.save_pointer.write_text(str(save))
+            runner.save_root_created = True
+            parent.chmod(0o500)
+
+            def privileged_rmdir(arguments):
+                self.assertEqual(
+                    arguments, ["sudo", "-n", "rmdir", str(runner.save_root)]
+                )
+                parent.chmod(0o700)
+                runner.save_root.rmdir()
+                parent.chmod(0o500)
+                return subprocess.CompletedProcess(arguments, 0, "", "")
+
+            try:
+                self.assertFalse(os.access(parent, os.W_OK))
+                with patch.object(
+                    runner, "run", side_effect=privileged_rmdir
+                ) as execute:
+                    runner.clean_deployment_saves()
+                execute.assert_called_once()
+                self.assertFalse(runner.save_root.exists())
+                self.assertFalse(runner.save_pointer.exists())
+            finally:
+                parent.chmod(0o700)
+
     def test_failure_wrapper_preserves_unrelated_docker_commands(self):
         with tempfile.TemporaryDirectory() as directory:
             runner = Runner(Path(directory) / "output")
