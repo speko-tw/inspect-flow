@@ -1,0 +1,19 @@
+.report-history-event-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-2);
+}
+
+.report-history-void {
+  border-width: 1px;
+}
+
+.report-history-event-time {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.report-history-event-time > small {
+  display: block;
+}

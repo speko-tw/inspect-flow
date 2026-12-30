@@ -139,7 +139,7 @@ export function filterOptions(rows: ReportSheetRow[]): FilterOptions {
       zones.set(
         row.location.zone_id,
         [row.location.floor, row.location.name].filter(Boolean).join(' ') ||
-          '未命名位置',
+          '未填位置',
       )
     if (row.batch) batches.set(row.batch.id, row.batch.name)
   }

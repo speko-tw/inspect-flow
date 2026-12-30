@@ -54,7 +54,7 @@ it('伺服器未允許標示不顯示列印按鈕', () => {
       href="#report"
     />,
   )
-  expect(screen.queryByRole('button', { name: '可列印紙本送審' })).toBeNull()
+  expect(screen.queryByRole('button', { name: '通知行政列印' })).toBeNull()
 })
 
 afterEach(() => {

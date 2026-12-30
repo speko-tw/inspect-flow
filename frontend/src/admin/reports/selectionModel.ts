@@ -210,6 +210,7 @@ export function summarize(scopes: ItemScope[]) {
   )
   return {
     items: included.length,
+    sheets: new Set(included.map((scope) => scope.item.task_id)).size,
     points: points.length,
     judgments: points.filter((entry) => entry.judgmentIncluded).length,
     photos: new Set(

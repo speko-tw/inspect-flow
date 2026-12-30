@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+
 import {
   fireEvent,
   render,
@@ -19,6 +22,11 @@ import { forgetAttemptMemory } from './attemptStorage'
 import { sheetRow } from './fixtures'
 import ReportNewPage from './ReportNewPage'
 import * as sources from './sourceApi'
+
+const reportNewStyles = readFileSync(
+  resolve(process.cwd(), 'src/admin/reports/new/ReportNewPage.css'),
+  'utf8',
+)
 
 // 建立流程用目前使用者隔離「結果不明」的暫存；測試不經過 RequireAuth。
 vi.mock('../../../auth/useCurrentUser', () => {
@@ -140,6 +148,12 @@ beforeEach(() => {
 })
 
 describe('挑查驗單（RPT-AC01、AC25）', () => {
+  it('已在報告徽章允許多份編號換行', () => {
+    expect(reportNewStyles).toMatch(
+      /\.report-new \.report-new-row-text \.badge\s*\{[^}]*white-space:\s*normal;[^}]*overflow-wrap:\s*anywhere;/s,
+    )
+  })
+
   it('一張單一列；預設只看已完成、還沒收進報告的，不能選的不出現', async () => {
     mount()
     expect(await screen.findByText('給水管試壓')).toBeVisible()
@@ -388,6 +402,27 @@ describe('版面與文字', () => {
     mount()
     expect(await screen.findByText(/符合 1\/1、不適用 1/)).toBeVisible()
     expect(screen.getByText('不符合 2')).toHaveClass('badge-danger')
+    expect(screen.getByText('2 個不符合項目，沒有未改善的缺失')).toBeVisible()
+  })
+
+  it('來源清單把不符合項次與未改善缺失分開顯示', async () => {
+    vi.mocked(sources.getReportSheets).mockResolvedValue({
+      items: [
+        sheetRow('t-open', {
+          name: '有待改善缺失',
+          result_summary: {
+            conforming: 1,
+            nonconforming: 2,
+            not_applicable: 0,
+          },
+          open_defects: 3,
+        }),
+      ],
+    })
+    mount()
+    expect(
+      await screen.findByText('2 個不符合項目，還有 3 筆缺失未改善'),
+    ).toBeVisible()
   })
 
   it('編號是空的就不印「編號」，改說編號會在建立時自動配', async () => {
@@ -625,6 +660,9 @@ describe('產生與確認資料（RPT-AC57）', () => {
     mount('/projects/p1/reports/new?sheets=t1')
     fireEvent.click(await screen.findByRole('button', { name: '產生報告' }))
     expect(await screen.findByText(/不確定報告有沒有建立/)).toBeVisible()
+    expect(document.body.textContent ?? '').not.toMatch(
+      /[，。；：！？、] [\p{Script=Han}]/u,
+    )
     expect(where()).toContain('/reports/new')
     fireEvent.click(screen.getByRole('button', { name: '再試一次' }))
     await waitFor(() => expect(where()).toContain('/reports/r1'))
@@ -771,6 +809,38 @@ describe('依系統與類型各做一份（RPT-AC50）', () => {
 })
 
 describe('重挑收錄範圍（reselect）', () => {
+  it('沒有選取查驗單時，底列原因前不留孤立分隔符', async () => {
+    vi.mocked(sources.getReportSheets).mockResolvedValue({ items: [open] })
+    render(
+      <RouterProvider
+        router={createMemoryRouter(
+          [
+            {
+              path: '/projects/:projectId/reports/new',
+              element: (
+                <ReportNewPage
+                  canGenerate
+                  reselect={{
+                    reportId: 'r1',
+                    busy: false,
+                    onSave: vi.fn(),
+                    onCancel: vi.fn(),
+                  }}
+                />
+              ),
+            },
+          ],
+          { initialEntries: ['/projects/p1/reports/new'] },
+        )}
+      />,
+    )
+
+    const bottomBar = await screen.findByLabelText('調整收錄')
+    expect(bottomBar).toHaveTextContent('已選 0 張')
+    expect(bottomBar).toHaveTextContent('先勾選至少一張查驗單')
+    expect(bottomBar.textContent).not.toContain('｜')
+  })
+
   it('預設勾選這份報告已收的單，儲存時送出任務編號', async () => {
     const inThis = sheetRow('t7', {
       name: '這份已收的單',

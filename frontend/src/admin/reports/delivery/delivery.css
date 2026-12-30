@@ -56,6 +56,10 @@
 .delivery-modal .confirm-box-title {
   font-size: var(--font-size-h2);
 }
+.delivery-modal textarea,
+.delivery-modal select {
+  border-color: var(--border-strong);
+}
 .delivery-history-row {
   display: flex;
   align-items: center;
@@ -125,11 +129,30 @@
 .delivery-modal fieldset {
   margin: 0;
 }
+.delivery-modal .delivery-response-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+}
+.delivery-modal .delivery-response-options legend {
+  padding: 0;
+  margin-block-end: var(--space-2);
+}
+.delivery-modal .delivery-response-options .required-mark {
+  margin-inline-start: var(--space-1);
+}
+.delivery-modal .delivery-response-options label {
+  display: inline-flex;
+  align-items: flex-start;
+  min-height: 44px;
+  gap: var(--space-2);
+  margin-inline-end: var(--space-5);
+}
 .delivery-modal input[type='radio'] {
-  width: 1.25rem;
-  height: 1.25rem;
-  margin: 0;
-  flex-shrink: 0;
+  margin: 2px 0 0;
 }
 .delivery-paper-hint p {
   margin: 0;
@@ -140,4 +163,8 @@
 /* 作廢框開啟時隱藏背景固定列，避免兩組操作在窄螢幕互相擠壓。 */
 body:has([data-void-open]) .report-delivery [data-bottom-bar] {
   visibility: hidden;
+}
+
+.report-print-actions {
+  flex-wrap: wrap;
 }

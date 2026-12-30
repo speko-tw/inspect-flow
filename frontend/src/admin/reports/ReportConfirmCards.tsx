@@ -164,7 +164,7 @@ export function CompanyRolesCard({
       <h3>抬頭資料：承包廠商與監造單位</h3>
       <p>預填專案相關公司；只改這份報告，不改公司資料。空欄不印。</p>
       {failed && (
-        <p className="report-help">候選公司讀不到，暫時只能逐欄覆寫。</p>
+        <p className="report-help">公司清單讀不到，請在下方手動填寫資料。</p>
       )}
       {shown.map((role) => {
         const row = roles.find((item) => item.role_key === role.key)!
@@ -200,7 +200,7 @@ export function CompanyRolesCard({
               </select>
             </label>
             <details>
-              <summary>逐欄覆寫（只改這份）</summary>
+              <summary>修改公司資料（只改這份報告）</summary>
               {OVERRIDE_FIELDS.map((field) => (
                 <label key={field.key}>
                   {role.label}
