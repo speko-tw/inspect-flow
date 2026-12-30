@@ -1746,7 +1746,7 @@ done
    unset INSPECTFLOW_IMAGE_TAG INSPECTFLOW_RESTORE_TARGET COMPOSE_FILE
    IMAGE_SET="$(docker compose config --images | sort -u)"
    CONFIG_IMAGE_SET="$(docker compose config --format json | jq -er \
-     '[.services.app.image, .services.migrate.image, .services.initialize.image] \
+     '[.services.app.image, .services.migrate.image, .services.initialize.image]
       | unique | if length == 1 then .[0] else error("image 不一致") end')"
    test "$IMAGE_SET" = "$CONFIG_IMAGE_SET"
    printf '%s\n' "$IMAGE_SET" | grep -Eq '^.+@sha256:[0-9a-f]{64}$'
