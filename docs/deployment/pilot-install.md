@@ -553,7 +553,7 @@ migration 已開始或資料庫已升級時，按第 5 節 `rollback` 還原到�
    bash /opt/inspectflow-tools/v0.X.Y/scripts/deploy/backup-before-upgrade.sh --resume --project-dir /opt/inspectflow
    ```
 
-3. **建立升級複本。** 將 `FULL_REF` 換成同一 Release 的完整 image digest，再執行以下命令；工具會讀取 4.2 記錄的 SAVE 與備份 NAME；核對顯示的時間、來源版本與 digest，再輸入完整備份名稱確認。此操作完成還原但不啟動目標站。
+3. **建立升級複本。** 將 `FULL_REF` 換成同一 Release 的完整 image digest，再執行以下命令；工具會讀取 4.2 記錄的 SAVE 與備份 NAME；核對顯示的時間與來源版本，再輸入完整備份名稱確認。此操作完成還原但不啟動目標站。
 
    ```sh
    bash /opt/inspectflow-tools/v0.X.Y/scripts/deploy/select-restore.sh --new --project-dir /opt/inspectflow --upgrade-copy 'FULL_REF'
