@@ -1,6 +1,7 @@
 import { useRef } from 'react'
 import { Button, Thumb } from '../components'
 import type { CaptureSource } from '../sheets'
+import { RequiredMark } from '../ui/Form'
 import { newIdempotencyKey } from '../field/uploadQueue/idempotencyKey'
 import type { DeficiencyPhoto, DeficiencyPhotoQueue } from './types'
 
@@ -46,7 +47,10 @@ export function PhotoPicker({
   const missingRequired = required && uploaded.length === 0
   return (
     <fieldset className="deficiency-photo-picker" disabled={locked}>
-      <legend>改善後照片{required ? '（必填）' : '（選填）'}</legend>
+      <legend>
+        改善後照片
+        {required ? <RequiredMark announce /> : '（選填）'}
+      </legend>
       <div className="deficiency-photo-actions">
         <Button
           type="button"
