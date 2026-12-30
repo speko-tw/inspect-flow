@@ -305,12 +305,13 @@ docker compose up -d app
 
 **排程範例**（主機 crontab，以部署目錄為工作目錄；指令內建維運鎖，上一份還沒跑完時下一份會以結束碼 3 離開，不會重疊）：
 
-先把上節的「查 digest 並備份」包成腳本 `/opt/inspectflow/online-backup.sh`（參數原樣傳給 `python -m app.cli.backup`），排程只呼叫它：
+先把上節的「查 digest 並備份」包成腳本並放在實際部署目錄（正式部署範例為 `/opt/inspectflow/online-backup.sh`；使用其他目錄時，crontab 要指向該實際路徑）。腳本會切到自身所在的部署目錄，參數原樣傳給 `python -m app.cli.backup`：
 
 ```sh
 #!/bin/sh
 set -eu
-cd /opt/inspectflow
+SCRIPT_DIR=$(CDPATH= cd "$(dirname "$0")" && pwd)
+cd "$SCRIPT_DIR"
 REF="$(docker image inspect "$(docker compose images -q app)" \
   --format '{{index .RepoDigests 0}}')"
 exec docker compose exec -T app python -m app.cli.backup --output /backups \
@@ -1785,16 +1786,23 @@ done
 
    **每日備份的來源要一起確認**：排程腳本在部署目錄裡用 `docker compose exec` 備份容器內的 `/data`、`/uploads`，來源由 Compose 的掛載決定。切換後立刻驗證：
 
-   ```sh
-   docker inspect "$(docker compose ps -q app)" \
-     --format '{{range .Mounts}}{{.Destination}} <- {{.Source}}{{"\n"}}{{end}}' \
-     | grep -E '^/(data|uploads) '          # 來源必須是新資料夾
-   /opt/inspectflow/online-backup.sh --keep 14
-   LATEST="$(sudo ls -1t online-backups | head -1)"
-   docker compose exec -T app python -m app.cli.integrity_report --backup "/backups/$LATEST"
-   ```
+    ```bash
+    (
+      set -euo pipefail
+      docker inspect "$(docker compose ps -q app)" \
+        --format '{{range .Mounts}}{{.Destination}} <- {{.Source}}{{"\n"}}{{end}}' \
+        | grep -E '^/(data|uploads) '       # 來源必須是新資料夾
+      ./online-backup.sh --keep 14
+      BACKUPS="$(docker compose exec -T app sh -c \
+        'ls -1td /backups/inspectflow-backup-*')"
+      LATEST="${BACKUPS%%$'\n'*}"
+      test -n "$LATEST"
+      docker compose exec -T app python -m app.cli.integrity_report \
+        --backup "$LATEST"
+    )
+    ```
 
-   `integrity_report --backup` 須通過，且該備份 manifest 的各表筆數等於 `after.json`。排程腳本的 `cd` 目錄、備份資料夾或 digest 查詢方式若改了，同步改 crontab 與腳本。
+    `integrity_report --backup` 須通過，且該備份 manifest 的各表筆數等於 `after.json`。腳本會從自身所在目錄執行；若改了部署目錄，crontab 的腳本絕對路徑也要同步調整。
 8. **切回舊站。** `upgrade-copy` 原資料夾與舊 volume 從頭到尾沒被改動，所以不需要還原。用 4.5 輸出的專用暫存路徑與 4.2 SAVE pointer path 做以下兩個操作輸入；重開 shell 時也照此重新設定：
 
    ```bash
