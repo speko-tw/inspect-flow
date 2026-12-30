@@ -299,6 +299,7 @@ PY
 }
 if [ "$MODE" = reuse ]; then
   restore_state_load "$STATE_PATH"
+  authenticate_maintenance_paths "$INSPECTFLOW_RESTORE_BACKUPS"
   restore_selected
   exit $?
 fi
@@ -309,6 +310,7 @@ select_new() {
     echo "export INSPECTFLOW_RESTORE_BACKUPS='/實際線上備份根目錄'" >&2
     return 2
   fi
+  authenticate_maintenance_paths "$INSPECTFLOW_RESTORE_BACKUPS"
   INSPECTFLOW_RESTORE_TARGET="$(mktemp -d \
     "$PWD/restore-target.XXXXXXXX")" || {
     echo '無法建立新的還原 target，停止' >&2

@@ -66,6 +66,17 @@ if [ "$RESUME" -eq 1 ]; then
     docker compose ps -a >&2 || true
     exit 2
   }
+  RESUME_FROM_SAVE=0
+  if [ -n "${RECOVERY_SAVE:-}" ] && \
+    [ -f "$RECOVERY_SAVE/SHA256SUMS" ]; then
+    SAVE="$RECOVERY_SAVE"
+    save_verify "$SAVE"
+    [ "$(saved_read "$SAVE/upgrade-image-ref")" = \
+      "$RECOVERY_IMAGE_REF" ] || {
+      echo 'SAVE 與原站 image 不符，停止恢復' >&2; exit 2;
+    }
+    RESUME_FROM_SAVE=1
+  fi
   IFS=: read -r -a RECOVERY_FILES <<< "$RECOVERY_COMPOSE_FILES"
   RESUME_ARGS=()
   CLEAN_COMPOSE_ENV=()
@@ -75,6 +86,7 @@ if [ "$RESUME" -eq 1 ]; then
     esac
   done < <(compgen -e)
   for compose_file in "${RECOVERY_FILES[@]}"; do
+    [ "$RESUME_FROM_SAVE" -eq 0 ] || break
     [ -r "$compose_file" ] || {
       echo '原 Compose 檔案不可讀；先查 docker compose ps -a。' >&2
       docker compose ps -a >&2 || true
@@ -83,6 +95,10 @@ if [ "$RESUME" -eq 1 ]; then
     RESUME_ARGS+=(-f "$compose_file")
   done
   resume_compose() {
+    if [ "$RESUME_FROM_SAVE" -eq 1 ]; then
+      saved_original -f "$RECOVERY_OVERRIDE" "$@"
+      return $?
+    fi
     env "${CLEAN_COMPOSE_ENV[@]}" docker compose \
       --project-directory "$PROJECT_DIR" --env-file "$PROJECT_DIR/.env" \
       "${RESUME_ARGS[@]}" -f "$RECOVERY_OVERRIDE" "$@"
@@ -99,7 +115,28 @@ if [ "$RESUME" -eq 1 ]; then
     docker compose ps -a >&2 || true
     exit 2
   }
+  if [ "$RESUME_FROM_SAVE" -eq 1 ]; then
+    RESUME_MOUNTS="$(compose_mount_plan resume_compose)"
+    [ "$RESUME_MOUNTS" = \
+      "$(cat "$SAVE/upgrade-mount-plan")" ] || {
+      echo 'SAVE 資料掛載與停站前不同，停止；未恢復原站。' >&2
+      exit 2
+    }
+  fi
+  if [ "$RESUME_FROM_SAVE" -eq 1 ]; then
+    RESUME_PROXY="$(saved_read "$SAVE/upgrade-proxy-config-path")"
+    authenticate_maintenance_paths "" "$RESUME_PROXY"
+    restore_saved_deployment_files
+  fi
   resume_compose up -d --wait --wait-timeout 120
+  if [ "$RESUME_FROM_SAVE" -eq 1 ]; then
+    RESUME_APP="$(resume_compose ps -q app)"
+    RESUME_ACTUAL="$(runtime_app_mounts "$RESUME_APP")"
+    [ "$RESUME_ACTUAL" = "$(cat "$SAVE/upgrade-app-mounts")" ] || {
+      echo '執行中資料掛載與停站前不同，停止；原站恢復尚未確認。' >&2
+      exit 2
+    }
+  fi
   resume_compose exec -T app python -c '
 from urllib.request import urlopen
 response = urlopen("http://127.0.0.1:8000/api/v1/version", timeout=10)
@@ -162,14 +199,10 @@ set -Eeuo pipefail
   if [ -z "$PROXY_CONFIG_SOURCE" ]; then
     PROXY_CONFIG_SOURCE=/etc/nginx/conf.d/inspectflow.conf
   fi
+  authenticate_maintenance_paths "" "$PROXY_CONFIG_SOURCE"
   if [ ! -r "$PROXY_CONFIG_SOURCE" ]; then
-    sudo test -r "$PROXY_CONFIG_SOURCE" || {
+    sudo -n test -r "$PROXY_CONFIG_SOURCE" || {
       echo '找不到 Nginx 設定檔，先確認實際 include 路徑' >&2; exit 1;
-    }
-  fi
-  if [ ! -r "$PROXY_CONFIG_SOURCE" ]; then
-    sudo -n true || {
-      echo '停機前無法確認非互動 sudo；停止備份' >&2; exit 1;
     }
   fi
   PROXY_CONTAINER="${INSPECTFLOW_NGINX_CONTAINER:-}"
@@ -224,29 +257,6 @@ set -Eeuo pipefail
     COMPOSE_ARGS+=(-f "$compose_file")
   done
   compose_base() { docker compose "${COMPOSE_ARGS[@]}" "$@"; }
-  compose_mount_plan() {
-    local compose_function="$1"
-    "$compose_function" config --format json | jq -cerS '
-      {
-        app_data: [.services.app.volumes[]? | select(.target == "/data")
-          | {type, source}],
-        migrate_data: [
-          .services.migrate.volumes[]?
-          | select(.target == "/data") | {type, source}
-        ],
-        initialize_data: [.services.initialize.volumes[]?
-          | select(.target == "/data") | {type, source}],
-        app_uploads: [.services.app.volumes[]?
-          | select(.target == "/uploads") | {type, source}]
-      }
-      | if (.app_data | length) == 1 and
-           (.migrate_data | length) == 1 and
-           (.initialize_data | length) == 1 and
-           (.app_uploads | length) == 1 and
-           .app_data == .migrate_data and
-           .app_data == .initialize_data
-        then . else error("app/migrate/initialize mount 不一致") end'
-  }
   BASE_MOUNT_PLAN="$(compose_mount_plan compose_base)"
   CONFIGURED_IMAGE_REF="$(compose_base config --format json | jq -er \
     '[.services.app.image, .services.migrate.image, .services.initialize.image]
@@ -302,6 +312,8 @@ set -Eeuo pipefail
     grep -Eq '^.+@sha256:[0-9a-f]{64}$' || {
       echo '目前 image 沒有可用的完整 digest，停止備份' >&2; exit 1;
     }
+  authenticate_maintenance_paths "$CONFIGURED_BACKUP_ROOT" \
+    "$PROXY_CONFIG_SOURCE"
   require_no_running_reports
   SERVICE_MAY_BE_STOPPED=0
   SAVE_POINTER_TMP=
@@ -381,6 +393,10 @@ assert response.status == 200
 
   SAVE_STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
   SAVE="$(mktemp -d "$SAVE_ROOT/inspectflow-$SAVE_STAMP.XXXXXXXX")"
+  ( umask 077
+    printf '%s\n' "$BASE_MOUNT_PLAN" > "$SAVE/upgrade-mount-plan"
+    printf '%s\n' "$RUNNING_APP_MOUNTS" > "$SAVE/upgrade-app-mounts"
+  )
   install -m 600 .env "$SAVE/.env"
   install -m 600 compose.yaml "$SAVE/compose.yaml"
   cp -a config "$SAVE/config"
@@ -437,6 +453,7 @@ assert response.status == 200
       "$(sha256sum "$RECOVERY_OVERRIDE" | awk '{print $1}')"
     printf 'RECOVERY_COMPOSE_FILES=%q\n' \
       "$(IFS=:; printf '%s' "${COMPOSE_FILES[*]}")"
+    printf 'RECOVERY_SAVE=%q\n' "$SAVE"
     printf 'RECOVERY_MIGRATION_STARTED=0\n'
   ) > "$RECOVERY_STATE_TMP"
   chmod 600 "$RECOVERY_STATE_TMP"
@@ -482,6 +499,7 @@ print(manifest["app"]["version"])
       sha256sum .env compose.yaml proxy.conf upgrade-backup-name \
         upgrade-backup-version upgrade-image-ref upgrade-proxy-config-path \
         upgrade-backup-root upgrade-compose-files \
+        upgrade-mount-plan upgrade-app-mounts \
         scripts/deploy/restore-functions.sh \
         scripts/deploy/backup-before-upgrade.sh \
         scripts/deploy/select-restore.sh \

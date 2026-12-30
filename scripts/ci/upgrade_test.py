@@ -1783,6 +1783,93 @@ print(json.dumps(item, sort_keys=True))
             f"檔案引用={before['references']['checked']}"
         )
         require_baseline(before, baseline)
+        # 直接破壞公開部署檔，不替腳本修復；resume 須獨立使用 SAVE。
+        deployed_compose = self.deploy_dir / "compose.yaml"
+        original_compose = deployed_compose.read_bytes()
+        deployed_env = self.deploy_dir / ".env"
+        original_env = deployed_env.read_bytes()
+        for kind in ("invalid-compose", "changed-data-mount"):
+            self.stage = f"SAVE 完成後 {kind} 的真實 resume"
+            if kind == "invalid-compose":
+                deployed_compose.write_text("services: [broken\n")
+                deployed_env.write_text("COMPOSE_FILE=missing.yaml\n")
+            else:
+                changed = json.loads(
+                    self.compose(old, "config", "--format", "json").stdout
+                )
+                for service in ("app", "migrate", "initialize"):
+                    for mount in changed["services"][service]["volumes"]:
+                        if mount["target"] == "/data":
+                            mount.update(
+                                type="bind",
+                                source=str(self.temp / "wrong-data"),
+                            )
+                deployed_compose.write_text(json.dumps(changed))
+            damaged = self.run(
+                [
+                    "docker",
+                    "compose",
+                    "--project-directory",
+                    str(self.deploy_dir),
+                    "--env-file",
+                    str(deployed_env),
+                    "config",
+                    "--format",
+                    "json",
+                ],
+                env=self.deploy_environment(),
+                cwd=self.deploy_dir,
+                check=False,
+                private=True,
+            )
+            if kind == "invalid-compose":
+                if damaged.returncode == 0:
+                    raise RuntimeError("Compose 損壞注入沒有生效")
+            else:
+                if damaged.returncode:
+                    raise RuntimeError("掛載注入必須仍是有效 Compose")
+                actual = json.loads(damaged.stdout)
+                mounts = actual["services"]["app"]["volumes"]
+                if not any(
+                    item["target"] == "/data"
+                    and item["source"] == str(self.temp / "wrong-data")
+                    for item in mounts
+                ):
+                    raise RuntimeError("資料掛載注入沒有生效")
+            self.deploy_script(
+                "backup-before-upgrade.sh",
+                "--resume",
+                "--project-dir",
+                str(self.deploy_dir),
+            )
+            self.verify_running_image(old)
+            self.verify_version(tag[1:], old_revision[:7])
+            resumed = self.report(f"resume-{kind}", old_head)
+            for label, expected, actual in (
+                ("revisions", before["alembic"], resumed["alembic"]),
+                ("tables", before["tables"], resumed["tables"]),
+                ("photos", before["photos"], resumed["photos"]),
+                ("uploads", before["uploads"], resumed["uploads"]),
+            ):
+                if expected != actual:
+                    raise RuntimeError(f"{kind} resume 改變 {label}")
+            if baseline != json.loads(self.readonly("python", "-c", PROBE)):
+                raise RuntimeError(f"{kind} resume 改變舊站資料")
+            if (
+                deployed_compose.read_bytes() != original_compose
+                or deployed_env.read_bytes() != original_env
+            ):
+                raise RuntimeError("resume 未恢復原部署檔")
+            self.summary.append(f"{kind} --resume 原站與資料一致 PASS")
+            self.deploy_script(
+                "backup-before-upgrade.sh",
+                "--project-dir",
+                str(self.deploy_dir),
+                "--ack-no-session",
+                timeout=240,
+            )
+            save_dir, save_name = self.remember_deployment_save()
+            verify_saved_deploy_scripts(save_dir, ROOT / "scripts/deploy")
         self.stage = "baseline 失敗必須保留原檔且能 resume"
         failed_baseline = self.deploy_script(
             "upgrade-site.sh",
@@ -1897,6 +1984,7 @@ print(json.dumps(item, sort_keys=True))
             refused_resume.stdout + refused_resume.stderr
         ):
             raise RuntimeError("migration 開始後仍容許 --resume")
+        (self.deploy_dir / "compose.yaml").write_text("services: [broken\n")
         self.deploy_script(
             "return-to-old-site.sh",
             "--project-dir",

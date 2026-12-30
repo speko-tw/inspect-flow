@@ -3,6 +3,7 @@
 import hashlib
 import json
 import os
+import shlex
 import shutil
 import subprocess
 import sys
@@ -66,6 +67,230 @@ class DeployScriptTests(unittest.TestCase):
             text=True,
             capture_output=True,
             check=False,
+        )
+
+    def fake_expired_sudo(self, success):
+        """時間戳記只可由互動驗證建立，不能直接以 -n 偷跑。"""
+        sudo = self.bin / "sudo"
+        sudo.write_text(
+            '#!/bin/sh\nprintf "sudo %s\\n" "$*" >> "$DEMO_COMMAND_LOG"\n'
+            + 'if [ "$1" = -v ]; then exit '
+            + ("0" if success else "77")
+            + "; fi\nexit 78\n"
+        )
+        sudo.chmod(0o700)
+
+    def test_authentication_is_requested_once_only_when_required(self):
+        target = self.root / "proxy.conf"
+        target.write_text("original")
+        body = (
+            'set -Eeuo pipefail; source "$1"; '
+            'authenticate_maintenance_paths "" "$2"; '
+            'authenticate_maintenance_paths "" "$2"'
+        )
+        self.fake_expired_sudo(False)
+        direct = self.run_bash(body, str(target))
+        self.assertEqual(direct.returncode, 0, direct.stderr)
+        self.assertFalse(self.calls.exists())
+        target.chmod(0o400)
+        try:
+            self.assertFalse(os.access(target, os.W_OK))
+            failed = self.run_bash(body, str(target))
+            self.assertNotEqual(failed.returncode, 0)
+            self.assertIn("需要 sudo", failed.stderr)
+            self.assertEqual(self.calls.read_text(), "sudo -v\n")
+            self.calls.unlink()
+            self.fake_expired_sudo(True)
+            passed = self.run_bash(body, str(target))
+            self.assertEqual(passed.returncode, 0, passed.stderr)
+            self.assertEqual(self.calls.read_text(), "sudo -v\n")
+        finally:
+            target.chmod(0o600)
+
+    def test_backup_authentication_failure_precedes_any_stop(self):
+        (self.project / ".env").write_text("")
+        (self.project / "compose.yaml").write_text("services: {}")
+        (self.project / "config").mkdir()
+        save_root = self.root / "saves"
+        save_root.mkdir()
+        proxy = self.root / "proxy.conf"
+        proxy.write_text("original")
+        proxy.chmod(0o400)
+        self.env.update(
+            INSPECTFLOW_UPGRADE_SAVE_ROOT=str(save_root),
+            INSPECTFLOW_UPGRADE_SAVE_PATH_FILE=str(self.root / "pointer"),
+            INSPECTFLOW_NGINX_CONFIG_PATH=str(proxy),
+        )
+        self.fake_expired_sudo(False)
+        try:
+            result = self.run_script(
+                "backup-before-upgrade.sh", "--ack-no-session"
+            )
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("需要 sudo", result.stderr)
+            self.assertNotIn("不存在", result.stderr)
+            self.assertEqual(self.calls.read_text(), "sudo -v\n")
+            self.assertEqual(list(save_root.iterdir()), [])
+        finally:
+            proxy.chmod(0o600)
+
+    def test_protected_manifest_requires_authentication_before_reading(self):
+        backup = self.root / "backups" / "selected"
+        backup.mkdir(parents=True)
+        manifest = backup / "manifest.json"
+        manifest.write_text("{}")
+        manifest.chmod(0)
+        self.fake_expired_sudo(False)
+        try:
+            result = self.run_bash(
+                'set -Eeuo pipefail; source "$1"; '
+                'authenticate_maintenance_paths "$2"',
+                str(backup),
+            )
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("需要 sudo", result.stderr)
+            self.assertEqual(self.calls.read_text(), "sudo -v\n")
+        finally:
+            manifest.chmod(0o600)
+
+    def resume_fixture(self):
+        """SAVE 使用自己的 Compose/.env；部署檔刻意無法解析。"""
+        image = "demo@sha256:" + "a" * 64
+        save = self.root / "save"
+        save.mkdir()
+        (save / "config").mkdir()
+        (self.project / "config").mkdir()
+        proxy = self.project / "proxy.conf"
+        proxy.write_text("original")
+        mount = {"type": "volume", "source": "original-data"}
+        plan = {
+            key: [mount]
+            for key in (
+                "app_data",
+                "migrate_data",
+                "initialize_data",
+                "app_uploads",
+            )
+        }
+        actual = [
+            {"type": "volume", "target": "/data", "source": "original-data"}
+        ]
+        files = {
+            ".env": "COMPOSE_FILE=compose.yaml\n",
+            "compose.yaml": "services: {}\n",
+            "upgrade-compose-files": "compose.yaml\tcompose.yaml\n",
+            "upgrade-image-ref": image,
+            "upgrade-proxy-config-path": str(proxy),
+            "proxy.conf": "original",
+            "upgrade-mount-plan": json.dumps(
+                plan, sort_keys=True, separators=(",", ":")
+            ),
+            "upgrade-app-mounts": json.dumps(
+                actual, sort_keys=True, separators=(",", ":")
+            ),
+        }
+        for filename, value in files.items():
+            (save / filename).write_text(value)
+        (save / "SHA256SUMS").write_text(
+            "".join(
+                hashlib.sha256((save / filename).read_bytes()).hexdigest()
+                + "  "
+                + filename
+                + "\n"
+                for filename in files
+            )
+        )
+        recovery = self.root / "recovery"
+        recovery.mkdir()
+        override = recovery / "image.yaml"
+        override.write_text("original digest override")
+        state = {
+            "RECOVERY_PROJECT": str(self.project),
+            "RECOVERY_OVERRIDE": str(override),
+            "RECOVERY_IMAGE_REF": image,
+            "RECOVERY_OVERRIDE_SHA": hashlib.sha256(
+                override.read_bytes()
+            ).hexdigest(),
+            "RECOVERY_COMPOSE_FILES": "compose.yaml",
+            "RECOVERY_SAVE": str(save),
+            "RECOVERY_MIGRATION_STARTED": "0",
+        }
+        (self.project / ".inspectflow-upgrade-recovery.env").write_text(
+            "".join(
+                key + "=" + shlex.quote(value) + "\n"
+                for key, value in state.items()
+            )
+        )
+        (self.project / "compose.yaml").write_text("services: [broken\n")
+        (self.project / ".env").write_text("COMPOSE_FILE=missing.yaml\n")
+        config = {
+            "services": {
+                name: {
+                    "volumes": [
+                        dict(mount, target="/data"),
+                        dict(mount, target="/uploads"),
+                    ]
+                }
+                for name in ("app", "migrate", "initialize")
+            }
+        }
+        config_path = self.root / "config.json"
+        config_path.write_text(json.dumps(config))
+        self.env.update(DEMO_IMAGE=image, DEMO_CONFIG=str(config_path))
+        docker = self.bin / "docker"
+        docker.write_text(
+            "#!" + sys.executable + "\n"
+            "import json, os, sys\n"
+            "a=sys.argv[1:]\n"
+            "with open(os.environ['DEMO_COMMAND_LOG'],'a') as f:\n"
+            "    f.write(' '.join(a)+'\\n')\n"
+            "if a[0]=='info': print('isolated daemon')\n"
+            "elif a[0]=='inspect':\n"
+            "    print(json.dumps([{'Type':'volume','Destination':'/data',"
+            "'Name':os.environ.get('DEMO_RUNTIME_VOLUME','original-data')}]))"
+            "\n"
+            "elif '--images' in a: print(os.environ['DEMO_IMAGE'])\n"
+            "elif 'config' in a: print(open(os.environ['DEMO_CONFIG']).read())"
+            "\n"
+            "elif 'ps' in a: print('original-app')\n"
+        )
+        docker.chmod(0o700)
+        return save, config_path
+
+    def test_resume_uses_saved_files_and_checks_configured_mounts(self):
+        save, config_path = self.resume_fixture()
+        config = json.loads(config_path.read_text())
+        for service in config["services"].values():
+            service["volumes"][0]["source"] = "wrong-data"
+        config_path.write_text(json.dumps(config))
+        failed = self.run_script("backup-before-upgrade.sh", "--resume")
+        self.assertEqual(failed.returncode, 2, failed.stderr)
+        self.assertIn("資料掛載與停站前不同", failed.stderr)
+        self.assertNotIn(" up ", self.calls.read_text())
+        self.assertNotIn("已恢復", failed.stdout)
+        for service in config["services"].values():
+            service["volumes"][0]["source"] = "original-data"
+        config_path.write_text(json.dumps(config))
+        passed = self.run_script("backup-before-upgrade.sh", "--resume")
+        self.assertEqual(passed.returncode, 0, passed.stderr)
+        self.assertIn(str(save / "compose.yaml"), self.calls.read_text())
+        self.assertIn(".inspectflow-saved-env.", self.calls.read_text())
+        for filename in (".env", "compose.yaml"):
+            self.assertEqual(
+                (self.project / filename).read_bytes(),
+                (save / filename).read_bytes(),
+            )
+        self.assertIn("已恢復", passed.stdout)
+
+    def test_resume_runtime_mount_mismatch_never_reports_restored(self):
+        self.resume_fixture()
+        self.env["DEMO_RUNTIME_VOLUME"] = "wrong-runtime-data"
+        failed = self.run_script("backup-before-upgrade.sh", "--resume")
+        self.assertEqual(failed.returncode, 2, failed.stderr)
+        self.assertIn("執行中資料掛載與停站前不同", failed.stderr)
+        self.assertNotIn("已恢復", failed.stdout)
+        self.assertTrue(
+            (self.project / ".inspectflow-upgrade-recovery.env").exists()
         )
 
     def test_atomic_reports_preserve_previous_and_remove_temporary(self):
@@ -227,7 +452,10 @@ class DeployScriptTests(unittest.TestCase):
                 }
             )
         )
+        proxy = self.root / "proxy.conf"
+        proxy.write_text("original")
         files = {
+            "upgrade-proxy-config-path": str(proxy),
             ".env": "COMPOSE_FILE=compose.yaml\n",
             "compose.yaml": "services: {}\n",
             "upgrade-compose-files": "compose.yaml\tcompose.yaml\n",

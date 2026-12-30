@@ -10,6 +10,43 @@ require_maintenance_tools() {
     fi
   done
 }
+# 每個入口最多驗證一次；停站後的受限操作仍只用 sudo -n。
+require_sudo_authentication() {
+  [ "${MAINTENANCE_SUDO_VALIDATED:-0}" = 1 ] && return 0
+  if ! sudo -v; then
+    echo '需要 sudo；認證失敗，停止本次操作，尚未執行停站。' >&2
+    return 2
+  fi
+  MAINTENANCE_SUDO_VALIDATED=1
+}
+authenticate_maintenance_paths() {
+  local backup_path="$1" proxy_path="${2:-}" candidate need=0 paths
+  if [ -n "$backup_path" ]; then
+    if ! backup_path_accessible "$backup_path"; then
+      need=1
+    elif [ -d "$backup_path" ]; then
+      # 根目錄可讀仍可能有 0700 的容器備份或 0600 manifest。
+      if paths="$(find "$backup_path" -maxdepth 2 \
+        \( -type d -o -name manifest.json \) -print 2>/dev/null)"; then
+        while IFS= read -r candidate; do
+          if ! backup_path_accessible "$candidate"; then need=1; fi
+        done <<< "$paths"
+      else
+        need=1
+      fi
+    fi
+  fi
+  if [ -n "$proxy_path" ] && { [ ! -r "$proxy_path" ] || \
+    { [ ! -w "$proxy_path" ] && \
+      { [ -e "$proxy_path" ] || \
+        [ ! -w "$(dirname "$proxy_path")" ]; }; }; }; then
+    need=1
+  fi
+  if [ "$need" = 1 ]; then
+    require_sudo_authentication || return 2
+  fi
+  return 0
+}
 # 快照根目錄只在建立時提權，後續每筆 SAVE 都由維護者直接存取。
 ensure_save_root() {
   local root="$1"
@@ -18,7 +55,8 @@ ensure_save_root() {
     return 2
   fi
   if [ ! -e "$root" ]; then
-    sudo install -d -m 700 -o "$(id -u)" -g "$(id -g)" "$root" || return 1
+    require_sudo_authentication || return 2
+    sudo -n install -d -m 700 -o "$(id -u)" -g "$(id -g)" "$root" || return 1
   fi
   if [ ! -d "$root" ] || [ ! -O "$root" ] || \
     [ ! -w "$root" ] || [ ! -r "$root" ] || [ ! -x "$root" ]; then
@@ -209,6 +247,9 @@ recovery_mark_migration_started() {
     printf 'RECOVERY_IMAGE_REF=%q\n' "$RECOVERY_IMAGE_REF"
     printf 'RECOVERY_OVERRIDE_SHA=%q\n' "$RECOVERY_OVERRIDE_SHA"
     printf 'RECOVERY_COMPOSE_FILES=%q\n' "$RECOVERY_COMPOSE_FILES"
+    if [ -n "${RECOVERY_SAVE:-}" ]; then
+      printf 'RECOVERY_SAVE=%q\n' "$RECOVERY_SAVE"
+    fi
     printf 'RECOVERY_MIGRATION_STARTED=1\n'
   ) > "$state_tmp"; then
     rm -f "$state_tmp"
@@ -255,6 +296,11 @@ load_upgrade_save() {
     *) echo '4.2 SAVE 備份名稱無效，停止' >&2; return 1 ;;
   esac
   SAVED_BACKUP_DIR="$INSPECTFLOW_RESTORE_BACKUPS/$SAVED_BACKUP_NAME"
+  local saved_proxy_path
+  saved_proxy_path="$(saved_read "$SAVE/upgrade-proxy-config-path")" || \
+    return 1
+  authenticate_maintenance_paths "$SAVED_BACKUP_DIR" \
+    "$saved_proxy_path" || return 2
   if ! backup_run "$SAVED_BACKUP_DIR" test -d "$SAVED_BACKUP_DIR" || \
     ! backup_run "$SAVED_BACKUP_DIR/manifest.json" \
       test -f "$SAVED_BACKUP_DIR/manifest.json" || \
@@ -626,4 +672,40 @@ restore_state_require_empty_target() {
     fi
   done
   return 0
+}
+
+compose_mount_plan() {
+  local compose_function="$1"
+  "$compose_function" config --format json | jq -cerS '
+    {
+      app_data: [.services.app.volumes[]? | select(.target == "/data")
+        | {type, source}],
+      migrate_data: [
+        .services.migrate.volumes[]?
+        | select(.target == "/data") | {type, source}
+      ],
+      initialize_data: [.services.initialize.volumes[]?
+        | select(.target == "/data") | {type, source}],
+      app_uploads: [.services.app.volumes[]?
+        | select(.target == "/uploads") | {type, source}]
+    }
+    | if (.app_data | length) == 1 and
+         (.migrate_data | length) == 1 and
+         (.initialize_data | length) == 1 and
+         (.app_uploads | length) == 1 and
+         .app_data == .migrate_data and
+         .app_data == .initialize_data
+      then . else error("app/migrate/initialize mount 不一致") end'
+}
+# 核對實際 app 的資料來源，不能僅憑 Compose 可解析就宣告恢復。
+runtime_app_mounts() {
+  local container="$1" prefix
+  prefix="$(docker_desktop_bind_prefix)" || return 1
+  docker inspect "$container" --format '{{json .Mounts}}' | jq -cerS \
+    --arg prefix "$prefix" \
+    '[.[] | {type: .Type, target: .Destination,
+      source: (if .Type == "bind" then
+        (if ($prefix != "" and (.Source | startswith($prefix + "/")))
+         then (.Source | ltrimstr($prefix)) else .Source end)
+        else .Name end)}] | sort_by(.target)'
 }

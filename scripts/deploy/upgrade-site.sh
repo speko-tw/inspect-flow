@@ -292,7 +292,8 @@ activate_target() {
 
 rollback_copy() {
   local override expected actual
-  normal down
+  # 合併新版設定失敗也須能回切，不依賴可能無法解析的現行 Compose。
+  saved_original down
   restore_saved_deployment_files
   override="$INSPECTFLOW_RESTORE_TEMP/original-image.yaml"
   make_image_override "$SAVED_IMAGE_REF" "$override"
