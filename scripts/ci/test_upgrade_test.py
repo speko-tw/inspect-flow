@@ -890,6 +890,24 @@ class UpgradeTests(unittest.TestCase):
                 runner.proxy_container,
             )
 
+    def test_path_metadata_records_unsearchable_parent(self):
+        with tempfile.TemporaryDirectory() as directory:
+            parent = Path(directory) / "private"
+            parent.mkdir()
+            manifest = parent / "manifest.json"
+            manifest.write_text("{}")
+            parent.chmod(0o000)
+            try:
+                self.assertFalse(os.access(parent, os.X_OK))
+                metadata = Runner.path_access_metadata(manifest)
+                self.assertEqual(
+                    metadata["stat_error_type"], "PermissionError"
+                )
+                self.assertFalse(metadata["caller_readable"])
+                self.assertFalse(metadata["caller_traversable"])
+            finally:
+                parent.chmod(0o700)
+
     def test_selector_metadata_separates_config_save_from_backup(self):
         with tempfile.TemporaryDirectory() as directory:
             runner = Runner(Path(directory) / "output")

@@ -957,9 +957,7 @@ class Runner:
         result: dict[str, Any] = {
             "path": str(path),
             "caller_readable": os.access(path, os.R_OK),
-            "caller_traversable": os.access(
-                path if path.is_dir() else path.parent, os.X_OK
-            ),
+            "caller_traversable": os.access(path.parent, os.X_OK),
         }
         try:
             info = path.lstat()
@@ -974,6 +972,11 @@ class Runner:
                 "is_directory": stat.S_ISDIR(info.st_mode),
                 "is_regular_file": stat.S_ISREG(info.st_mode),
                 "is_symlink": stat.S_ISLNK(info.st_mode),
+                # 使用已取得的型別，避免額外 stat 在受限父目錄先拋錯。
+                "caller_traversable": os.access(
+                    path if stat.S_ISDIR(info.st_mode) else path.parent,
+                    os.X_OK,
+                ),
             }
         )
         return result
