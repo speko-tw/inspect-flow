@@ -1,0 +1,316 @@
+.personal-settings-page {
+  display: block;
+  flex: 1;
+  width: 100%;
+  max-width: var(--content-width);
+  padding: var(--space-5) var(--space-4);
+}
+
+.personal-settings-page__container {
+  width: 100%;
+  max-width: var(--content-width);
+  margin-inline: auto;
+}
+
+.personal-settings-page__header {
+  margin-bottom: var(--space-6);
+}
+
+.personal-settings-page__header .back-link {
+  display: inline-block;
+  margin-bottom: var(--space-3);
+}
+
+.personal-settings-page__header h1 {
+  margin: 0;
+  text-align: start;
+}
+
+.personal-settings-page__lead {
+  margin: var(--space-2) 0 0;
+  color: var(--color-text-secondary);
+}
+
+.personal-settings-grid {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+  align-items: start;
+}
+
+.personal-settings-column {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.personal-settings-card {
+  min-width: 0;
+  padding: var(--space-4);
+}
+
+.personal-settings-card:empty {
+  display: none;
+}
+
+.personal-settings-card :last-child {
+  margin-block-end: 0;
+}
+
+.personal-settings-card .appearance-feedback:empty {
+  position: absolute;
+}
+
+.personal-settings-fields {
+  display: grid;
+  border-radius: 0;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  gap: var(--space-4);
+  border: 0;
+}
+
+.personal-settings-fields__description {
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-small);
+}
+
+.personal-settings-fields__controls {
+  display: grid;
+  min-width: 0;
+  gap: var(--space-5);
+}
+
+.personal-settings-direct-actions {
+  display: flex;
+  gap: var(--space-3);
+  width: 100%;
+  margin-top: var(--space-4);
+}
+
+.personal-settings-direct-actions > .btn-primary {
+  width: auto;
+  min-height: var(--touch-target);
+}
+
+.personal-settings-action-button {
+  justify-self: start;
+  width: auto;
+}
+
+.personal-settings-field-limit {
+  width: 100%;
+  max-width: 32rem;
+}
+
+.personal-settings-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+  gap: var(--space-3);
+}
+
+.personal-settings-actions > .btn {
+  width: auto;
+}
+
+.personal-settings-section-title {
+  margin: 0 0 var(--space-3);
+  color: var(--color-text-primary);
+  font-size: var(--font-size-name);
+  font-weight: 700;
+}
+
+.personal-settings-email-section {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.personal-settings-email-section > h2 {
+  margin: 0;
+  color: var(--color-text-primary);
+  font-size: var(--font-size-name);
+  font-weight: 700;
+}
+
+.personal-settings-email-lead,
+.personal-settings-email-hint {
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-small);
+}
+
+.personal-settings-email-change__title {
+  margin: 0 0 var(--space-2);
+  color: var(--color-text-primary);
+  font-size: var(--font-size-body);
+  font-weight: 700;
+}
+
+.personal-settings-email-change__lead {
+  margin: 0 0 var(--space-3);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-small);
+}
+
+.personal-settings-email-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+}
+
+.personal-settings-email-summary p {
+  min-width: 0;
+  max-width: 100%;
+  margin: 0;
+  color: var(--color-text-primary);
+  overflow-wrap: anywhere;
+}
+
+.personal-settings-page .personal-contacts-settings,
+.personal-settings-page .suggestions-settings {
+  display: grid;
+  min-width: 0;
+  gap: var(--space-3);
+}
+
+.personal-settings-page .personal-contacts-settings > h2,
+.personal-settings-page .suggestions-settings > h2 {
+  margin: 0;
+  color: var(--color-text-primary);
+  font-size: var(--font-size-name);
+  font-weight: 700;
+}
+
+.personal-settings-page .personal-contacts-settings > p,
+.personal-settings-page .suggestions-settings > p {
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-small);
+}
+
+.personal-settings-page .suggestions-settings > .btn {
+  justify-self: start;
+  width: auto;
+}
+
+.personal-settings-email-change {
+  display: grid;
+  min-width: 0;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-4);
+}
+
+.personal-settings-email-change__title,
+.personal-settings-email-change__lead,
+.personal-settings-email-form__actions,
+.personal-settings-email-change > .notice {
+  grid-column: 1 / -1;
+}
+
+.personal-settings-email-form {
+  width: 100%;
+  max-width: 32rem;
+}
+
+.personal-settings-email-form__actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-3);
+  margin-top: var(--space-3);
+}
+
+.personal-settings-email-form__actions > .btn {
+  min-height: var(--touch-target);
+}
+
+.personal-settings-email-form__actions > .btn {
+  flex: 0 0 auto;
+  width: auto;
+}
+
+.personal-settings-page .personal-contacts-fields {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3);
+}
+
+.personal-settings-page .personal-contacts-fields > .btn {
+  grid-column: 1 / -1;
+  justify-self: start;
+}
+
+.personal-settings-email-trigger {
+  width: auto;
+  min-height: var(--touch-target);
+}
+
+.personal-settings-feedback {
+  margin-top: var(--space-3);
+}
+
+@media (min-width: 64rem) {
+  .personal-settings-grid {
+    grid-template-columns: minmax(0, 1.6fr) minmax(16rem, 0.9fr);
+  }
+}
+
+@media (max-width: 40rem) {
+  .personal-settings-page {
+    padding: var(--space-4) var(--space-3);
+  }
+
+  .personal-settings-page__header {
+    margin-bottom: var(--space-4);
+  }
+
+  .personal-settings-actions {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .personal-settings-actions > .btn,
+  .personal-settings-email-trigger {
+    width: 100%;
+  }
+
+  .personal-settings-email-form__actions {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .personal-settings-email-form__actions > .btn {
+    flex: 0 0 auto;
+    width: 100%;
+  }
+
+  .personal-settings-action-button {
+    justify-self: stretch;
+    width: 100%;
+  }
+
+  .personal-settings-direct-actions > .btn-primary {
+    width: 100%;
+  }
+
+  .personal-settings-page .suggestions-settings > .btn {
+    width: 100%;
+  }
+
+  .personal-settings-email-change {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-4);
+  }
+
+  .personal-settings-page .personal-contacts-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .personal-settings-page .personal-contacts-fields > .btn {
+    width: 100%;
+  }
+}

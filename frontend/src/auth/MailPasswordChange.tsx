@@ -8,7 +8,8 @@ import { HttpTimeoutError } from '../http'
 
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 
-import { Button, FormField, FormGroup, Input } from '../components'
+import { Button, FormField, Input } from '../components'
+import { SettingsFields } from './SettingsSection'
 import { Notice } from '../ui/Notice'
 import {
   mailFlowErrorMessage,
@@ -88,7 +89,7 @@ export default function MailPasswordChange({
 
   return (
     <form noValidate onSubmit={(event) => void submit(event)}>
-      <FormGroup
+      <SettingsFields
         title="變更密碼"
         description="為了安全，變更密碼要先確認你的信箱：輸入目前密碼後，系統會寄確認連結，點連結才設定新密碼。"
       >
@@ -122,7 +123,13 @@ export default function MailPasswordChange({
             />
           )}
         </FormField>
-        <Button type="submit" loading={busy} disabled={uncertain}>
+        <Button
+          className="personal-settings-action-button"
+          type="submit"
+          variant="primary"
+          loading={busy}
+          disabled={uncertain}
+        >
           寄出確認連結
         </Button>
         {result ? (
@@ -137,7 +144,7 @@ export default function MailPasswordChange({
             {formError}
           </Notice>
         ) : null}
-      </FormGroup>
+      </SettingsFields>
     </form>
   )
 }

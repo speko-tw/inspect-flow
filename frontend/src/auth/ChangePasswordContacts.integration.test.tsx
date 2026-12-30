@@ -72,9 +72,11 @@ it.each(['contact', 'password', 'both'])(
     )
     page()
     await screen.findByRole('heading', { name: '個人設定' })
-    await waitFor(() => expect(screen.getByLabelText('手機')).toBeEnabled())
+    await waitFor(() =>
+      expect(screen.getByLabelText('手機（選填）')).toBeEnabled(),
+    )
     if (kind !== 'password')
-      fireEvent.change(screen.getByLabelText('手機'), {
+      fireEvent.change(screen.getByLabelText('手機（選填）'), {
         target: { value: '0987654321' },
       })
     if (kind !== 'contact')
@@ -86,7 +88,7 @@ it.each(['contact', 'password', 'both'])(
     expect(screen.getAllByRole('button', { name: '捨棄變更' })).toHaveLength(1)
     fireEvent.click(screen.getByRole('button', { name: '繼續編輯' }))
     if (kind !== 'password')
-      expect(screen.getByLabelText('手機')).toHaveValue('0987654321')
+      expect(screen.getByLabelText('手機（選填）')).toHaveValue('0987654321')
     if (kind !== 'contact')
       expect(screen.getByLabelText('目前密碼')).toHaveValue('draft-password')
     fireEvent.click(screen.getByRole('link', { name: '離開此頁' }))
@@ -112,11 +114,13 @@ it('儲存聯絡資料後仍保護密碼草稿', async () => {
   vi.stubGlobal('fetch', fetchMock)
   page()
   await screen.findByRole('heading', { name: '個人設定' })
-  await waitFor(() => expect(screen.getByLabelText('手機')).toBeEnabled())
+  await waitFor(() =>
+    expect(screen.getByLabelText('手機（選填）')).toBeEnabled(),
+  )
   fireEvent.change(screen.getByLabelText('目前密碼'), {
     target: { value: 'draft-password' },
   })
-  fireEvent.change(screen.getByLabelText('手機'), {
+  fireEvent.change(screen.getByLabelText('手機（選填）'), {
     target: { value: '0987654321' },
   })
   fireEvent.click(screen.getByRole('button', { name: '儲存聯絡方式' }))
@@ -134,8 +138,10 @@ it('聯絡方式儲存後變乾淨，密碼乾淨時可直接離頁', async () =
   )
   page()
   await screen.findByRole('heading', { name: '個人設定' })
-  await waitFor(() => expect(screen.getByLabelText('手機')).toBeEnabled())
-  fireEvent.change(screen.getByLabelText('手機'), {
+  await waitFor(() =>
+    expect(screen.getByLabelText('手機（選填）')).toBeEnabled(),
+  )
+  fireEvent.change(screen.getByLabelText('手機（選填）'), {
     target: { value: '0987654321' },
   })
   fireEvent.click(screen.getByRole('button', { name: '儲存聯絡方式' }))
@@ -187,9 +193,9 @@ it('返回設定頁時重新讀取 API 持久值，不採用過期 context 聯�
     </DataMemoryRouter>,
   )
   await waitFor(() =>
-    expect(screen.getByLabelText('手機')).toHaveValue('0987654321'),
+    expect(screen.getByLabelText('手機（選填）')).toHaveValue('0987654321'),
   )
-  fireEvent.change(screen.getByLabelText('手機'), {
+  fireEvent.change(screen.getByLabelText('手機（選填）'), {
     target: { value: '0911111111' },
   })
   fireEvent.click(screen.getByRole('button', { name: '儲存聯絡方式' }))
@@ -200,7 +206,7 @@ it('返回設定頁時重新讀取 API 持久值，不採用過期 context 聯�
   serverContact.mobile = '0922222222'
   fireEvent.click(screen.getByRole('link', { name: '返回設定' }))
   await waitFor(() =>
-    expect(screen.getByLabelText('手機')).toHaveValue('0922222222'),
+    expect(screen.getByLabelText('手機（選填）')).toHaveValue('0922222222'),
   )
 })
 

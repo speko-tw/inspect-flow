@@ -1,7 +1,8 @@
 import { useRef, useState, type FormEvent } from 'react'
 
 import { useCurrentUser } from './useCurrentUser'
-import { Button, FormField, FormGroup, Input } from '../components'
+import { Button, FormField, Input } from '../components'
+import { SettingsFields } from './SettingsSection'
 import { HttpTimeoutError, httpErrorMessage, request } from '../http'
 import {
   UNCERTAIN_MAIL_MESSAGE,
@@ -66,8 +67,8 @@ export default function MailTestSection() {
 
   return (
     <form onSubmit={(event) => void send(event)}>
-      <FormGroup
-        title="郵件測試"
+      <SettingsFields
+        title="測試設定"
         description="僅系統管理員可用，請輸入測試信的收件地址。"
       >
         <FormField label="收件地址" required>
@@ -85,6 +86,7 @@ export default function MailTestSection() {
           )}
         </FormField>
         <Button
+          className="personal-settings-action-button"
           type="submit"
           variant="primary"
           loading={busy}
@@ -97,7 +99,7 @@ export default function MailTestSection() {
             {message}
           </Notice>
         )}
-      </FormGroup>
+      </SettingsFields>
     </form>
   )
 }

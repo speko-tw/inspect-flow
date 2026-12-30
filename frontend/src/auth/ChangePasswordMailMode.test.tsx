@@ -36,12 +36,58 @@ const enabled = {
 afterEach(() => vi.unstubAllGlobals())
 
 describe('設定頁郵件模式分流', () => {
-  it('off：直接模式，沒有登入信箱區塊', async () => {
-    stubSupportBackend({ me: 'guest' })
+  it('一般帳號有信箱但郵件關閉：保留直接模式', async () => {
+    stubSupportBackend({
+      me: 'guest',
+      profile: {
+        ...GENERIC_PROFILE_BODY,
+        auth: { password_reset_enabled: false, mail_delivery_notice: null },
+      },
+    })
     renderSettings(currentUserFixture({ has_field_access: true }))
-    expect(await screen.findByLabelText('新密碼')).toBeInTheDocument()
+    const current = await screen.findByLabelText('目前密碼')
+    expect(current).toHaveAttribute('autocomplete', 'current-password')
+    expect(screen.getByLabelText('新密碼')).toHaveAttribute(
+      'autocomplete',
+      'new-password',
+    )
     expect(screen.queryByText('登入信箱')).toBeNull()
     expect(screen.queryByRole('button', { name: '寄出確認連結' })).toBeNull()
+    expect(screen.getByRole('button', { name: '變更密碼' })).toBeVisible()
+    expect(document.querySelector('.bottom-bar')).toBeNull()
+  })
+
+  it('內建管理員在郵件開啟時仍使用直接改密碼', async () => {
+    stubSupportBackend({ me: 'guest', profile: enabled })
+    renderSettings(
+      currentUserFixture({
+        is_system: true,
+        is_admin: true,
+        email: null,
+        has_field_access: true,
+      }),
+    )
+    expect(await screen.findByLabelText('目前密碼')).toBeInTheDocument()
+    expect(screen.getByLabelText('新密碼')).toHaveAttribute(
+      'autocomplete',
+      'new-password',
+    )
+    expect(screen.queryByText('登入信箱')).toBeNull()
+    expect(screen.queryByRole('button', { name: '寄出確認連結' })).toBeNull()
+    expect(document.querySelector('.bottom-bar')).toBeNull()
+  })
+
+  it('一般帳號沒有信箱但郵件開啟時仍使用直接改密碼', async () => {
+    stubSupportBackend({ me: 'guest', profile: enabled })
+    renderSettings(currentUserFixture({ email: null, has_field_access: true }))
+    expect(await screen.findByLabelText('目前密碼')).toBeInTheDocument()
+    expect(screen.getByLabelText('新密碼')).toHaveAttribute(
+      'autocomplete',
+      'new-password',
+    )
+    expect(screen.queryByText('登入信箱')).toBeNull()
+    expect(screen.queryByRole('button', { name: '寄出確認連結' })).toBeNull()
+    expect(document.querySelector('.bottom-bar')).toBeNull()
   })
 
   it('on：一般帳號看到登入信箱與寄信確認版，沒有新密碼欄', async () => {
