@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-set -euo pipefail
+set -Eeuo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_DIR="$PWD"
@@ -28,6 +28,15 @@ PROJECT_DIR="$PWD"
 # shellcheck source=scripts/deploy/restore-functions.sh
 source "$SCRIPT_DIR/restore-functions.sh"
 
+# ERR 從函式傳回時也要留下失敗訊息，停站後另由 EXIT trap 恢復原站。
+backup_failure() {
+  local code=$?
+  trap - ERR
+  printf '備份步驟失敗（exit %s），保留診斷輸出。\n' "$code" >&2
+  exit "$code"
+}
+trap backup_failure ERR
+
 RECOVERY_STATE="$PROJECT_DIR/.inspectflow-upgrade-recovery.env"
 if [ "$RESUME" -eq 1 ]; then
   if [ ! -r "$RECOVERY_STATE" ] || [ -L "$RECOVERY_STATE" ]; then
@@ -44,7 +53,7 @@ if [ "$RESUME" -eq 1 ]; then
   case "${RECOVERY_MIGRATION_STARTED:-0}" in
     0) ;;
     1)
-      echo 'migration 已開始；不得用舊 image 重開原資料。' >&2
+      echo '複本升級準備或 migration 已開始；不能使用 --resume。' >&2
       echo '請改執行 rollback。' >&2
       printf 'bash %q rollback --project-dir %q\n' \
         "$SCRIPT_DIR/upgrade-site.sh" "$PROJECT_DIR" >&2
@@ -102,6 +111,8 @@ assert response.status == 200
   exit 0
 fi
 
+require_maintenance_tools
+
 if [ -z "${TMUX:-}${STY:-}" ] && [ "$ACK_NO_SESSION" -ne 1 ]; then
   printf '沒有 tmux/screen 保護。輸入 continue 確認 SSH 中斷風險：'
   IFS= read -r SESSION_ACK
@@ -110,7 +121,7 @@ if [ -z "${TMUX:-}${STY:-}" ] && [ "$ACK_NO_SESSION" -ne 1 ]; then
   }
 fi
 
-set -euo pipefail
+set -Eeuo pipefail
   SAVE_RECORD_PATH="${INSPECTFLOW_UPGRADE_SAVE_PATH_FILE:-}"
   if [ -z "$SAVE_RECORD_PATH" ]; then
     SAVE_RECORD_PATH="$HOME/.inspectflow-upgrade-save-path"
@@ -146,19 +157,7 @@ set -euo pipefail
     /*) ;;
     *) echo 'SAVE 根目錄必須是絕對路徑，停止' >&2; exit 1 ;;
   esac
-  if [ ! -d "$SAVE_ROOT" ]; then
-    SAVE_PARENT="$(dirname "$SAVE_ROOT")"
-    if [ -w "$SAVE_PARENT" ]; then
-      install -d -m 700 "$SAVE_ROOT"
-    else
-      sudo install -d -m 700 "$SAVE_ROOT"
-    fi
-  fi
-  if [ ! -w "$SAVE_ROOT" ]; then
-    sudo test -w "$SAVE_ROOT" || {
-      echo '沒有權限寫入 SAVE 根目錄，停止備份' >&2; exit 1;
-    }
-  fi
+  ensure_save_root "$SAVE_ROOT"
   PROXY_CONFIG_SOURCE="${INSPECTFLOW_NGINX_CONFIG_PATH:-}"
   if [ -z "$PROXY_CONFIG_SOURCE" ]; then
     PROXY_CONFIG_SOURCE=/etc/nginx/conf.d/inspectflow.conf
@@ -168,7 +167,7 @@ set -euo pipefail
       echo '找不到 Nginx 設定檔，先確認實際 include 路徑' >&2; exit 1;
     }
   fi
-  if [ ! -w "$SAVE_ROOT" ] || [ ! -r "$PROXY_CONFIG_SOURCE" ]; then
+  if [ ! -r "$PROXY_CONFIG_SOURCE" ]; then
     sudo -n true || {
       echo '停機前無法確認非互動 sudo；停止備份' >&2; exit 1;
     }
@@ -303,10 +302,10 @@ set -euo pipefail
     grep -Eq '^.+@sha256:[0-9a-f]{64}$' || {
       echo '目前 image 沒有可用的完整 digest，停止備份' >&2; exit 1;
     }
+  require_no_running_reports
   SERVICE_MAY_BE_STOPPED=0
   SAVE_POINTER_TMP=
   SAVE=
-  SAVE_NEEDS_SUDO=0
   SAVE_COMPLETE=0
   RECOVERY_DIR=
   RECOVERY_KEEP=0
@@ -334,11 +333,7 @@ assert response.status == 200
       fi
     fi
     if [ "$SAVE_COMPLETE" -ne 1 ] && [ -n "${SAVE:-}" ]; then
-      if [ "$SAVE_NEEDS_SUDO" -eq 1 ]; then
-        sudo -n rm -rf "$SAVE" || true
-      else
-        rm -rf "$SAVE" || true
-      fi
+      rm -rf "$SAVE" || true
     fi
     if [ "$EXIT_STATUS" -ne 0 ] && [ "$RECOVERY_KEEP" -eq 0 ]; then
       rm -f "$RECOVERY_STATE"
@@ -356,9 +351,6 @@ assert response.status == 200
   trap 'exit 143' TERM
   trap restore_before_upgrade_exit EXIT
   RECOVERY_BASE="$SAVE_ROOT"
-  if [ ! -w "$RECOVERY_BASE" ]; then
-    RECOVERY_BASE="${TMPDIR:-/tmp}"
-  fi
   if ! test -d "$RECOVERY_BASE" || ! test -w "$RECOVERY_BASE"; then
     echo '找不到可寫的臨時目錄，停止備份' >&2; exit 1;
   fi
@@ -388,38 +380,18 @@ assert response.status == 200
   }
 
   SAVE_STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
-  if [ -w "$SAVE_ROOT" ]; then
-    SAVE="$(mktemp -d "$SAVE_ROOT/inspectflow-$SAVE_STAMP.XXXXXXXX")"
-    SAVE_NEEDS_SUDO=0
-    install -m 600 .env "$SAVE/.env"
-    install -m 600 compose.yaml "$SAVE/compose.yaml"
-    cp -a config "$SAVE/config"
-    if [ -r "$PROXY_CONFIG_SOURCE" ]; then
-      install -m 600 "$PROXY_CONFIG_SOURCE" "$SAVE/proxy.conf"
-    else
-      # sudo 僅用來讀受限來源。
-      # SAVE 目的地由目前維護者建立且可寫。
-      # shellcheck disable=SC2024
-      sudo -n cat "$PROXY_CONFIG_SOURCE" > "$SAVE/proxy.conf"
-      chmod 600 "$SAVE/proxy.conf"
-    fi
+  SAVE="$(mktemp -d "$SAVE_ROOT/inspectflow-$SAVE_STAMP.XXXXXXXX")"
+  install -m 600 .env "$SAVE/.env"
+  install -m 600 compose.yaml "$SAVE/compose.yaml"
+  cp -a config "$SAVE/config"
+  if [ -r "$PROXY_CONFIG_SOURCE" ]; then
+    install -m 600 "$PROXY_CONFIG_SOURCE" "$SAVE/proxy.conf"
   else
-    SAVE="$(sudo -n mktemp -d \
-      "$SAVE_ROOT/inspectflow-$SAVE_STAMP.XXXXXXXX")"
-    SAVE_NEEDS_SUDO=1
-    sudo -n chmod 700 "$SAVE"
-    sudo -n install -m 600 .env "$SAVE/.env"
-    sudo -n install -m 600 compose.yaml "$SAVE/compose.yaml"
-    sudo -n cp -a config "$SAVE/config"
-    sudo -n install -m 600 "$PROXY_CONFIG_SOURCE" "$SAVE/proxy.conf"
+    # 只讀受限來源；快照目的地始終由目前維護者持有。
+    # shellcheck disable=SC2024
+    sudo -n cat "$PROXY_CONFIG_SOURCE" > "$SAVE/proxy.conf"
+    chmod 600 "$SAVE/proxy.conf"
   fi
-  save_exec() {
-    if [ "$SAVE_NEEDS_SUDO" -eq 1 ]; then
-      sudo -n "$@"
-    else
-      "$@"
-    fi
-  }
   DEPLOY_SCRIPTS=(
     restore-functions.sh
     backup-before-upgrade.sh
@@ -427,7 +399,7 @@ assert response.status == 200
     return-to-old-site.sh
     upgrade-site.sh
   )
-  save_exec install -d -m 700 "$SAVE/scripts/deploy"
+  install -d -m 700 "$SAVE/scripts/deploy"
   for deploy_script in "${DEPLOY_SCRIPTS[@]}"; do
     source_script="$SCRIPT_DIR/$deploy_script"
     saved_script="$SAVE/scripts/deploy/$deploy_script"
@@ -436,24 +408,24 @@ assert response.status == 200
       echo "deploy script 不是可讀的一般檔案：$deploy_script" >&2
       exit 1
     fi
-    save_exec install -m 600 "$source_script" "$saved_script"
+    install -m 600 "$source_script" "$saved_script"
     if ! save_run "$saved_script" cmp -s "$source_script" "$saved_script"; then
       echo "SAVE deploy script 內容核對失敗：$deploy_script" >&2
       exit 1
     fi
   done
-  save_exec install -d -m 700 "$SAVE/compose-files"
+  install -d -m 700 "$SAVE/compose-files"
   COMPOSE_FILE_MAP_TMP="$RECOVERY_DIR/compose-files.list"
   : > "$COMPOSE_FILE_MAP_TMP"
   COMPOSE_INDEX=0
   for compose_file in "${COMPOSE_FILES[@]}"; do
     COMPOSE_COPY_NAME="$(printf '%03d.yaml' "$COMPOSE_INDEX")"
-    save_exec cp -p "$compose_file" "$SAVE/compose-files/$COMPOSE_COPY_NAME"
+    cp -p "$compose_file" "$SAVE/compose-files/$COMPOSE_COPY_NAME"
     printf '%s\t%s\n' "$compose_file" "compose-files/$COMPOSE_COPY_NAME" \
       >> "$COMPOSE_FILE_MAP_TMP"
     COMPOSE_INDEX=$((COMPOSE_INDEX + 1))
   done
-  save_exec install -m 600 "$COMPOSE_FILE_MAP_TMP" \
+  install -m 600 "$COMPOSE_FILE_MAP_TMP" \
     "$SAVE/upgrade-compose-files"
 
   RECOVERY_STATE_TMP="$(mktemp "$RECOVERY_STATE.tmp.XXXXXXXX")"
@@ -492,7 +464,7 @@ print(manifest["app"]["version"])
   # 參數展開由受控 child shell 執行，
   # 不讓 ShellCheck 將它當成 Bash 展開。
   # shellcheck disable=SC2016
-  save_exec sh -c '
+  sh -c 'set -eu
     umask 077
     printf "%s\n" "$1" > "$2/upgrade-backup-name"
     printf "%s\n" "$3" > "$2/upgrade-backup-version"
@@ -504,7 +476,7 @@ print(manifest["app"]["version"])
   # checksum 清單由 child shell 執行；
   # 保留單引號避免 parent 展開。
   # shellcheck disable=SC2016
-  save_exec sh -c 'set -eu
+  bash -c 'set -euo pipefail
     cd "$1"
     {
       sha256sum .env compose.yaml proxy.conf upgrade-backup-name \
@@ -517,7 +489,7 @@ print(manifest["app"]["version"])
       find config compose-files -type f -print0 | sort -z | xargs -0 sha256sum
     } > SHA256SUMS
   ' sh "$SAVE"
-  save_exec chmod 600 "$SAVE/SHA256SUMS"
+  chmod 600 "$SAVE/SHA256SUMS"
   SAVE_POINTER_TMP="$(mktemp "${SAVE_RECORD_PATH}.tmp.XXXXXX")"
   ( umask 077; printf '%s\n' "$SAVE" > "$SAVE_POINTER_TMP" )
   chmod 600 "$SAVE_POINTER_TMP"
@@ -541,7 +513,7 @@ print(manifest["app"]["version"])
   SAVE_COMPLETE=1
   printf '升級前備份已保留：%s（v%s）\n' \
     "$BACKUP_NAME" "$BACKUP_VERSION"
-  printf '站台維持停機；下一步：bash %q --project-dir %q --new\n' \
-    "$SCRIPT_DIR/select-restore.sh" "$PROJECT_DIR"
+  printf '站台維持停機；下一步：bash %q baseline --project-dir %q\n' \
+    "$SCRIPT_DIR/upgrade-site.sh" "$PROJECT_DIR"
   printf '取消升級可恢復原站：bash %q --project-dir %q --resume\n' \
     "$SCRIPT_DIR/backup-before-upgrade.sh" "$PROJECT_DIR"

@@ -882,13 +882,40 @@ class UpgradeTests(unittest.TestCase):
             ):
                 environment = runner.deploy_environment()
             self.assertNotIn("COMPOSE_PROJECT_NAME", environment)
-            self.assertNotEqual(
-                environment["INSPECTFLOW_UPGRADE_SAVE_ROOT"], "/host/save"
-            )
+            self.assertNotIn("INSPECTFLOW_UPGRADE_SAVE_ROOT", environment)
+            self.assertNotIn("INSPECTFLOW_UPGRADE_SAVE_PATH_FILE", environment)
             self.assertEqual(
                 environment["INSPECTFLOW_NGINX_CONTAINER"],
                 runner.proxy_container,
             )
+
+    def test_failure_wrapper_preserves_unrelated_docker_commands(self):
+        with tempfile.TemporaryDirectory() as directory:
+            runner = Runner(Path(directory) / "output")
+            with patch("upgrade_test.shutil.which", return_value="/bin/echo"):
+                for kind in ("baseline", "migration"):
+                    wrapper = Path(
+                        runner.failure_path(kind).split(os.pathsep)[0]
+                    )
+                    untouched = subprocess.run(
+                        [str(wrapper / "docker"), "--version"],
+                        text=True,
+                        capture_output=True,
+                        check=False,
+                    )
+                    self.assertEqual(untouched.returncode, 0)
+                    self.assertEqual(untouched.stdout.strip(), "--version")
+                injected = subprocess.run(
+                    [
+                        str(runner.temp / "fault-baseline/docker"),
+                        "app.cli.integrity_report",
+                    ],
+                    text=True,
+                    capture_output=True,
+                    check=False,
+                )
+                self.assertEqual(injected.returncode, 73)
+                self.assertIn("interrupted baseline", injected.stdout)
 
     def test_path_metadata_records_unsearchable_parent(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -915,7 +942,8 @@ class UpgradeTests(unittest.TestCase):
             save_name = "inspectflow-backup-20261230T120002Z-keep"
             backup_dir = backup_root / save_name
             backup_dir.mkdir(parents=True)
-            config_save = runner.deploy_dir / "saves" / "settings"
+            runner.save_root = runner.deploy_dir / "saves"
+            config_save = runner.save_root / "settings"
             config_save.mkdir(parents=True)
             old_config = runner.temp / "old.json"
             compose = {
@@ -989,7 +1017,8 @@ class UpgradeTests(unittest.TestCase):
             save_name = "inspectflow-backup-20261230T120000Z-keep"
             backup_dir = backup_root / save_name
             backup_dir.mkdir(parents=True)
-            save_dir = runner.deploy_dir / "saves" / "settings"
+            runner.save_root = runner.deploy_dir / "saves"
+            save_dir = runner.save_root / "settings"
             save_dir.mkdir(parents=True)
             manifest_path = backup_dir / "manifest.json"
             manifest_path.write_text(
@@ -1062,7 +1091,8 @@ class UpgradeTests(unittest.TestCase):
             save_name = "inspectflow-backup-20261230T120001Z-keep"
             backup_dir = backup_root / save_name
             backup_dir.mkdir(parents=True)
-            save_dir = runner.deploy_dir / "saves" / "settings"
+            runner.save_root = runner.deploy_dir / "saves"
+            save_dir = runner.save_root / "settings"
             save_dir.mkdir(parents=True)
             old_config = runner.temp / "old.json"
             old_config.write_text(

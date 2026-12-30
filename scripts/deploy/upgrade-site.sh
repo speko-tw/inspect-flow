@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-set -euo pipefail
+set -Eeuo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 COMMAND="${1:-}"
@@ -8,8 +8,8 @@ shift
 if [ "$COMMAND" = --help ] || [ "$COMMAND" = help ]; then
   printf '用法：%s baseline | prepare-copy FULL_REF [--allow-domain-reset]\n' \
     "${0##*/}"
-  printf '  upgrade FULL_REF | activate-target [--allow-domain-reset]\n'
-  printf '  verify | rollback [--confirm-return]\n'
+  printf '  activate-target [--allow-domain-reset]\n'
+  printf '  verify | rollback\n'
   exit 0
 fi
 PROJECT_DIR="$PWD"
@@ -35,34 +35,7 @@ cd "$PROJECT_DIR"
 PROJECT_DIR="$PWD"
 # shellcheck source=scripts/deploy/restore-functions.sh
 source "$SCRIPT_DIR/restore-functions.sh"
-ROLLBACK_STAGE=
 
-rollback_failure() {
-  local status=$?
-  trap - ERR
-  printf '升級回退在「%s」失敗（exit %s）。' \
-    "$ROLLBACK_STAGE" "$status" >&2
-  case "$ROLLBACK_STAGE" in
-    '載入 SAVE')
-      printf '尚未停止服務；請執行 docker compose ps -a。\n' >&2
-      docker compose ps -a >&2 || true
-      ;;
-    '停止目前專案')
-      printf '停止狀態未確認；請執行 normal ps -a。\n' >&2
-      normal ps -a >&2 || true
-      ;;
-    '還原部署檔'|'核對 SAVE image')
-      printf '服務已停止；保留 target、SAVE 與目前檔案。\n' >&2
-      ;;
-    '啟動 SAVE image'|'驗證 SAVE 服務')
-      printf '已送出啟動；請執行 normal ps -a。\n' >&2
-      normal ps -a >&2 || true
-      ;;
-  esac
-  printf '修正原因後重入：bash %q rollback --project-dir %q\n' \
-    "$SCRIPT_DIR/upgrade-site.sh" "$PROJECT_DIR" >&2
-  exit "$status"
-}
 
 make_image_override() {
   local image_ref="$1" target="$2" temp service
@@ -94,36 +67,8 @@ make_image_override() {
     mv -f "$temp" "$target" || { rm -f "$temp"; return 1; }
   fi
 }
-config_mount_signature() {
-  jq -cerS '
-    . as $config |
-    ["app", "migrate", "initialize"] as $services |
-    [$services[] as $service |
-      $config.services[$service].volumes[]? |
-      {service: $service, type: .type, target: .target,
-       source: (if .type == "bind" then .source
-         else ($config.volumes[.source].name //
-           ($config.name + "_" + .source)) end)}]
-    | sort_by([.service, .target])
-  '
-}
-verify_original_layout() {
-  local image_ref="$1" overlay="$2" expected actual configured_image
-  expected="$(saved_original -f "$overlay" config --format json | \
-    config_mount_signature)"
-  actual="$(compose_base -f "$overlay" config --format json | \
-    config_mount_signature)"
-  test "$actual" = "$expected" || {
-    echo '升級 override 改變原部署的資料 mount，停止' >&2
-    return 1
-  }
-  configured_image="$(
-    compose_base -f "$overlay" config --format json | jq -er \
-      '[.services.app.image, .services.migrate.image,
-       .services.initialize.image] | unique |
-       if length == 1 then .[0] else error("服務 image 不一致") end')"
-  test "$configured_image" = "$image_ref"
-}
+
+
 verify_runtime() {
   local compose_fn="$1" config_json configured_ref container image_id
   local configured_id prefix expected_mounts running_mounts
@@ -226,18 +171,19 @@ verify_layout() {
 }
 
 capture_baseline() (
+  trap - ERR
   local image_override
-  load_upgrade_save || return 1
-  sync_image_ref || return 1
+  load_upgrade_save
+  sync_image_ref
   image_override="$(mktemp "$PROJECT_DIR/.baseline-image.XXXXXXXX")"
   trap 'rm -f "$image_override"' EXIT
   make_image_override "$SAVED_IMAGE_REF" "$image_override"
-  saved_original -f "$image_override" run --rm --no-deps -T app \
-    python -m app.cli.integrity_report --json > "$PROJECT_DIR/baseline.json"
-  chmod 600 "$PROJECT_DIR/baseline.json"
+  atomic_report "$PROJECT_DIR/baseline.json" \
+    saved_original -f "$image_override" run --rm --no-deps -T app \
+    python -m app.cli.integrity_report --json
 )
-
 prepare_copy() {
+  RECOVERY_ACTION=rollback
   local image_ref="$1" allow_reset="${2:-0}" override
   restore_state_load "$(restore_state_path "$PROJECT_DIR")"
   export INSPECTFLOW_RESTORE_TARGET INSPECTFLOW_RESTORE_BACKUPS
@@ -261,24 +207,16 @@ prepare_copy() {
     echo '此舊版資料需明確允許 domain reset；可加 --allow-domain-reset。' >&2
     return 2
   fi
+  RECOVERY_ACTION=rollback
+  recovery_mark_migration_started \
+    "$PROJECT_DIR/.inspectflow-upgrade-recovery.env"
   docker image inspect "$image_ref" >/dev/null
   override="$PROJECT_DIR/compose.upgrade-image.yaml"
   make_image_override "$image_ref" "$override"
   export INSPECTFLOW_UPGRADE_TARGET_IMAGE_REF="$image_ref"
   export INSPECTFLOW_RESTORE_TOOL_IMAGE="$image_ref"
-  if ! verify_layout "$image_ref" compose.restore-layout.yaml \
-    compose.upgrade-image.yaml; then
-    printf 'upgrade-copy 前置檢查失敗，站台仍停機，migration 未開始。\n' \
-      >&2
-    printf '修正 Compose 檔後保留同一 state/target，重跑：bash %q \\\n' \
-      "$SCRIPT_DIR/upgrade-site.sh" >&2
-    printf 'prepare-copy %q' "$image_ref" >&2
-    if [ "$allow_reset" -eq 1 ]; then
-      printf ' --allow-domain-reset' >&2
-    fi
-    printf ' --project-dir %q\n' "$PROJECT_DIR" >&2
-    return 1
-  fi
+  verify_layout "$image_ref" compose.restore-layout.yaml \
+    compose.upgrade-image.yaml
   persist_restore_compose_files \
     compose.restore-layout.yaml compose.upgrade-image.yaml
   unset COMPOSE_FILE
@@ -292,94 +230,25 @@ prepare_copy() {
   else
     normal run --rm --no-deps -T migrate
   fi
-  normal run --rm --no-deps -T app \
-    python -m app.cli.integrity_report --json \
-    > "$PROJECT_DIR/migrated.json"
+  atomic_report "$PROJECT_DIR/migrated.json" \
+    normal run --rm --no-deps -T app \
+    python -m app.cli.integrity_report --json
   normal up -d --wait --wait-timeout 120
   normal exec -T app python -c '
 from urllib.request import urlopen
 response = urlopen("http://127.0.0.1:8000/api/v1/version", timeout=10)
 assert response.status == 200
 '
-  normal exec -T app python -m app.cli.integrity_report --json \
-    > "$PROJECT_DIR/after.json"
-  chmod 600 "$PROJECT_DIR/migrated.json" "$PROJECT_DIR/after.json"
+  atomic_report "$PROJECT_DIR/after.json" \
+    normal exec -T app python -m app.cli.integrity_report --json
   RESTORE_ACTIVE=1
   restore_state_write "$(restore_state_path "$PROJECT_DIR")"
   echo '複本升級、API 與完整性檢查完成；原資料維持不動。'
+  printf '需要切回時：bash %q rollback --project-dir %q\n' \
+    "$SCRIPT_DIR/upgrade-site.sh" "$PROJECT_DIR"
 }
-upgrade_failure() {
-  local status=$?
-  trap - ERR
-  printf '一般升級在「%s」失敗（exit %s）。' \
-    "$UPGRADE_STAGE" "$status" >&2
-  if [ "$UPGRADE_MIGRATION_STARTED" -eq 1 ]; then
-    printf 'migration 已開始；原站保持停機，禁止 backup --resume。\n' >&2
-    normal down >&2 || true
-    printf '用 SAVE 還原到新 target 並啟動舊 digest：\n' >&2
-    printf 'bash %q rollback --project-dir %q\n' \
-      "$SCRIPT_DIR/upgrade-site.sh" "$PROJECT_DIR" >&2
-  else
-    printf 'migration 尚未開始；可用原 digest recovery state 恢復。\n' >&2
-    printf 'bash %q --project-dir %q --resume\n' \
-      "$SCRIPT_DIR/backup-before-upgrade.sh" "$PROJECT_DIR" >&2
-  fi
-  normal ps -a >&2 || true
-  exit "$status"
-}
-upgrade_site() {
-  local image_ref="$1" override
-  if [ -e "$(restore_state_path "$PROJECT_DIR")" ]; then
-    echo '已存在還原選擇狀態；一般升級需使用乾淨的原部署' >&2
-    return 2
-  fi
-  if [ -n "${INSPECTFLOW_RESTORE_TARGET:-}" ]; then
-    echo '目前 shell 帶有 restore target；請在乾淨 shell 執行一般升級' >&2
-    return 2
-  fi
-  printf '%s\n' "$image_ref" | \
-    grep -Eq '^.+@sha256:[0-9a-f]{64}$' || {
-      echo '目標 image 必須是完整 digest reference' >&2
-      return 2
-    }
-  load_upgrade_save || return 1
-  if version_needs_new_tool "$SAVED_BACKUP_VERSION"; then
-    echo '此版本升級必須使用 §5.1 複本流程；一般升級拒絕 domain reset。' >&2
-    return 2
-  fi
-  [ "$image_ref" != "$SAVED_IMAGE_REF" ] || {
-    echo '目標 digest 與 SAVE 原 digest 相同，停止升級' >&2
-    return 2
-  }
-  docker image inspect "$image_ref" >/dev/null
-  capture_baseline || return 1
-  override="$PROJECT_DIR/compose.upgrade-image.yaml"
-  make_image_override "$image_ref" "$override"
-  verify_original_layout "$image_ref" compose.upgrade-image.yaml
-  persist_compose_files compose.upgrade-image.yaml
-  unset COMPOSE_FILE
-  normal pull
-  normal run --rm --no-deps -T app \
-    python -m app.cli.validate_deployment_config
-  recovery_mark_migration_started \
-    "$PROJECT_DIR/.inspectflow-upgrade-recovery.env"
-  UPGRADE_MIGRATION_STARTED=1
-  UPGRADE_STAGE='套用資料庫 migration'
-  trap upgrade_failure ERR
-  normal run --rm --no-deps -T migrate
-  UPGRADE_STAGE='啟動目標 image'
-  normal up -d --wait --wait-timeout 120
-  UPGRADE_STAGE='核對執行中 image、mount 與 health'
-  verify_runtime normal
-  UPGRADE_STAGE='產生升級後完整性報告'
-  normal exec -T app python -m app.cli.integrity_report --json \
-    > "$PROJECT_DIR/after-upgrade.json"
-  chmod 600 "$PROJECT_DIR/after-upgrade.json"
-  SAVED_IMAGE_REF="$image_ref"
-  sync_image_ref
-  trap - ERR
-  echo '一般升級、完整 digest、health 與完整性檢查通過。'
-}
+
+
 activate_target() {
   local allow_reset="${1:-0}" image_ref override
   restore_state_load "$(restore_state_path "$PROJECT_DIR")"
@@ -414,9 +283,8 @@ activate_target() {
   fi
   normal up -d --wait --wait-timeout 120
   verify_runtime normal
-  normal exec -T app python -m app.cli.integrity_report --json \
-    > "$PROJECT_DIR/after-restore.json"
-  chmod 600 "$PROJECT_DIR/after-restore.json"
+  atomic_report "$PROJECT_DIR/after-restore.json" \
+    normal exec -T app python -m app.cli.integrity_report --json
   RESTORE_ACTIVE=1
   restore_state_write "$(restore_state_path "$PROJECT_DIR")"
   echo '還原 target 已啟用；API 與完整性檢查通過。'
@@ -424,77 +292,69 @@ activate_target() {
 
 rollback_copy() {
   local override expected actual
-  ROLLBACK_STAGE='停止目前專案'
   normal down
-  ROLLBACK_STAGE='還原部署檔'
   restore_saved_deployment_files
   override="$INSPECTFLOW_RESTORE_TEMP/original-image.yaml"
-  write_saved_image_override "$override"
+  make_image_override "$SAVED_IMAGE_REF" "$override"
   unset COMPOSE_FILE INSPECTFLOW_IMAGE_TAG
-  ROLLBACK_STAGE='核對 SAVE image'
   actual="$(original -f "$override" config --images | sort -u)"
   expected="$SAVED_IMAGE_REF"
   test "$actual" = "$expected"
-  ROLLBACK_STAGE='啟動 SAVE image'
   original -f "$override" up -d --wait --wait-timeout 120
-  ROLLBACK_STAGE='驗證 SAVE 服務'
   original -f "$override" exec -T app python -c '
 from urllib.request import urlopen
 response = urlopen("http://127.0.0.1:8000/api/v1/version", timeout=10)
 assert response.status == 200
 '
-  original -f "$override" exec -T app \
-    python -m app.cli.integrity_report --json \
-    > "$INSPECTFLOW_RESTORE_TEMP/back.json"
+  atomic_report "$INSPECTFLOW_RESTORE_TEMP/back.json" \
+    original -f "$override" exec -T app \
+    python -m app.cli.integrity_report --json
   compare_baseline "$INSPECTFLOW_RESTORE_TEMP/back.json"
   RESTORE_ACTIVE=0
   restore_state_write "$(restore_state_path "$PROJECT_DIR")"
 }
 
-rollback_return() {
-  local override expected actual
-  ROLLBACK_STAGE='停止目前專案'
-  normal down
-  ROLLBACK_STAGE='還原部署檔'
-  override="$PROJECT_DIR/compose.rollback-image.yaml"
-  make_image_override "$SAVED_IMAGE_REF" "$override"
-  export INSPECTFLOW_UPGRADE_TARGET_IMAGE_REF="$SAVED_IMAGE_REF"
-  persist_restore_compose_files \
-    compose.restore-layout.yaml compose.rollback-image.yaml
-  unset COMPOSE_FILE
-  ROLLBACK_STAGE='核對 SAVE image'
-  actual="$(normal config --images | sort -u)"
-  expected="$SAVED_IMAGE_REF"
-  test "$actual" = "$expected"
-  ROLLBACK_STAGE='啟動 SAVE image'
-  normal up -d --wait --wait-timeout 120
-  ROLLBACK_STAGE='驗證 SAVE 服務'
-  normal exec -T app python -c '
-from urllib.request import urlopen
-response = urlopen("http://127.0.0.1:8000/api/v1/version", timeout=10)
-assert response.status == 200
-'
-  normal exec -T app python -m app.cli.integrity_report --json \
-    > "$INSPECTFLOW_RESTORE_TEMP/back.json"
-  compare_baseline "$INSPECTFLOW_RESTORE_TEMP/back.json"
-  # 狀態由另一個已載入的 library 函式序列化到 state file。
-  # shellcheck disable=SC2034
-  RESTORE_ACTIVE=1
-  restore_state_write "$(restore_state_path "$PROJECT_DIR")"
-}
 
 compare_baseline() {
-  local result="$1" keep
-  keep='{
-    alembic: .alembic.revisions,
-    tables,
-    photos,
-    files: .uploads.file_count,
-    bytes: .uploads.total_bytes
-  }'
-  diff <(jq -S "$keep" "$PROJECT_DIR/baseline.json") \
-    <(jq -S "$keep" "$result")
+  python3 - "$PROJECT_DIR/baseline.json" "$1" <<'PY_COMPARE'
+import json
+import sys
+
+
+def snapshot(path):
+    with open(path) as stream:
+        report = json.load(stream)
+    return {
+        "alembic": report["alembic"]["revisions"],
+        "tables": report["tables"],
+        "photos": report["photos"],
+        "files": report["uploads"]["file_count"],
+        "bytes": report["uploads"]["total_bytes"],
+    }
+
+
+if snapshot(sys.argv[1]) != snapshot(sys.argv[2]):
+    raise SystemExit("原站完整性與停機基準不符，保持維護狀態。")
+PY_COMPARE
 }
+
+operation_failure() {
+  local status=$?
+  trap - ERR
+  printf '維護操作 %s 失敗（exit %s）；保留 SAVE 與所有資料。\n' \
+    "$COMMAND" "$status" >&2
+  if [ "$RECOVERY_ACTION" = rollback ]; then
+    printf '恢復原站：bash %q rollback --project-dir %q\n' \
+      "$SCRIPT_DIR/upgrade-site.sh" "$PROJECT_DIR" >&2
+  else
+    printf '恢復原站：bash %q --resume --project-dir %q\n' \
+      "$SCRIPT_DIR/backup-before-upgrade.sh" "$PROJECT_DIR" >&2
+  fi
+  exit "$status"
+}
+require_maintenance_tools
+RECOVERY_ACTION=resume
+trap operation_failure ERR
 
 case "$COMMAND" in
   baseline)
@@ -516,15 +376,6 @@ case "$COMMAND" in
     fi
     prepare_copy "$1" "$allow_reset"
     ;;
-  upgrade)
-    [ "$#" -eq 1 ] || {
-      echo 'upgrade 需要單一完整 image digest' >&2
-      exit 2
-    }
-    UPGRADE_MIGRATION_STARTED=0
-    UPGRADE_STAGE='檢查升級前置'
-    upgrade_site "$1"
-    ;;
   activate-target)
     [ "$#" -le 1 ] || { echo 'activate-target 參數無效' >&2; exit 2; }
     allow_reset=0
@@ -545,75 +396,39 @@ case "$COMMAND" in
       export INSPECTFLOW_RESTORE_TARGET INSPECTFLOW_RESTORE_BACKUPS
       export INSPECTFLOW_RESTORE_TEMP INSPECTFLOW_RESTORE_TOOL_IMAGE
       export INSPECTFLOW_SELINUX RESTORE_ALLOW
-      load_upgrade_save || exit 1
+      load_upgrade_save
     fi
     verify_runtime normal
     echo '目前 Compose image、執行中 app、mount 與 health 已核對。'
     ;;
   rollback)
-    [ "$#" -le 1 ] || { echo 'rollback 參數無效' >&2; exit 2; }
-    confirm_return=0
-    if [ "$#" -eq 1 ]; then
-      [ "$1" = --confirm-return ] || {
-        echo '未知 rollback 選項' >&2
-        exit 2
-      }
-      confirm_return=1
-    fi
-    ROLLBACK_STAGE='載入 SAVE'
-    trap rollback_failure ERR
-    load_upgrade_save
+    [ "$#" -eq 0 ] || { echo 'rollback 不接受其他參數' >&2; exit 2; }
     state_path="$(restore_state_path "$PROJECT_DIR")"
-    if [ -e "$state_path" ] || [ -L "$state_path" ]; then
-      restore_state_load "$state_path"
-      export INSPECTFLOW_RESTORE_TARGET INSPECTFLOW_RESTORE_BACKUPS
-      export INSPECTFLOW_RESTORE_TEMP INSPECTFLOW_RESTORE_TOOL_IMAGE
-      export INSPECTFLOW_SELINUX RESTORE_ALLOW
-      load_upgrade_save
-      case "$RESTORE_PURPOSE" in
-        upgrade-copy) rollback_copy ;;
-        upgrade-return) rollback_return ;;
-        *) echo '目前 state 不支援升級回退' >&2; exit 2 ;;
-      esac
-    else
-      ROLLBACK_STAGE='停止目前專案'
-      normal down
-      ROLLBACK_STAGE='選擇升級前備份'
-      current_ref="$(normal config --images | sort -u)"
-      printf '%s\n' "$current_ref" | \
-        grep -Eq '^.+@sha256:[0-9a-f]{64}$' || {
-          echo '目前部署不是單一完整 digest，停止回退' >&2
-          exit 1
-        }
-      if [ "$confirm_return" -eq 1 ]; then
-        echo '非互動回退已明示；仍需依提示確認 SAVE 名稱。'
-        printf '%s\n' "$SAVED_BACKUP_NAME" | \
-          bash "$SCRIPT_DIR/select-restore.sh" \
-            --project-dir "$PROJECT_DIR" --new \
-            --upgrade-return "$current_ref"
-      else
-        bash "$SCRIPT_DIR/select-restore.sh" \
-          --project-dir "$PROJECT_DIR" --new \
-          --upgrade-return "$current_ref"
-      fi
-      restore_state_load "$state_path"
-      export INSPECTFLOW_RESTORE_TARGET INSPECTFLOW_RESTORE_BACKUPS
-      export INSPECTFLOW_RESTORE_TEMP INSPECTFLOW_RESTORE_TOOL_IMAGE
-      export INSPECTFLOW_SELINUX RESTORE_ALLOW
-      load_upgrade_save
-      [ "$RESTORE_PURPOSE" = upgrade-return ] || {
-        echo '新選擇不是 upgrade-return，停止回退' >&2
-        exit 1
-      }
-      rollback_return
+    if [ ! -f "$state_path" ] || [ -L "$state_path" ]; then
+      echo '尚未建立複本，請用 backup-before-upgrade.sh --resume' >&2
+      printf 'bash %q --resume --project-dir %q\n' \
+        "$SCRIPT_DIR/backup-before-upgrade.sh" "$PROJECT_DIR" >&2
+      exit 2
     fi
-    trap - ERR
+    restore_state_load "$state_path"
+    if [ "$RESTORE_PURPOSE" != upgrade-copy ] || \
+      [ "$RESTORE_STAGE" != complete ]; then
+      echo '尚未建立完整複本，請用 backup-before-upgrade.sh --resume' >&2
+      printf 'bash %q --resume --project-dir %q\n' \
+        "$SCRIPT_DIR/backup-before-upgrade.sh" "$PROJECT_DIR" >&2
+      exit 2
+    fi
+    export INSPECTFLOW_RESTORE_TARGET INSPECTFLOW_RESTORE_BACKUPS
+    export INSPECTFLOW_RESTORE_TEMP INSPECTFLOW_RESTORE_TOOL_IMAGE
+    export INSPECTFLOW_SELINUX RESTORE_ALLOW
+    RECOVERY_ACTION=rollback
+    rollback_copy
     ;;
   *)
     printf '用法：%s baseline | prepare-copy FULL_REF [--allow-domain-reset]\n' \
       "${0##*/}" >&2
-    printf '  upgrade FULL_REF | activate-target [--allow-domain-reset]\n' >&2
-    printf '  verify | rollback [--confirm-return]\n' >&2
+    printf '  activate-target [--allow-domain-reset]\n' >&2
+    printf '  verify | rollback\n' >&2
     exit 2
     ;;
 esac

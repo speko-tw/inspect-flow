@@ -482,6 +482,11 @@ class Runner:
         self.host_port = host_port
         self.old_tree = self.temp / "previous"
         self.deploy_dir = self.temp / "deployment"
+        self.save_root = Path("/var/lib/inspectflow/config-backups")
+        self.save_pointer = Path.home() / ".inspectflow-upgrade-save-path"
+        self.saved_deployments: list[Path] = []
+        self.saved_recovery_dirs: list[Path] = []
+        self.save_root_created = False
         self.proxy_container = f"{self.project}-proxy"
         self.registry_container = f"{self.project}-registry"
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
@@ -801,12 +806,6 @@ class Runner:
         }
         environment.update(
             {
-                "INSPECTFLOW_UPGRADE_SAVE_PATH_FILE": str(
-                    self.deploy_dir / ".inspectflow-save-pointer"
-                ),
-                "INSPECTFLOW_UPGRADE_SAVE_ROOT": str(
-                    self.deploy_dir / "saves"
-                ),
                 "INSPECTFLOW_NGINX_CONTAINER": self.proxy_container,
                 "INSPECTFLOW_NGINX_CONFIG_PATH": str(
                     self.deploy_dir / "proxy.conf"
@@ -1002,8 +1001,8 @@ class Runner:
         if bind_source != expected_root:
             raise RuntimeError("選擇前診斷拒絕非本次 /backups bind")
         deployment_save = save_dir.resolve()
-        if self.deploy_dir.resolve() not in deployment_save.parents:
-            raise RuntimeError("設定 SAVE 路徑離開本次隔離部署目錄")
+        if deployment_save.parent != self.save_root.resolve():
+            raise RuntimeError("設定 SAVE 路徑離開本次 SAVE 根目錄")
         if not re.fullmatch(
             r"inspectflow-backup-[0-9]{8}T[0-9]{6}Z(-keep)?", save_name
         ):
@@ -1106,6 +1105,96 @@ print(json.dumps(item, sort_keys=True))
             json.dumps(safe_metadata, ensure_ascii=False, indent=2) + "\n"
         )
         metadata_path.chmod(0o600)
+
+    def remember_deployment_save(self) -> tuple[Path, str]:
+        """核對預設 SAVE 的擁有權，只登記本輪公開命令產生的快照。"""
+        save_dir = Path(self.save_pointer.read_text().strip()).resolve()
+        if save_dir.parent != self.save_root.resolve():
+            raise RuntimeError("SAVE 指標離開預設根目錄")
+        for path in (self.save_root, save_dir):
+            info = path.lstat()
+            if (
+                not stat.S_ISDIR(info.st_mode)
+                or info.st_uid != os.getuid()
+                or stat.S_IMODE(info.st_mode) != 0o700
+            ):
+                raise RuntimeError("預設 SAVE 非目前非 root 操作者的私有目錄")
+        self.saved_deployments.append(save_dir)
+        state = self.deploy_dir / ".inspectflow-upgrade-recovery.env"
+        overrides = [
+            line.partition("=")[2]
+            for line in state.read_text().splitlines()
+            if line.startswith("RECOVERY_OVERRIDE=")
+        ]
+        if len(overrides) != 1:
+            raise RuntimeError("復原狀態缺少唯一 override")
+        recovery = Path(overrides[0]).parent
+        if recovery.parent != self.save_root or not recovery.name.startswith(
+            ".inspectflow-recovery."
+        ):
+            raise RuntimeError("復原狀態離開預設 SAVE 根目錄")
+        self.saved_recovery_dirs.append(recovery)
+        self.summary.append("預設 SAVE 路徑、操作者 UID 與 0700 權限 PASS")
+        return save_dir, (save_dir / "upgrade-backup-name").read_text().strip()
+
+    def clean_deployment_saves(self) -> None:
+        """只清本輪登記的 SAVE 與指標，不接管既有主機備份。"""
+        owned_values = {str(path) for path in self.saved_deployments}
+        if not owned_values:
+            return
+        pointers = [self.save_pointer]
+        pointers.extend(
+            self.save_pointer.parent.glob(
+                self.save_pointer.name + ".previous.*"
+            )
+        )
+        for pointer in pointers:
+            if (
+                pointer.is_file()
+                and not pointer.is_symlink()
+                and pointer.read_text().strip() in owned_values
+            ):
+                pointer.unlink()
+        for path in self.saved_deployments + self.saved_recovery_dirs:
+            if not path.exists():
+                continue
+            if (
+                path.parent != self.save_root
+                or path.is_symlink()
+                or path.lstat().st_uid != os.getuid()
+            ):
+                raise RuntimeError("拒絕清理非本輪 SAVE 子目錄")
+            shutil.rmtree(path)
+        if self.save_root_created:
+            self.save_root.rmdir()
+
+    def failure_path(self, kind: str) -> str:
+        """只在測試 child 的 PATH 注入失敗，不修改產品或 Docker 設定。"""
+        if kind not in {"baseline", "migration"}:
+            raise ValueError("未知的部署故障注入")
+        docker = shutil.which("docker")
+        if docker is None:
+            raise RuntimeError("故障注入找不到真正 Docker")
+        directory = self.temp / ("fault-" + kind)
+        directory.mkdir(mode=0o700, exist_ok=True)
+        wrapper = directory / "docker"
+        wrapper.write_text(
+            "#!/usr/bin/env python3\n"
+            "import os, sys\n"
+            "args = sys.argv[1:]\n"
+            f"kind = {kind!r}\n"
+            "if kind == 'baseline' and 'app.cli.integrity_report' in args:\n"
+            "    print('{interrupted baseline')\n"
+            "    raise SystemExit(73)\n"
+            "if kind == 'migration' and 'run' in args "
+            "and args[-1] == 'migrate':\n"
+            "    print('injected migration exit', file=sys.stderr,"
+            " flush=True)\n"
+            "    args[-1:-1] = ['--entrypoint', '/bin/false']\n"
+            f"os.execv({docker!r}, [{docker!r}, *args])\n"
+        )
+        wrapper.chmod(0o700)
+        return str(directory) + os.pathsep + os.environ.get("PATH", "")
 
     def start_registry_fixture(self) -> None:
         """以固定 digest 啟動只供本次 candidate push 使用的 registry。"""
@@ -1264,19 +1353,23 @@ print(json.dumps(item, sort_keys=True))
         input_text: str | None = None,
         check: bool = True,
         timeout: int = 180,
+        fault: str | None = None,
     ) -> subprocess.CompletedProcess:
         """以公開 Bash 入口執行部署腳本並記錄脫敏結果。"""
         remaining = max(1, int(self.deadline - time.monotonic()))
         if remaining <= 1:
             raise TimeoutError("升級測試超過 720 秒")
         args = ["bash", str(ROOT / "scripts/deploy" / script), *arguments]
+        environment = self.deploy_environment()
+        if fault is not None:
+            environment["PATH"] = self.failure_path(fault)
         result = subprocess.run(
             args,
             cwd=ROOT,
             input=input_text,
             text=True,
             capture_output=True,
-            env=self.deploy_environment(),
+            env=environment,
             timeout=min(timeout, remaining),
             check=False,
         )
@@ -1464,6 +1557,9 @@ print(json.dumps(item, sort_keys=True))
                 probe.bind(("127.0.0.1", self.host_port))
             except OSError as error:
                 raise RuntimeError("指定的 loopback 主機埠已被占用") from error
+        if os.geteuid() == 0 or self.save_pointer.exists():
+            raise RuntimeError("需非 root 操作者與未被占用的預設 SAVE 指標")
+        self.save_root_created = not self.save_root.exists()
         self.run(["docker", "info", "--format", "{{.ServerVersion}}"])
         # 先以成功的 Docker 查詢確認空輸出有效；既有資源一律不接管。
         for kind in ("container", "volume", "network"):
@@ -1640,13 +1736,7 @@ print(json.dumps(item, sort_keys=True))
             "--ack-no-session",
             timeout=240,
         )
-        save_record = self.deploy_dir / ".inspectflow-save-pointer"
-        if not save_record.is_file():
-            raise RuntimeError("備份 CLI 未建立 SAVE 指標")
-        save_dir = Path(save_record.read_text().strip()).resolve()
-        if self.deploy_dir.resolve() not in save_dir.parents:
-            raise RuntimeError("SAVE 指標離開本次隔離部署目錄")
-        save_name = (save_dir / "upgrade-backup-name").read_text().strip()
+        save_dir, save_name = self.remember_deployment_save()
         verify_saved_deploy_scripts(save_dir, ROOT / "scripts/deploy")
         if self.compose(old, "ps", "-q", "app").stdout.strip():
             raise RuntimeError("成功備份後舊 app 仍在執行")
@@ -1678,6 +1768,38 @@ print(json.dumps(item, sort_keys=True))
             f"檔案引用={before['references']['checked']}"
         )
         require_baseline(before, baseline)
+        self.stage = "baseline 失敗必須保留原檔且能 resume"
+        failed_baseline = self.deploy_script(
+            "upgrade-site.sh",
+            "baseline",
+            "--project-dir",
+            str(self.deploy_dir),
+            fault="baseline",
+            check=False,
+        )
+        if (
+            failed_baseline.returncode == 0
+            or "--resume" not in failed_baseline.stderr
+            or (self.deploy_dir / "baseline.json").exists()
+        ):
+            raise RuntimeError("baseline 注入未失敗、留空檔或缺少恢復指令")
+        self.deploy_script(
+            "backup-before-upgrade.sh",
+            "--resume",
+            "--project-dir",
+            str(self.deploy_dir),
+        )
+        self.verify_running_image(old)
+        self.deploy_script(
+            "backup-before-upgrade.sh",
+            "--project-dir",
+            str(self.deploy_dir),
+            "--ack-no-session",
+            timeout=240,
+        )
+        save_dir, save_name = self.remember_deployment_save()
+        verify_saved_deploy_scripts(save_dir, ROOT / "scripts/deploy")
+        self.summary.append("baseline 注入失敗後 --resume 恢復原站 PASS")
         # 手冊 §5.1 要先用公開命令保存基準，再選複本與驗明示同意。
         self.stage = "公開 CLI 保存停機基準"
         self.deploy_script(
@@ -1731,6 +1853,68 @@ print(json.dumps(item, sort_keys=True))
         self.summary.append(
             "prepare-copy 缺少明示同意時 exit 2，既有 override bytes 未變"
         )
+        self.stage = "migration 失敗必須拒絕 resume 並能 rollback"
+        failed_migration = self.deploy_script(
+            "upgrade-site.sh",
+            "prepare-copy",
+            target_ref,
+            "--allow-domain-reset",
+            "--project-dir",
+            str(self.deploy_dir),
+            fault="migration",
+            check=False,
+            timeout=240,
+        )
+        if (
+            failed_migration.returncode == 0
+            or "injected migration exit" not in failed_migration.stderr
+            or "rollback" not in failed_migration.stderr
+        ):
+            raise RuntimeError("migration 注入失敗未觸發 ERR 或 rollback 指令")
+        refused_resume = self.deploy_script(
+            "backup-before-upgrade.sh",
+            "--resume",
+            "--project-dir",
+            str(self.deploy_dir),
+            check=False,
+        )
+        if refused_resume.returncode != 2 or "rollback" not in (
+            refused_resume.stdout + refused_resume.stderr
+        ):
+            raise RuntimeError("migration 開始後仍容許 --resume")
+        self.deploy_script(
+            "return-to-old-site.sh",
+            "--project-dir",
+            str(self.deploy_dir),
+            timeout=240,
+        )
+        self.verify_running_image(old)
+        self.summary.append("migration 注入失敗後 rollback 比對 baseline PASS")
+        self.deploy_script(
+            "backup-before-upgrade.sh",
+            "--project-dir",
+            str(self.deploy_dir),
+            "--ack-no-session",
+            timeout=240,
+        )
+        save_dir, save_name = self.remember_deployment_save()
+        verify_saved_deploy_scripts(save_dir, ROOT / "scripts/deploy")
+        self.deploy_script(
+            "upgrade-site.sh",
+            "baseline",
+            "--project-dir",
+            str(self.deploy_dir),
+        )
+        self.deploy_script(
+            "select-restore.sh",
+            "--new",
+            "--upgrade-copy",
+            target_ref,
+            "--project-dir",
+            str(self.deploy_dir),
+            input_text=f"{save_name}\n{save_name}\n",
+            timeout=180,
+        )
         self.deploy_script(
             "upgrade-site.sh",
             "prepare-copy",
@@ -1750,7 +1934,8 @@ print(json.dumps(item, sort_keys=True))
             timeout=120,
         )
         self.deploy_script(
-            "return-to-old-site.sh",
+            "upgrade-site.sh",
+            "rollback",
             "--project-dir",
             str(self.deploy_dir),
             timeout=240,
@@ -2227,6 +2412,11 @@ print(json.dumps(item, sort_keys=True))
                 RuntimeError,
                 subprocess.SubprocessError,
             ) as error:
+                cleanup_errors.append(str(error))
+        if not cleanup_errors:
+            try:
+                self.clean_deployment_saves()
+            except (OSError, RuntimeError) as error:
                 cleanup_errors.append(str(error))
         if self.uid999_temp_may_exist and not cleanup_errors:
             try:

@@ -4,9 +4,11 @@
 
 安裝 [Docker Engine](https://docs.docker.com/engine/install/) 與 **[Docker Compose plugin 2.20.0](https://github.com/docker/compose/releases/tag/v2.20.0) 或更新版本**（本文使用 `up --wait --wait-timeout`；舊版須先升級）。執行者須在 docker 群組，或在本文所有 docker 指令前加 sudo。docker 群組具有主機管理權限。
 
+主機另須有 `jq`、`python3`、`sha256sum`、`curl` 與 `tar`；部署腳本會在停站前檢查維護所需工具，缺少就停止。以一般維護帳號執行，並具備必要的 sudo 權限。
+
 ## 1. 取得同版設定
 
-正式部署與下列升級／還原流程使用同一個穩定版 tag。選定 `v0.X.Y` 後，`compose.yaml`、範例設定與映像都取自該 tag；image tag 是去掉開頭 `v` 的 `0.X.Y`。手動測試建置（例如 `pilot-test`）沒有穩定版 Release 部署腳本資產，不用於本文件的正式升級流程。不得以 `main` 或另一版本的檔案替代缺少的資產。
+本文之後所有 `v0.X.Y` 都代表本次要安裝或升級的目標穩定版。部署腳本、Compose 與該版資產使用同一個 tag。選定 `v0.X.Y` 後，`compose.yaml`、範例設定與映像都取自該 tag；image tag 是去掉開頭 `v` 的 `0.X.Y`。手動測試建置（例如 `pilot-test`）沒有穩定版 Release 部署腳本資產，不用於本文件的正式升級流程。不得以 `main` 或另一版本的檔案替代缺少的資產。
 
 在專用目錄下載 tag 內的 Compose 與範例設定，再從同一 tag 的 GitHub Release「Assets」下載部署腳本壓縮檔與校驗檔：
 
@@ -45,7 +47,7 @@ cd inspectflow
 - `INSPECTFLOW_HOST_PORT=8080`、`INSPECTFLOW_BIND_ADDRESS=127.0.0.1`：主機 `127.0.0.1:8080` 對應容器 `8000`。Docker 發布的 port 會繞過 ufw，因此建議只綁 loopback。Nginx 在另一台主機時，才綁指定內網位址，並在網路層限制來源。
 - `INSPECTFLOW_BASE_PATH=`：根目錄留空；子路徑填 `/inspectflow`，無結尾斜線。只接受英數字、底線、連字號的路徑片段。
 - `INSPECTFLOW_ENABLE_API_DOCS=false`：正式環境預設關閉 `/docs`、`/redoc` 與 `/openapi.json`；只有維護時需要時才設為 `true`，並限制存取來源。
-- 資料路徑先留空，使用固定具名 volumes `inspectflow-data`、`inspectflow-uploads`。不用 Python 3。
+- 資料路徑先留空，使用固定具名 volumes `inspectflow-data`、`inspectflow-uploads`。服務執行於容器；主機維護指令仍需上述 Python 3 與 jq。
 
 只支援部署範本列出的調校變數；Compose 明列轉送項目，不整份載入 `.env`。登入驗證採 DB 內的 opaque token hash，不需要 SECRET_KEY。登入 cookie 永遠是 Secure、HttpOnly、SameSite Strict、`__Host-`，無關閉設定。
 
@@ -336,6 +338,34 @@ exec docker compose exec -T app python -m app.cli.backup --output /backups \
 0 */4 * * 0   /opt/inspectflow/online-backup.sh --keep 42 --full
 ```
 
+### 升級前先下載並驗證目標版工具（尚未停站）
+
+v0.7.x 既有站第一次升級，也先在實際部署目錄執行本段。將 `v0.X.Y` 換成目標 tag；下載與驗證成功前不要停站。本段只建立工具與待合併設定副本，不會覆蓋原站 Compose 或 `.env`。
+
+```sh
+(
+  set -eu
+  SOURCE_REF='v0.X.Y'
+  SOURCE="https://raw.githubusercontent.com/speko-tw/inspect-flow/$SOURCE_REF"
+  RELEASE="https://github.com/speko-tw/inspect-flow/releases/download/$SOURCE_REF"
+  STAGE="$(mktemp -d ".upgrade-$SOURCE_REF.XXXXXXXX")"
+  curl -fL "$SOURCE/compose.yaml" -o "$STAGE/compose.yaml"
+  curl -fL "$SOURCE/deploy/.env.example" -o "$STAGE/.env.example"
+  curl -fL "$RELEASE/deploy-scripts.tar.gz" \
+    -o "$STAGE/deploy-scripts.tar.gz"
+  curl -fL "$RELEASE/deploy-scripts.tar.gz.sha256" \
+    -o "$STAGE/deploy-scripts.tar.gz.sha256"
+  (cd "$STAGE" && sha256sum -c deploy-scripts.tar.gz.sha256)
+  sudo install -d -m 755 "/opt/inspectflow-tools/$SOURCE_REF"
+  sudo tar -xzf "$STAGE/deploy-scripts.tar.gz" \
+    -C "/opt/inspectflow-tools/$SOURCE_REF"
+  sudo install -m 644 "$STAGE/compose.yaml" "$STAGE/.env.example" \
+    "/opt/inspectflow-tools/$SOURCE_REF/"
+)
+```
+
+成功徵象：checksum 顯示 `OK`，工具、目標 Compose 與 `.env.example` 都在 `/opt/inspectflow-tools/v0.X.Y/`。失敗時原站仍在線；修正下載或校驗問題後重跑本段，禁止改用 `main` 或其他 tag 補檔。**此時不要合併目標 Compose，先做 4.2 保存原部署。**
+
 ### 4.2 停機備份（升級前專用）
 
 升級前必須先取得帶 manifest 與逐檔 SHA-256 的線上備份，並保存部署設定副本。舊版停機 tar 沒有還原 CLI 要求的 manifest 與逐檔校驗資料，不可用於 4.5。
@@ -348,17 +378,17 @@ exec docker compose exec -T app python -m app.cli.backup --output /backups \
 bash /opt/inspectflow-tools/v0.X.Y/scripts/deploy/backup-before-upgrade.sh --project-dir /opt/inspectflow
 ```
 
-若目前沒有 tmux 或 screen，腳本會要求輸入 `continue` 確認 SSH 中斷風險；只有已接受風險時才在同一命令加 `--ack-no-session`。腳本檢查與備份設定、停站、寫入 `-keep` 備份及 SAVE，成功時列出備份名稱與版本，並顯示後續 4.5 選擇命令。站台在此步成功後保持停機。
+若目前沒有 tmux 或 screen，腳本會要求輸入 `continue` 確認 SSH 中斷風險；只有已接受風險時才在同一命令加 `--ack-no-session`。腳本檢查與備份設定、停站、寫入 `-keep` 備份及 SAVE，成功時列出備份名稱與版本，並顯示下一步 `upgrade-site.sh baseline` 命令。站台在此步成功後保持停機。
 
 **成功**：確認輸出為成功並記下完整備份 NAME 與版本；再依 4.3 核對備份。SAVE 已保存舊版完整 image digest 與部署設定，供取消升級或 4.5／5 的回退使用。
 
-**失敗**：停止後續流程，不要手動刪除備份、SAVE 或 recovery state。先依錯誤訊息與 `docker compose ps -a` 確認服務狀態。若停機備份已成功、尚未開始 migration，且要取消升級，可執行：
+**失敗**：停止後續流程，不要手動刪除備份、SAVE 或 recovery state。先依錯誤訊息與 `docker compose ps -a` 確認服務狀態。若停機備份已成功、尚未開始 prepare-copy，且要取消升級，可執行：
 
 ```sh
 bash /opt/inspectflow-tools/v0.X.Y/scripts/deploy/backup-before-upgrade.sh --project-dir /opt/inspectflow --resume
 ```
 
-`--resume` 會以 SAVE 中原 image digest 重開原部署並檢查 health 與 API；它不是續跑或重做備份。只有備份完成且 migration 尚未開始時才能用。migration 已開始或資料庫已升級時，必須依 5 的 `rollback` 將升級前備份還原到新 target；不得只切回舊 image 連到升級後資料庫。
+`--resume` 會以 SAVE 中原 image digest 重開原部署並檢查 health 與 API；它不是續跑或重做備份。只有備份完成且 prepare-copy 尚未開始時才能用。prepare-copy 開始後，依 5.1 的 `rollback` 還原 SAVE 中原部署並切回未修改的原資料；不得只切回舊 image 連到已升級 target。
 
 **SAVE 位置與內容**：SAVE 在產品資料與線上備份目錄之外，只有維護者可讀。SAVE 內保存 `.env`、Compose 檔與原順序、`config/`、Nginx 設定、備份 NAME／版本、完整 image digest，以及實際使用的五支部署腳本：`scripts/deploy/restore-functions.sh`、`backup-before-upgrade.sh`、`select-restore.sh`、`return-to-old-site.sh`、`upgrade-site.sh`。腳本副本權限為 0600，且所有 SAVE 檔案都列在 `SHA256SUMS`；指標與其他檔案權限為 0600，SAVE 目錄為 0700。不要用 `cat`、`env`、`docker compose config` 或 `set -x` 輸出 `.env`。
 
@@ -369,7 +399,7 @@ bash /opt/inspectflow-tools/v0.X.Y/scripts/deploy/backup-before-upgrade.sh --pro
 | Nginx 設定來源 | `/etc/nginx/conf.d/inspectflow.conf`；非預設 host 路徑用 `INSPECTFLOW_NGINX_CONFIG_PATH`；容器 proxy 另指定 `INSPECTFLOW_NGINX_CONTAINER` | 腳本驗證實際 mount source 並執行 `nginx -t`；路徑不同先以 `sudo nginx -T` 查實際 include |
 | 資料備份根目錄 | 由部署的 app `/backups` bind mount 取得 | 保存 manifest、database、uploads 與 `SHA256SUMS` |
 
-本機隔離演練的 SAVE 設定不寫入產品 `.env`。正式 SAVE 路徑需要 sudo；手動指定的演練目錄必須是獨立、可寫且不在資料或備份目錄中的位置。若 proxy 服務在容器內，該容器必須將實際 Nginx 設定 bind mount 到 `/etc/nginx/conf.d/inspectflow.conf`；TLS 設定要由實際 proxy 容器驗證，不可用不含憑證的範例取代。
+本機隔離演練的 SAVE 設定不寫入產品 `.env`。預設 SAVE 根目錄不存在時，腳本以 sudo 建立、設目前維護者為擁有者及權限 0700，後續 SAVE 讀寫不提權。既有根目錄不可寫或擁有者不同時，會在停站前停止；照輸出的一行 chown／chmod 指令修復後重跑。特殊演練目錄也須獨立、由維護者擁有，且不在資料或備份目錄內。若 proxy 服務在容器內，該容器必須將實際 Nginx 設定 bind mount 到 `/etc/nginx/conf.d/inspectflow.conf`；TLS 設定要由實際 proxy 容器驗證，不可用不含憑證的範例取代。
 
 ### 4.3 驗證資料完整性（唯讀報告）
 
@@ -419,17 +449,22 @@ docker compose exec -T app python -m app.cli.integrity_report --backup /backups/
 
 **支援範圍**：只支援 Linux 上 file-backed SQLite 的整組資料庫與 `/uploads` 還原；不支援 PostgreSQL。目標必須是新的 host bind 子目錄，不能直接用掛載根目錄（例如 `/uploads`）。原部署使用 named volumes 時，保留整組原卷；不得搬動 Docker 內部目錄或執行 `docker compose down -v`。原本使用 bind mounts 時，也要先掛載共同父目錄，再讓 CLI 操作其中的新子目錄。正常服務仍維持 UID/GID 999、`read_only` 與 `cap_drop: ALL`。
 
-此流程只用第 1 節同一版本的已驗證部署腳本與備份；維護時保留所有 Compose override 的原順序。正式機只在核准維護時段操作並先開維護頁。演練使用獨立 Compose project、全新資料目錄與隔離 DEMO 資料，不連正式資料；開始前確認 host ports 沒有與其他服務衝突。
+此流程使用停機前已驗證的目標版部署腳本，並依 manifest 配對備份與 image；維護時保留所有 Compose override 的原順序。正式機只在核准維護時段操作並先開維護頁。演練使用獨立 Compose project、全新資料目錄與隔離 DEMO 資料，不連正式資料；開始前確認 host ports 沒有與其他服務衝突。
 
 | 用途 | 備份與 image 來源 | 使用時機 |
 |---|---|---|
-| `upgrade-return` | 必須有 4.2 SAVE；只使用 SAVE 記錄的完整 NAME、版本與原 image digest | 升級前檢查舊版備份，或在升級流程內還原回退資料。migration 開始後不可用 `--resume`，要用第 5 節 `rollback` |
 | `upgrade-copy` | 必須有 4.2 SAVE，並以第 5.1 選定的新 image 完整 digest 作 restore tool | 把升級前備份還原到新 target，供資料複本升級；原 named volumes 或原資料夾保留不動 |
 | `other` | 不需要 SAVE；操作者從清單選完整 NAME，確認顯示的時間與版本，再提供可用工具 image 的完整 digest | 一般還原或異地備份還原；不會自動選最新備份，也不表示新 target 已切成正式站台 |
 
 **執行**：先確認備份根目錄對目前維護帳號可讀。升級用途會從 SAVE 讀取備份 NAME；`other` 會列出所有有效備份（含 `-keep`），由操作者輸入完整 NAME，並再次確認清單顯示的建立時間與版本。不得只憑排序選最新項目。工具 image 一律使用完整 `@sha256:` digest；較舊備份若沒有還原 CLI，須用含還原 CLI 的較新工具 image。selector 會依用途、備份版本與工具 image 決定是否讓容器內還原 CLI 讀舊格式；操作者不手動提供 `--allow-upgrade`。資料仍是舊版，後續 migration 必須依各中間版本的 `release.json` 順序執行。
 
-若 SAVE 或備份檔案／目錄需要管理員權限，腳本只用 `sudo -n` 讀取，不會等待密碼輸入。開始維護前先執行 `sudo -v`；若命令仍失敗，核對 SAVE 記錄的備份路徑與檔案是否存在，保留原檔停止，不要刪改 SAVE。
+SAVE 由目前維護者擁有，不以 sudo 讀寫。若資料備份檔案／目錄需要管理員權限，腳本只用 `sudo -n` 讀取，不會等待密碼輸入。開始維護前先執行 `sudo -v`；若命令仍失敗，核對 SAVE 記錄的備份路徑與檔案是否存在，保留原檔停止，不要刪改 SAVE。
+
+先將以下路徑改為 Compose `app` 的 `/backups` 實際主機絕對路徑；未設定時腳本會停止，且不建立 target／tmp：
+
+```sh
+export INSPECTFLOW_RESTORE_BACKUPS='/opt/inspectflow/online-backups'
+```
 
 在部署目錄執行以下單行命令建立新 target 並開始互動選擇：
 
@@ -466,71 +501,33 @@ migration 已開始或資料庫已升級時，按第 5 節 `rollback` 還原到�
 3. **依序核對版本鏈**：下載每一個中間版與目標版的 `release.json`。前一版 `alembic.head` 必須等於下一版 `alembic.previous_head`；目前 revision 必須接上第一版。逐版檢查 migration 宣告、`tables.new`、`tables.removed` 與 `tables.may_change_rows`。缺一版、版本鏈不連續或資料筆數差異無法解釋就停下，不可跳版。
 4. **保護部署設定**：`compose.yaml`、`.env`、`config/`、Logo 與 Nginx 設定都先留在 SAVE；只從目標版 tag 取新版 `compose.yaml`，逐項合併新增 `.env.example` 設定，不覆蓋自己的 `.env`。Nginx 安全標頭與網域、憑證路徑、代理位址要保留，`nginx -t` 通過後才能 reload。
 
-### 取得目標版部署檔
+### 合併目標版部署設定
 
-完成 4.2 SAVE 後，在部署目錄選定目標穩定版 tag；將 `SOURCE_REF` 換成該 tag。以下命令把該 tag 的 Compose、`.env.example` 與 Release 部署腳本資產下載到新的 staging 目錄，先驗證 tar SHA-256，再解開同版工具；不會覆寫正式 `.env` 或原 Compose：
-
-```sh
-(
-  set -eu
-  SOURCE_REF='v0.X.Y'
-  SOURCE="https://raw.githubusercontent.com/speko-tw/inspect-flow/$SOURCE_REF"
-  RELEASE="https://github.com/speko-tw/inspect-flow/releases/download/$SOURCE_REF"
-  STAGE="$(mktemp -d ".upgrade-$SOURCE_REF.XXXXXXXX")"
-  curl -fL "$SOURCE/compose.yaml" -o "$STAGE/compose.yaml"
-  curl -fL "$SOURCE/deploy/.env.example" -o "$STAGE/.env.example"
-  curl -fL "$RELEASE/deploy-scripts.tar.gz" \
-    -o "$STAGE/deploy-scripts.tar.gz"
-  curl -fL "$RELEASE/deploy-scripts.tar.gz.sha256" \
-    -o "$STAGE/deploy-scripts.tar.gz.sha256"
-  (cd "$STAGE" && sha256sum -c deploy-scripts.tar.gz.sha256)
-  sudo install -d -m 755 "/opt/inspectflow-tools/$SOURCE_REF"
-  sudo tar -xzf "$STAGE/deploy-scripts.tar.gz" \
-    -C "/opt/inspectflow-tools/$SOURCE_REF"
-)
-```
-
-成功徵象：檔案都來自同一 tag，`sha256sum -c` 顯示 `OK`，工具在版本化目錄中。依 SAVE 記錄的 Compose 路徑與 override 順序，先檢閱 staging 版，再把它合併到實際部署的 base Compose；保留其他 override，不改 `.env`。合併後檢查有效 Compose：
+完成 4.2 SAVE 後，檢閱先前下載的 `/opt/inspectflow-tools/v0.X.Y/compose.yaml` 與 `.env.example`，逐項合併到實際部署檔；保留 SAVE 記錄的 override 順序、自己的 `.env`、Nginx 網域與憑證。不要直接覆寫 `.env`。
 
 ```sh
 docker compose config --quiet
 ```
 
-失敗、Release 缺少任一 bundle 資產、checksum 不符或有效設定錯誤時就停止，不得開始升級。保留 SAVE 與原 Compose；若在 migration 開始前放棄，依 4.2 `--resume` 恢復原站。不可改用 `main` 或其他 tag 補檔，也不可把 `.env.example` 下載到或覆寫 `.env`。
+成功徵象：有效 Compose 可解析、三服務使用本次目標 image 與原資料掛載。失敗或放棄時，原站尚未升級，執行：
+
+```sh
+bash /opt/inspectflow-tools/v0.X.Y/scripts/deploy/backup-before-upgrade.sh --resume --project-dir /opt/inspectflow
+```
 
 **v0.8.0 領域資料重設**：M1、M2 先檢查 24 張資料表；明確允許時，清空 16 張任務領域表與 8 張報告領域表。帳號、公司、專案、專案成員與設定、檢查表與範本、報告樣板及版本租約、稽核、報告編號 sequence、郵件認證資料保留。已辨認的報告編號高水位先合併後才清空系列；配號避免重用已辨認的編號，但可能跳號。Storage 檔案不由 migration 刪除；被清除的資料列與舊關聯不再保證可用。從更早版本直升時，前序 migration 可能已先套用，不能保證整個升級流程沒有任何資料變更。
 
 **v0.8.0 必須使用 5.1 的複本升級**，不能在舊資料上直接 `up`，也不支援 migration 降版。migration guard 擋下時不要照錯誤訊息重跑；保留目前 revision、備份、SAVE 與舊資料，先查明原因。更早版本的前序 migration 可能已套用，不能保證整個流程完全沒有資料變更。舊版 image 不可連到已升級的資料庫。
 
-一般原地升級只需完成 4.2 SAVE，不需要預先建立 `upgrade-return` target；從所選 Release 取完整 digest 後執行：
-
-```sh
-bash /opt/inspectflow-tools/v0.X.Y/scripts/deploy/upgrade-site.sh upgrade FULL_REF --project-dir /opt/inspectflow
-```
-
-成功徵象：命令 exit 0、目標 digest 與 health/API/完整性檢查都通過。若 migration 已開始後失敗，維持停機並執行第 5 節 rollback；不可用 `--resume` 或只改 image tag 把舊 image 接到升級後資料庫。涉及 v0.8.0 領域重設時，這個一般入口會拒絕並指向 5.1；不可加旗標繞過複本政策。
+**所有版本都只走 5.1 資料複本升級**，小版本也相同。
 
 **較早版本的特殊注意事項**：升到 v0.7.6 前，先在隔離複本演練 [權限切換](permission-cutover.md)，由負責人確認逐人清單，再於正式機備份後執行與比對；不要直接套用通用升級。v0.7.7 的 migration 依序為 `b1212a1e0003`、`b1108a1e0001`、`b0907a1e0001`、`b1223a0922001`、`c905a1e00001`、`d8f914a7c201`；從 v0.7.6 開始逐版核對，不可跳過。升級前以 v0.7.6 產生、尚未核發的預覽必須在新版重新產生，已核發報告與正式檔不受影響。新版 image base 已更新，照目標 tag／digest pull 即可。
 
 **容量與報告限制**：一份報告建議不超過約 40 張照片；兩位使用者同時各產生 60 張照片報告時，app 記憶體尖峰約 2 GB。PDF 轉檔逾 60 秒會停止；Nginx 讀取逾時不得低於 180 秒。主機剩餘空間至少大於資料與照片目前用量的 3 倍再加新 image；另保留停機備份、隔離還原複本與新 image，升級成功且確認不回滾後才清理舊 image。不要用 `docker image prune` 代替按標籤確認。
 
-### 一般升級與失敗處理
-
-一般升級只需要先完成 4.2 SAVE，不要求事前建立 `upgrade-return` restore state。成功時必須確認腳本 exit 0、目標 full digest 生效、app/API health 通過，並執行完整性報告；逐版差異只可由相應 Release metadata 說明。升級後的一般正式機驗收依 PDP-R35 只做免登入檢查；登入、寫入、照片與報告的功能驗收一律在獨立 DEMO 環境執行。
-
-- **尚未開始 migration 而取消**：只有 4.2 備份完成且資料庫仍未升級時，才可用 `backup-before-upgrade.sh --resume` 以 SAVE 中原 image 重開原部署。此選項不是續做備份，也不能用來回退已升級資料庫。
-- **migration 已開始或資料庫已升級**：維持維護頁與停機；執行以下命令。工具依 SAVE 還原到新的 target，再以配對的舊 image 啟動並檢查 health/API；migration 未開始時不可用這個回滾命令。
-
-  ```sh
-  bash /opt/inspectflow-tools/v0.X.Y/scripts/deploy/upgrade-site.sh rollback --project-dir /opt/inspectflow
-  ```
-
-  命令成功才可進入正式站檢查。失敗就維持停機並保留 SAVE、state 與所有資料；不可只改 tag、把舊 image 接到升級後資料庫或執行 `alembic downgrade`。
-- 一般停止只用 `docker compose down`；絕不可加 `-v`，以免刪除 named volumes。升級成功並由負責人確認穩定前，保留舊資料、備份、SAVE 與孤兒檔。
-
 ### 5.1 以資料複本升級（可直接切回舊站）
 
-跨多版或 migration 風險較高時，在另一份資料複本升級；原資料與 named volumes 保持不動。目標 image 使用同一 Release 的完整 digest。正式站仍依 PDP-R35 只做免登入檢查；登入、寫入、照片與報告驗收只在隔離 DEMO 執行。
+每次升級都在另一份資料複本執行；原資料與 named volumes 保持不動。目標 image 使用同一 Release 的完整 digest。正式站仍依 PDP-R35 只做免登入檢查；登入、寫入、照片與報告驗收只在隔離 DEMO 執行。
 
 1. **確認可停機並備份。** 先通知使用者並開維護頁。依 4.2 執行停機備份；命令會檢查仍在執行的報告，成功後停站並保存設定、備份與舊 image digest。沒有 tmux/screen 時，只有接受 SSH 中斷風險後才加 `--ack-no-session`。
 
@@ -538,7 +535,11 @@ bash /opt/inspectflow-tools/v0.X.Y/scripts/deploy/upgrade-site.sh upgrade FULL_R
    bash /opt/inspectflow-tools/v0.X.Y/scripts/deploy/backup-before-upgrade.sh --project-dir /opt/inspectflow
    ```
 
-   成功徵象：輸出本次 SAVE 名稱、備份位置與舊 digest，服務已停。失敗就停止，不要開始還原或升級；保留輸出與目前服務狀態供排查。
+   成功徵象：輸出 SAVE、備份名稱與舊 digest，服務已停。停站前失敗不需恢復；停站後失敗時保留輸出並執行下列原站恢復命令，不要開始還原或升級：
+
+   ```sh
+   bash /opt/inspectflow-tools/v0.X.Y/scripts/deploy/backup-before-upgrade.sh --resume --project-dir /opt/inspectflow
+   ```
 
 2. **保存停機基準。** 備份成功、原站已停止後執行；此命令以 SAVE 中原 Compose 與 digest 唯讀產生 `baseline.json`。
 
@@ -546,7 +547,11 @@ bash /opt/inspectflow-tools/v0.X.Y/scripts/deploy/upgrade-site.sh upgrade FULL_R
    bash /opt/inspectflow-tools/v0.X.Y/scripts/deploy/upgrade-site.sh baseline --project-dir /opt/inspectflow
    ```
 
-   成功徵象：部署目錄出現權限為 `0600` 的 `baseline.json`。失敗就停止，勿手動啟動 migration。
+   成功徵象：部署目錄出現權限 `0600` 且非空的 `baseline.json`。失敗不會覆寫原檔；勿啟動 migration，執行：
+
+   ```sh
+   bash /opt/inspectflow-tools/v0.X.Y/scripts/deploy/backup-before-upgrade.sh --resume --project-dir /opt/inspectflow
+   ```
 
 3. **建立升級複本。** 將 `FULL_REF` 換成同一 Release 的完整 image digest，再執行以下命令；依提示選擇本次 SAVE，核對時間、來源版本並輸入完整名稱確認。此操作完成還原但不啟動目標站。
 
@@ -554,9 +559,17 @@ bash /opt/inspectflow-tools/v0.X.Y/scripts/deploy/upgrade-site.sh upgrade FULL_R
    bash /opt/inspectflow-tools/v0.X.Y/scripts/deploy/select-restore.sh --new --project-dir /opt/inspectflow --upgrade-copy 'FULL_REF'
    ```
 
-   成功徵象：命令確認還原完成並保留新 target 狀態；原站資料未變。失敗或名稱、時間、版本、digest 不符就停止，保留 SAVE 與原站，不可改選最新備份猜測。
+   成功徵象：還原完成並保留新 target，原資料未變。失敗或名稱、時間、版本、digest 不符時保留 SAVE，恢復原站，不可改選最新備份猜測：
 
-4. **處理舊版權限。** 來源早於 v0.7.6 時，在複本上先完成[權限切換](permission-cutover.md)；其他來源跳過。成功徵象是該手冊檢查全數通過；失敗就停止，不在原站執行切換。
+   ```sh
+   bash /opt/inspectflow-tools/v0.X.Y/scripts/deploy/backup-before-upgrade.sh --resume --project-dir /opt/inspectflow
+   ```
+
+4. **處理舊版權限。** 來源早於 v0.7.6 時，在複本上先完成[權限切換](permission-cutover.md)；其他來源跳過。成功徵象是該手冊檢查全數通過；失敗不在原站切換，執行：
+
+   ```sh
+   bash /opt/inspectflow-tools/v0.X.Y/scripts/deploy/backup-before-upgrade.sh --resume --project-dir /opt/inspectflow
+   ```
 
 5. **在複本執行 migration 與啟動檢查。** 只在 SAVE 完成、§5 的同版 Compose 已檢閱並合入、target 與完整 digest 都已核對後執行。來源早於 v0.8.0 且目標為 v0.8.0 時，才加 `--allow-domain-reset`；這會授權本次複本 migration 清除舊領域資料。不要把旗標寫入 `.env` 或常駐環境。
 
@@ -570,7 +583,11 @@ bash /opt/inspectflow-tools/v0.X.Y/scripts/deploy/upgrade-site.sh upgrade FULL_R
    bash /opt/inspectflow-tools/v0.X.Y/scripts/deploy/upgrade-site.sh prepare-copy 'FULL_REF' --allow-domain-reset --project-dir /opt/inspectflow
    ```
 
-   成功徵象：工具確認目標 digest、資料掛載、migration、API 與完整性檢查成功，並保存 `migrated.json`（啟動前）及 `after.json`（啟動後）。失敗就停止，保留原站與所有輸出；不要照錯誤訊息重跑或接著開放流量。migration 開始後不可用 `backup-before-upgrade.sh --resume` 回退。
+   成功徵象：工具確認目標 digest、資料掛載、migration、API 與完整性檢查成功，並保存 `migrated.json`（啟動前）及 `after.json`（啟動後）。失敗就保留所有輸出並切回原站；prepare-copy 成功或 migration 開始後，`--resume` 會拒絕，請執行：
+
+   ```sh
+   bash /opt/inspectflow-tools/v0.X.Y/scripts/deploy/upgrade-site.sh rollback --project-dir /opt/inspectflow
+   ```
 
 6. **核對資料差異。** 比較 `baseline.json`、`migrated.json`、`after.json` 與該版 Release metadata 的 `may_change_rows`、`new`、`removed` 和 revision。完整性檢查中的孤兒檔警告可能是預期結果，但缺檔、雜湊不符或未列明的筆數差異都要先查明。v0.8.0 另外逐項核對：
 
@@ -583,15 +600,19 @@ bash /opt/inspectflow-tools/v0.X.Y/scripts/deploy/upgrade-site.sh upgrade FULL_R
    | 照片與檔案 | 照片紀錄、版本及關聯清空；檔案本身由 migration 保留，但失去關聯後不可在新系統使用。比對前後上傳檔數、位元組及原檔雜湊。 |
    | 啟動後 | `support_gate` 預期 1 列；內建報告樣板新增 1 筆版本、1 個 DOCX，既有版本與內容雜湊保留。通常 `report_templates` 筆數不變；只有原內建樣板從未成功登錄時才可能新增 1 列。 |
 
-   成功徵象：每個差異都能由同版 metadata 或上表解釋，原檔案雜湊一致。失敗就保持維護狀態並走第 9 步；不要清理預期孤兒檔或使用 `--strict` 把它們當成功條件。
-
-7. **在隔離環境做功能驗收並更新完整性快照。** 只在 DEMO 建立測試查驗單、上傳合成照片、完成查驗並產生／下載報告；不要拿預覽當已核發檔。驗收後重新產生 `after.json`，核對登入造成的 `auth_sessions`、`audit_logs` 等預期變動。
+   成功徵象：每個差異都能由同版 metadata 或上表解釋，原檔案雜湊一致。失敗保持維護狀態，不清預期孤兒檔或以 `--strict` 代替差異核對；執行：
 
    ```sh
-   docker compose exec -T app python -m app.cli.integrity_report --json > after.json
+   bash /opt/inspectflow-tools/v0.X.Y/scripts/deploy/upgrade-site.sh rollback --project-dir /opt/inspectflow
    ```
 
-   成功徵象：DEMO 操作符合現行流程，快照差異可解釋。失敗就保持維護狀態，依第 9 步切回；正式資料環境不可用登入或寫入測試代替 PDP-R35 免登入檢查。
+7. **在隔離環境做功能驗收。** 只在 DEMO 建立測試查驗單、上傳合成照片、完成查驗並產生／下載報告；不要拿預覽當已核發檔。DEMO 驗收記錄另存，不覆寫部署腳本已原子保存的 `after.json`；登入造成的 `auth_sessions`、`audit_logs` 等差異須另行解釋。
+
+   成功徵象：DEMO 操作符合現行流程，差異可解釋。正式資料不可用登入或寫入代替 PDP-R35 免登入檢查；失敗執行：
+
+   ```sh
+   bash /opt/inspectflow-tools/v0.X.Y/scripts/deploy/upgrade-site.sh rollback --project-dir /opt/inspectflow
+   ```
 
 8. **核對新 shell 的正式設定。** 不帶舊匯出變數，在部署目錄執行：
 
@@ -599,7 +620,11 @@ bash /opt/inspectflow-tools/v0.X.Y/scripts/deploy/upgrade-site.sh upgrade FULL_R
    bash /opt/inspectflow-tools/v0.X.Y/scripts/deploy/upgrade-site.sh verify --project-dir /opt/inspectflow
    ```
 
-   成功徵象：Compose 三服務完整 digest、app 實際 image、資料掛載與 HTTP health 都指向本次 target。失敗就保持維護頁，依第 9 步切回。
+   成功徵象：Compose 三服務完整 digest、app 實際 image、資料掛載與 HTTP health 都指向本次 target。失敗保持維護頁並執行：
+
+   ```sh
+   bash /opt/inspectflow-tools/v0.X.Y/scripts/deploy/upgrade-site.sh rollback --project-dir /opt/inspectflow
+   ```
 
 9. **失敗時切回。** 這是 `upgrade-copy` 路徑：原資料庫與 uploads 從未被 migration 改動。rollback 會停止候選 target、還原 SAVE 中的原部署設定與 Compose，再用 SAVE 中舊 digest 啟動原站；不可只改 tag、把舊 image 接到升級後資料庫或執行 `alembic downgrade`。
 
@@ -607,9 +632,9 @@ bash /opt/inspectflow-tools/v0.X.Y/scripts/deploy/upgrade-site.sh upgrade FULL_R
    bash /opt/inspectflow-tools/v0.X.Y/scripts/deploy/upgrade-site.sh rollback --project-dir /opt/inspectflow
    ```
 
-   成功徵象：命令 exit 0、原站 health/API 通過，並與 `baseline.json` 比較無差異。失敗就維持維護頁，不刪原資料、候選 target、備份或 named volumes，依錯誤停在當前步驟處理。
+   成功徵象：命令 exit 0、原站 health/API 通過，並與 `baseline.json` 比較無差異。失敗維持維護頁，不刪原資料、target、備份或 named volumes；修正原因後重跑上方同一條 rollback。切回舊站後，新站期間輸入的資料不會帶回舊站，須另行保存。
 
-本流程不刪除舊 named volumes；不得使用 `docker compose down -v`。未確認複本穩定前保留原資料、SAVE、備份與舊 image。若切回步驟中的確認提示要求人工同意，先核對 SAVE 名稱再確認，不用非互動略過旗標。
+本流程不刪除舊 named volumes；不得使用 `docker compose down -v`。未確認複本穩定前保留原資料、SAVE、備份與舊 image。
 
 ## 6. 排錯
 

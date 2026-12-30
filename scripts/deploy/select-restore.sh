@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-set -euo pipefail
+set -Eeuo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=scripts/deploy/restore-functions.sh
 source "$SCRIPT_DIR/restore-functions.sh"
@@ -25,7 +25,7 @@ while [ "$#" -gt 0 ]; do
       MODE=reuse
       shift
       ;;
-    --upgrade-copy|--upgrade-return)
+    --upgrade-copy)
       [ "$#" -ge 2 ] || { echo '缺少完整 image digest' >&2; exit 2; }
       [ -z "$RESTORE_PURPOSE_DEFAULT" ] || {
         echo '升級用途只能指定一種' >&2; exit 2;
@@ -37,7 +37,7 @@ while [ "$#" -gt 0 ]; do
     --help)
       printf '用法：bash %s [--project-dir DIR] [--new|--reuse]\n' \
         "${0##*/}"
-      printf '  --upgrade-copy FULL_REF | --upgrade-return FULL_REF\n'
+      printf '  --upgrade-copy FULL_REF\n'
       exit 0
       ;;
     *) echo '參數無效' >&2; exit 2 ;;
@@ -49,6 +49,21 @@ if [ -n "$RESTORE_PURPOSE_DEFAULT" ] && [ "$MODE" = reuse ]; then
 fi
 cd "$PROJECT_DIR"
 PROJECT_DIR="$PWD"
+require_maintenance_tools
+restore_failure() {
+  local status=$?
+  trap - ERR
+  echo '還原失敗，保留 state、target 與備份。' >&2
+  if [ "${RESTORE_PURPOSE:-$RESTORE_PURPOSE_DEFAULT}" = upgrade-copy ]; then
+    printf '恢復原站：bash %q --resume --project-dir %q\n' \
+      "$SCRIPT_DIR/backup-before-upgrade.sh" "$PROJECT_DIR" >&2
+  else
+    printf '核對錯誤後重入：bash %q --reuse --project-dir %q\n' \
+      "$SCRIPT_DIR/select-restore.sh" "$PROJECT_DIR" >&2
+  fi
+  exit "$status"
+}
+trap restore_failure ERR
 STATE_PATH="$(restore_state_path "$PROJECT_DIR")"
 if [ -e "$STATE_PATH" ] || [ -L "$STATE_PATH" ]; then
   if [ -z "$MODE" ]; then
@@ -286,6 +301,11 @@ if [ "$MODE" = reuse ]; then
 fi
 
 select_new() {
+  if [ -z "${INSPECTFLOW_RESTORE_BACKUPS:-}" ]; then
+    echo '尚未設定線上備份根目錄；未建立 target 或 tmp。' >&2
+    echo "export INSPECTFLOW_RESTORE_BACKUPS='/實際線上備份根目錄'" >&2
+    return 2
+  fi
   INSPECTFLOW_RESTORE_TARGET="$(mktemp -d \
     "$PWD/restore-target.XXXXXXXX")" || {
     echo '無法建立新的還原 target，停止' >&2
@@ -298,7 +318,6 @@ select_new() {
     return 1
   }
   export INSPECTFLOW_RESTORE_TEMP
-: "${INSPECTFLOW_RESTORE_BACKUPS:?先設定實際線上備份根目錄}"
 printf '可用備份（含 -keep；逐筆顯示時間與版本）：\n'
 BACKUP_CANDIDATES="$(backup_run "$INSPECTFLOW_RESTORE_BACKUPS" \
   find "$INSPECTFLOW_RESTORE_BACKUPS" \
@@ -335,15 +354,15 @@ EOF
 # -p 不會隔離固定 named volume；啟動前載入 layout 並確認
 # config 的 /data 與 /uploads 都指向新 target，否則停止。
 mkdir "$INSPECTFLOW_RESTORE_TARGET/data" "$INSPECTFLOW_RESTORE_TARGET/uploads"
-# 三個用途互斥；只有兩種升級用途會讀 SAVE。
+# 複本升級使用 SAVE；一般備份還原仍由操作者逐筆核對。
 if [ -n "$RESTORE_PURPOSE_DEFAULT" ]; then
   RESTORE_PURPOSE="$RESTORE_PURPOSE_DEFAULT"
 else
-  printf '還原用途（upgrade-return / upgrade-copy / other）：'
+  printf '還原用途（upgrade-copy / other）：'
   IFS= read -r RESTORE_PURPOSE
 fi
 case "$RESTORE_PURPOSE" in
-  upgrade-return|upgrade-copy)
+  upgrade-copy)
     load_upgrade_save
     NAME="$SAVED_BACKUP_NAME"
     printf '升級前備份：%s\n備份時間（UTC）：%s\n' \
@@ -461,27 +480,7 @@ elif [ "$RESTORE_PURPOSE" = 'upgrade-copy' ]; then
   if version_needs_new_tool "$BACKUP_VERSION"; then
     RESTORE_ALLOW=--allow-upgrade
   fi
-elif [ "$RESTORE_PURPOSE" = 'upgrade-return' ]; then
-  if version_needs_new_tool "$BACKUP_VERSION"; then
-    INSPECTFLOW_RESTORE_TOOL_IMAGE="$RESTORE_TOOL_IMAGE_OVERRIDE"
-    if [ -z "$INSPECTFLOW_RESTORE_TOOL_IMAGE" ]; then
-      printf '請輸入可用的新版本還原工具 image 完整 digest：'
-      IFS= read -r INSPECTFLOW_RESTORE_TOOL_IMAGE
-    fi
-    if ! printf '%s\n' "$INSPECTFLOW_RESTORE_TOOL_IMAGE" | \
-      grep -Eq '^.+@sha256:[0-9a-f]{64}$'; then
-      echo '工具 image 必須使用完整 sha256 digest reference，停止' >&2
-      exit 1
-    fi
-    RESTORE_ALLOW=--allow-upgrade
-  else
-    # jq 篩選式需保留字面欄位名稱，避免 shell 展開內容。
-    # shellcheck disable=SC2016
-    INSPECTFLOW_RESTORE_TOOL_IMAGE="$(backup_run \
-      "$BACKUP_DIR/manifest.json" jq -er --arg name "$NAME" \
-      'select(.name == $name) | .image.name + "@" + .image.digest' \
-      "$BACKUP_DIR/manifest.json")"
-  fi
+
 fi
 RESTORE_ALLOW="${RESTORE_ALLOW:-}"
 if ! printf '%s\n' "$INSPECTFLOW_RESTORE_TOOL_IMAGE" | \

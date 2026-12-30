@@ -1,18 +1,85 @@
 # shellcheck shell=bash
+# 維護入口共用相同前置檢查，缺工具時不得先停站。
+require_maintenance_tools() {
+  local tool
+  for tool in docker jq python3 sha256sum; do
+    if ! command -v "$tool" >/dev/null 2>&1; then
+      printf '主機缺少 %s；請先安裝，再重跑原命令，尚未停站。\n' \
+        "$tool" >&2
+      return 2
+    fi
+  done
+}
+# 快照根目錄只在建立時提權，後續每筆 SAVE 都由維護者直接存取。
+ensure_save_root() {
+  local root="$1"
+  if [ -L "$root" ]; then
+    echo 'SAVE 根目錄不得是符號連結，尚未停站。' >&2
+    return 2
+  fi
+  if [ ! -e "$root" ]; then
+    sudo install -d -m 700 -o "$(id -u)" -g "$(id -g)" "$root" || return 1
+  fi
+  if [ ! -d "$root" ] || [ ! -O "$root" ] || \
+    [ ! -w "$root" ] || [ ! -r "$root" ] || [ ! -x "$root" ]; then
+    echo 'SAVE 根目錄須由目前維護者擁有且可讀寫；尚未停站。' >&2
+    printf 'sudo chown %q %q && sudo chmod 700 %q\n' \
+      "$(id -u):$(id -g)" "$root" "$root" >&2
+    return 2
+  fi
+  chmod 700 "$root"
+}
+atomic_report() (
+  # 不讓失敗或空輸出覆蓋已驗證的報告；暫存檔與目的檔在同一目錄。
+  set -e
+  local target="$1" temp
+  shift
+  temp="$(mktemp "$target.tmp.XXXXXXXX")" || exit 1
+  trap 'rm -f "$temp"' EXIT
+  trap - ERR
+  chmod 600 "$temp" || exit 1
+  "$@" > "$temp"
+  [ -s "$temp" ] || { echo '完整性報告為空，保留原檔。' >&2; exit 1; }
+  python3 -c 'import json,sys; json.load(open(sys.argv[1]))' "$temp" || exit 1
+  mv -f "$temp" "$target"
+)
+# 報告產生中不能停站；唯讀查詢失敗也視為尚未確認，不猜測零筆。
+require_no_running_reports() {
+  local count
+  count="$(compose_base exec -T app python -c '
+import sqlite3
+from app.cli.ops_common import resolve_database_path
+path = resolve_database_path(None)
+with sqlite3.connect(path.as_uri() + "?mode=ro", uri=True) as db:
+    count = db.execute(
+        "SELECT count(*) FROM report_generation_attempts WHERE status=?",
+        ("RUNNING",),
+    ).fetchone()[0]
+print(count)
+')" || return 1
+  if ! printf '%s\n' "$count" | grep -Eq '^[0-9]+$'; then
+    echo '無法確認報告產生狀態，尚未停站。' >&2
+    return 1
+  fi
+  if [ "$count" -ne 0 ]; then
+    echo '報告仍在產生中，尚未停站；請稍後重跑原命令。' >&2
+    return 2
+  fi
+}
 saved_read() {
-  if [ -r "$1" ]; then sed -n '1p' "$1"; else sudo sed -n '1p' "$1"; fi
+  sed -n '1p' "$1"
 }
 save_run() {
-  local path="$1"
+  # SAVE 由維護者擁有，不以提權掩蓋不可讀的設定快照。
   shift
-  if [ -r "$path" ]; then "$@"; else sudo "$@"; fi
+  "$@"
 }
 saved_original() {
   local saved_env saved_map original_path saved_path status env_name
   local -a compose_args=()
   local -a clean_compose_env=()
   saved_env="$(mktemp "$PWD/.inspectflow-saved-env.XXXXXXXX")" || return 1
-  chmod 600 "$saved_env"
+  chmod 600 "$saved_env" || { rm -f "$saved_env"; return 1; }
   if ! save_run "$SAVE/.env" cat "$SAVE/.env" > "$saved_env"; then
     rm -f "$saved_env"
     return 1
@@ -47,10 +114,11 @@ saved_original() {
   rm -f "$saved_env"
   return "$status"
 }
+# 提權只處理受限的原部署目的地；停站後不能停在密碼提示。
 operator_run() {
   local path="$1"
   shift
-  if [ -w "$path" ]; then "$@"; else sudo "$@"; fi
+  if [ -w "$path" ]; then "$@"; else sudo -n "$@"; fi
 }
 operator_copy() {
   local source="$1" target="$2"
@@ -58,7 +126,7 @@ operator_copy() {
     { [ ! -e "$target" ] && [ -w "$(dirname "$target")" ]; }; }; then
     cp -a "$source" "$target"
   else
-    sudo cp -a "$source" "$target"
+    sudo -n cp -a "$source" "$target"
   fi
 }
 operator_install() {
@@ -67,7 +135,7 @@ operator_install() {
     { [ ! -e "$target" ] && [ -w "$(dirname "$target")" ]; }; }; then
     install -m 600 "$source" "$target"
   else
-    sudo install -m 600 -o "$(id -u)" -g "$(id -g)" "$source" "$target"
+    sudo -n install -m 600 -o "$(id -u)" -g "$(id -g)" "$source" "$target"
   fi
 }
 backup_path_accessible() {
@@ -100,11 +168,7 @@ backup_run() {
   fi
 }
 save_verify() {
-  if [ -r "$1/SHA256SUMS" ]; then
-    ( cd "$1" && sha256sum -c SHA256SUMS )
-  else
-    sudo sh -c 'cd "$1" && sha256sum -c SHA256SUMS' sh "$1"
-  fi
+  ( cd "$1" && sha256sum -c SHA256SUMS )
 }
 docker_desktop_bind_prefix() {
   local daemon_os
@@ -201,19 +265,19 @@ load_upgrade_save() {
   fi
   SAVED_BACKUP_CREATED_AT="$(backup_run "$SAVED_BACKUP_DIR/manifest.json" \
     jq -er \
-    '.created_at | strings' "$SAVED_BACKUP_DIR/manifest.json")"
+    '.created_at | strings' "$SAVED_BACKUP_DIR/manifest.json")" || return 1
   SAVED_MANIFEST_NAME="$(backup_run "$SAVED_BACKUP_DIR/manifest.json" jq -er \
-    '.name | strings' "$SAVED_BACKUP_DIR/manifest.json")"
+    '.name | strings' "$SAVED_BACKUP_DIR/manifest.json")" || return 1
   SAVED_MANIFEST_VERSION="$(backup_run "$SAVED_BACKUP_DIR/manifest.json" \
     jq -er \
-    '.app.version | strings' "$SAVED_BACKUP_DIR/manifest.json")"
+    '.app.version | strings' "$SAVED_BACKUP_DIR/manifest.json")" || return 1
   SAVED_MANIFEST_IMAGE_NAME="$(backup_run "$SAVED_BACKUP_DIR/manifest.json" \
     jq -er \
-    '.image.name | strings' "$SAVED_BACKUP_DIR/manifest.json")"
+    '.image.name | strings' "$SAVED_BACKUP_DIR/manifest.json")" || return 1
   SAVED_MANIFEST_IMAGE_DIGEST="$(backup_run \
     "$SAVED_BACKUP_DIR/manifest.json" \
     jq -er \
-    '.image.digest | strings' "$SAVED_BACKUP_DIR/manifest.json")"
+    '.image.digest | strings' "$SAVED_BACKUP_DIR/manifest.json")" || return 1
   if [ -z "$SAVED_BACKUP_CREATED_AT" ] || \
     [ -z "$SAVED_BACKUP_VERSION" ] || \
     [ "$SAVED_MANIFEST_NAME" != "$SAVED_BACKUP_NAME" ] || \
@@ -263,19 +327,7 @@ persist_restore_compose_files() {
   set_env_key INSPECTFLOW_RESTORE_TARGET "$INSPECTFLOW_RESTORE_TARGET"
   persist_compose_files "$@"
 }
-write_saved_image_override() {
-  local image_override="$1" service
-  SAVED_IMAGE_REF="$(saved_read "$SAVE/upgrade-image-ref")" || return 1
-  printf '%s\n' "$SAVED_IMAGE_REF" | \
-    grep -Eq '^.+@sha256:[0-9a-f]{64}$' || return 1
-  {
-    printf 'services:\n'
-    for service in app migrate initialize; do
-      printf '  %s:\n    image: %s\n' "$service" "$SAVED_IMAGE_REF"
-    done
-  } > "$image_override"
-  chmod 600 "$image_override"
-}
+
 restore_saved_deployment_files() {
   local config_old saved_map original_path saved_path saved_proxy_path
   save_verify "$SAVE" || return 1
@@ -346,7 +398,7 @@ compose_base() {
   local file_list="${COMPOSE_FILE:-}"
   local file
   if [ -z "$file_list" ] && [ -r .env ]; then
-    file_list="$(sed -n 's/^COMPOSE_FILE=//p' .env | tail -n 1)"
+    file_list="$(sed -n 's/^COMPOSE_FILE=//p' .env | tail -n 1)" || return 1
   fi
   if [ -n "$file_list" ]; then
     IFS=: read -r -a files <<< "$file_list"
@@ -363,7 +415,7 @@ original() { compose_base "$@"; }
 normal() {
   local file_list="${COMPOSE_FILE:-}"
   if [ -z "$file_list" ] && [ -r .env ]; then
-    file_list="$(sed -n 's/^COMPOSE_FILE=//p' .env | tail -n 1)"
+    file_list="$(sed -n 's/^COMPOSE_FILE=//p' .env | tail -n 1)" || return 1
   fi
   case ":$file_list:" in
     *:compose.restore-layout.yaml:*) compose_base "$@" ;;
@@ -468,7 +520,7 @@ restore_state_load() {
     return 1
   fi
   case "${RESTORE_PURPOSE:-}" in
-    upgrade-return|upgrade-copy|other) ;;
+    upgrade-copy|other) ;;
     *) echo '還原狀態的用途無效，停止' >&2; return 1 ;;
   esac
   case "${RESTORE_STAGE:-}" in
@@ -521,10 +573,7 @@ restore_state_load() {
     state_name="$NAME"
     state_version="$BACKUP_VERSION"
     state_created="$BACKUP_CREATED_AT"
-    if ! load_upgrade_save; then
-      echo '無法驗證升級前 SAVE，停止' >&2
-      return 1
-    fi
+    load_upgrade_save || return 1
     if [ "$state_save" != "$SAVE" ] || \
       [ "$state_name" != "$SAVED_BACKUP_NAME" ] || \
       [ "$state_image" != "$SAVED_IMAGE_REF" ] || \
