@@ -29,7 +29,7 @@ async function openAddPlace(onChanged = vi.fn()) {
     />,
   )
   const user = userEvent.setup()
-  await screen.findAllByRole('button', { name: '處理缺失' })
+  await screen.findAllByRole('button', { name: '再登記一次' })
   const open = async () => {
     await user.click(screen.getByRole('button', { name: '新增另一處缺失' }))
     return screen.findByRole('dialog')
@@ -123,7 +123,7 @@ describe('寫入成功但回應形狀不對：不當掉、不說失敗、不自�
     expect(create).toHaveBeenCalledTimes(1)
     expect(list.mock.calls.length).toBeGreaterThan(before)
     expect(
-      screen.getAllByRole('button', { name: '處理缺失' }).length,
+      screen.getAllByRole('button', { name: '再登記一次' }).length,
     ).toBeGreaterThan(0)
     expect(onChanged).toHaveBeenCalledTimes(1)
   })
@@ -133,7 +133,7 @@ describe('寫入成功但回應形狀不對：不當掉、不說失敗、不自�
     render(<DeficienciesTab sheet={context.sheet} userId="demo" />)
     const user = userEvent.setup()
     await user.click(
-      (await screen.findAllByRole('button', { name: '處理缺失' }))[0]!,
+      (await screen.findAllByRole('button', { name: '再登記一次' }))[0]!,
     )
     const dialog = screen.getByRole('dialog')
     const register = vi

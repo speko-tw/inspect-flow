@@ -46,6 +46,14 @@ _CONTRACT = json.loads(
 )
 _ITEM_A, _ITEM_B = _CONTRACT["items"]
 _LABELS = {"PASS": "符合", "FAIL": "不符合", "NA": "不適用"}
+# 測試資料的項次名稱：第 1 項來自共用資料，其餘由 `_add_point` 建立。
+_FIRST_POINT_TITLE = "合成項次"
+
+
+def _point_name(sequence: int) -> str:
+    """RPT-R08：照片說明的涵蓋項次印「序號 名稱」。"""
+    title = _FIRST_POINT_TITLE if sequence == 1 else f"第 {sequence} 個項次"
+    return f"{sequence} {title}"
 
 
 @pytest.fixture
@@ -161,7 +169,8 @@ def _expected(entries: list[dict]) -> dict:
                 (
                     photo["overview"],
                     {
-                        "項次": "、".join(str(n) for n, _ in shown) or "總覽",
+                        "項次": "、".join(_point_name(n) for n, _ in shown)
+                        or "總覽",
                         "結果": (shown[0][1] or "只記錄")
                         if len(shown) == 1
                         else "、".join(

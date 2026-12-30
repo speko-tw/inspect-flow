@@ -25,7 +25,7 @@ async function openAddPlace(userId = 'demo') {
     <DeficienciesTab sheet={context.sheet} userId={userId} />,
   )
   const user = userEvent.setup()
-  await screen.findAllByRole('button', { name: '處理缺失' })
+  await screen.findAllByRole('button', { name: '再登記一次' })
   const open = async () => {
     await user.click(screen.getByRole('button', { name: '新增另一處缺失' }))
     return screen.findByRole('dialog')
@@ -71,7 +71,7 @@ describe('新增另一處缺失：重新整理後仍以原鍵確認', () => {
     await screen.findByText(/還不確定有沒有登記到/)
     const firstKey = create.mock.calls[0]![3]
     const next = reload(view, sheet)
-    await screen.findAllByRole('button', { name: '處理缺失' })
+    await screen.findAllByRole('button', { name: '再登記一次' })
     await user.click(screen.getByRole('button', { name: '新增另一處缺失' }))
     dialog = await screen.findByRole('dialog')
     expect(screen.getByText(/還不確定有沒有登記到/)).toBeVisible()
@@ -119,7 +119,7 @@ describe('新增另一處缺失：重新整理後仍以原鍵確認', () => {
     await user.click(within(dialog).getByRole('button', { name: '確認新增' }))
     await screen.findByText(/還不確定有沒有登記到/)
     const next = reload(view, sheet, 'person-b')
-    await screen.findAllByRole('button', { name: '處理缺失' })
+    await screen.findAllByRole('button', { name: '再登記一次' })
     await user.click(screen.getByRole('button', { name: '新增另一處缺失' }))
     const other = await screen.findByRole('dialog')
     expect(screen.queryByText(/還不確定有沒有登記到/)).toBeNull()
@@ -167,7 +167,7 @@ describe('新增另一處缺失：重新整理後仍以原鍵確認', () => {
     const firstKey = create.mock.calls[0]![3]
     vi.setSystemTime(Date.now() + 25 * 60 * 60 * 1000)
     const next = reload(view, sheet)
-    await screen.findAllByRole('button', { name: '處理缺失' })
+    await screen.findAllByRole('button', { name: '再登記一次' })
     await user.click(screen.getByRole('button', { name: '新增另一處缺失' }))
     dialog = await screen.findByRole('dialog')
     expect(screen.getByText(/超過一天前送出/)).toBeVisible()
@@ -190,7 +190,7 @@ describe('改善登記：重新整理後仍以原鍵確認', () => {
     )
     const user = userEvent.setup()
     await user.click(
-      (await screen.findAllByRole('button', { name: '處理缺失' }))[0]!,
+      (await screen.findAllByRole('button', { name: '再登記一次' }))[0]!,
     )
     let dialog = screen.getByRole('dialog')
     const original = deficienciesApi.registerFollowUp

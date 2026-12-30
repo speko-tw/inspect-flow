@@ -14,7 +14,17 @@ from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipFile
 
 import pytest
 
+import app.services.report_pdf as report_pdf
 from app.services.report_pdf import PdfConversionError, convert_docx_to_pdf
+
+# 假字型盤點的 autouse fixture 會蓋掉模組屬性，先留下真函式供專用節點測。
+_REAL_NOTO_FONT_INSTALLED = report_pdf._noto_font_installed
+
+
+@pytest.fixture(autouse=True)
+def _fake_pdf_font_inventory(monkeypatch: pytest.MonkeyPatch):
+    """假轉檔工具不依賴主機字型；缺字型另由專用節點驗證。"""
+    monkeypatch.setattr(report_pdf, "_noto_font_installed", lambda: True)
 
 
 def _tool(tmp_path: Path, body: str) -> str:
@@ -113,6 +123,202 @@ def test_preview_copy_removes_only_renderer_shape_and_preserves_source():
         assert "PREVIEW" in header
         assert archive.read("word/footer1.xml") == b"footer"
         assert archive.read("word/document.xml") == b"body"
+
+
+def test_conversion_copy_maps_v2_fonts_without_mutating_source():
+    from app.services.report_pdf import _conversion_docx_copy
+
+    content = BytesIO()
+    with ZipFile(content, "w") as archive:
+        archive.writestr(
+            "word/document.xml",
+            '<w:document xmlns:w="http://schemas.openxmlformats.org/'
+            'wordprocessingml/2006/main"><w:rPr><w:rFonts '
+            'w:ascii="Microsoft JhengHei" '
+            'w:eastAsia="Microsoft JhengHei"/></w:rPr></w:document>',
+            compress_type=ZIP_DEFLATED,
+        )
+        archive.writestr(
+            "word/fontTable.xml",
+            '<w:fonts xmlns:w="http://schemas.openxmlformats.org/'
+            'wordprocessingml/2006/main"><w:font '
+            'w:name="Microsoft JhengHei"><w:altName w:val="PingFang TC"/>'
+            '<w:family w:val="swiss"/></w:font></w:fonts>',
+            compress_type=ZIP_DEFLATED,
+        )
+        archive.writestr(
+            "word/header1.xml",
+            '<w:hdr xmlns:w="http://schemas.openxmlformats.org/'
+            'wordprocessingml/2006/main" '
+            'xmlns:v="urn:schemas-microsoft-com:vml"><w:p><w:r><w:pict>'
+            '<v:shape id="InspectFlowPreviewWatermark1"><v:textpath '
+            'style="font-family:&quot;Microsoft JhengHei&quot;;'
+            'font-size:48pt" '
+            'string="預覽 PREVIEW"/></v:shape></w:pict></w:r></w:p></w:hdr>',
+            compress_type=ZIP_DEFLATED,
+        )
+    source = content.getvalue()
+
+    formal = _conversion_docx_copy(source, preview=False)
+    preview = _conversion_docx_copy(source, preview=True)
+    assert source == content.getvalue()
+    for converted, is_preview in ((formal, False), (preview, True)):
+        with ZipFile(BytesIO(converted)) as archive:
+            document_xml = archive.read("word/document.xml")
+            font_table = archive.read("word/fontTable.xml")
+            header = archive.read("word/header1.xml")
+            assert b'w:ascii="Noto Sans CJK TC"' in document_xml
+            assert b'w:eastAsia="Noto Sans CJK TC"' in document_xml
+            assert b'w:name="Noto Sans CJK TC"' in font_table
+            assert b'w:altName w:val="Noto Sans CJK TC"' in font_table
+            assert b"PingFang TC" not in font_table
+            if is_preview:
+                assert b"InspectFlowPreviewWatermark" not in header
+            else:
+                assert b"InspectFlowPreviewWatermark1" in header
+                assert b"Noto Sans CJK TC" in header
+
+
+def test_conversion_copy_maps_jhenghei_in_custom_template_parts():
+    """RPT-R17：自訂樣板只要指定正黑體，樣式與頁尾也映射，其他字型不動。"""
+    from app.services.report_pdf import _conversion_docx_copy
+
+    word = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+    content = BytesIO()
+    with ZipFile(content, "w") as archive:
+        archive.writestr(
+            "word/styles.xml",
+            f'<w:styles xmlns:w="{word}"><w:style><w:rPr><w:rFonts '
+            'w:ascii="Microsoft JhengHei" w:hAnsi="Microsoft JhengHei" '
+            'w:eastAsia="Microsoft JhengHei" w:cs="Microsoft JhengHei"/>'
+            "</w:rPr></w:style><w:style><w:rPr><w:rFonts "
+            'w:ascii="Arial" w:eastAsia="DFKai-SB"/></w:rPr></w:style>'
+            "</w:styles>",
+            compress_type=ZIP_DEFLATED,
+        )
+        archive.writestr(
+            "word/footer2.xml",
+            f'<w:ftr xmlns:w="{word}"><w:p><w:r><w:rPr><w:rFonts '
+            'w:eastAsia="Microsoft JhengHei"/></w:rPr></w:r></w:p></w:ftr>',
+            compress_type=ZIP_DEFLATED,
+        )
+    source = content.getvalue()
+    for preview in (False, True):
+        converted = _conversion_docx_copy(source, preview=preview)
+        with ZipFile(BytesIO(converted)) as archive:
+            styles = archive.read("word/styles.xml")
+            footer = archive.read("word/footer2.xml")
+        assert b"Microsoft JhengHei" not in styles + footer
+        assert styles.count(b'="Noto Sans CJK TC"') == 4
+        assert b'w:ascii="Arial"' in styles
+        assert b'w:eastAsia="DFKai-SB"' in styles
+        assert b'w:eastAsia="Noto Sans CJK TC"' in footer
+    assert b"Microsoft JhengHei" in ZipFile(BytesIO(source)).read(
+        "word/styles.xml"
+    )
+
+
+def test_pdf_conversion_rejects_missing_exact_noto_font(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setattr(report_pdf, "_noto_font_installed", lambda: False)
+    with pytest.raises(PdfConversionError, match="unavailable"):
+        convert_docx_to_pdf(
+            b"docx", temporary_root=tmp_path, executable="soffice"
+        )
+    assert list(tmp_path.iterdir()) == []
+
+
+def _fake_fc_list(monkeypatch: pytest.MonkeyPatch, outcome):
+    """以 outcome 取代 fc-list；例外實例就丟出，其餘當作標準輸出位元組。"""
+    calls = []
+
+    def run(command, **kwargs):
+        calls.append((command, kwargs))
+        if isinstance(outcome, BaseException):
+            raise outcome
+        return subprocess.CompletedProcess(command, 0, outcome, b"")
+
+    monkeypatch.setattr(report_pdf.subprocess, "run", run)
+    return calls
+
+
+def test_noto_font_check_accepts_exact_family_with_existing_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    font = tmp_path / "NotoSansCJK-Regular.ttc"
+    font.write_bytes(b"font")
+    output = (
+        "Noto Serif CJK TC\t/missing/serif.ttc\n"
+        f"Noto Sans CJK TC,Noto Sans CJK TC Regular\t{font}\n"
+    ).encode()
+    calls = _fake_fc_list(monkeypatch, output)
+    assert _REAL_NOTO_FONT_INSTALLED() is True
+    # 查詢必須有逾時上限，卡住的 fontconfig 不能拖住轉檔。
+    assert calls[0][1]["timeout"] > 0
+
+
+def test_noto_font_check_rejects_empty_output(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    _fake_fc_list(monkeypatch, b"")
+    assert _REAL_NOTO_FONT_INSTALLED() is False
+
+
+def test_noto_font_check_rejects_family_whose_file_is_missing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    missing = tmp_path / "gone.ttc"
+    _fake_fc_list(monkeypatch, f"Noto Sans CJK TC\t{missing}\n".encode())
+    assert _REAL_NOTO_FONT_INSTALLED() is False
+
+
+def test_noto_font_check_rejects_similar_family_names(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    font = tmp_path / "other.ttc"
+    font.write_bytes(b"font")
+    _fake_fc_list(
+        monkeypatch, f"Noto Sans CJK JP\t{font}\nNoto Sans\t{font}\n".encode()
+    )
+    assert _REAL_NOTO_FONT_INSTALLED() is False
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [
+        subprocess.CalledProcessError(1, "fc-list"),
+        subprocess.TimeoutExpired("fc-list", 10),
+        FileNotFoundError("fc-list"),
+        PermissionError("fc-list"),
+    ],
+    ids=["nonzero-exit", "timeout", "command-not-found", "not-executable"],
+)
+def test_noto_font_check_treats_query_failure_as_unavailable(
+    monkeypatch: pytest.MonkeyPatch, failure: BaseException
+):
+    _fake_fc_list(monkeypatch, failure)
+    assert _REAL_NOTO_FONT_INSTALLED() is False
+
+
+def test_noto_font_check_treats_undecodable_output_as_unavailable(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    _fake_fc_list(monkeypatch, b"Noto Sans CJK TC\t/\xff\xfe\n")
+    assert _REAL_NOTO_FONT_INSTALLED() is False
+
+
+def test_noto_font_check_failure_surfaces_as_unavailable_conversion(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setattr(
+        report_pdf, "_noto_font_installed", _REAL_NOTO_FONT_INSTALLED
+    )
+    _fake_fc_list(monkeypatch, subprocess.TimeoutExpired("fc-list", 10))
+    with pytest.raises(PdfConversionError, match="unavailable"):
+        convert_docx_to_pdf(
+            b"docx", temporary_root=tmp_path, executable="soffice"
+        )
 
 
 def test_formal_conversion_keeps_input_bytes_and_omits_watermark_filter(
