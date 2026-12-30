@@ -890,14 +890,90 @@ class UpgradeTests(unittest.TestCase):
                 runner.proxy_container,
             )
 
+    def test_selector_metadata_separates_config_save_from_backup(self):
+        with tempfile.TemporaryDirectory() as directory:
+            runner = Runner(Path(directory) / "output")
+            backup_root = runner.temp / "backups"
+            save_name = "inspectflow-backup-20261230T120002Z-keep"
+            backup_dir = backup_root / save_name
+            backup_dir.mkdir(parents=True)
+            config_save = runner.deploy_dir / "saves" / "settings"
+            config_save.mkdir(parents=True)
+            old_config = runner.temp / "old.json"
+            compose = {
+                "services": {
+                    "app": {
+                        "volumes": [
+                            {
+                                "type": "bind",
+                                "source": str(backup_root),
+                                "target": "/backups",
+                            }
+                        ]
+                    }
+                }
+            }
+            old_config.write_text(json.dumps(compose))
+            candidate = "inspect-flow@sha256:" + "a" * 64
+            with patch.object(
+                runner,
+                "run",
+                return_value=subprocess.CompletedProcess([], 0, "{}", ""),
+            ) as execute:
+                runner.capture_selector_save_metadata(
+                    old_config, config_save, save_name, candidate
+                )
+                args = execute.call_args.args[0]
+                self.assertEqual(
+                    args[-1], f"/backups/{save_name}/manifest.json"
+                )
+                self.assertIn(
+                    f"src={backup_root},", args[args.index("--mount") + 1]
+                )
+                metadata = json.loads(
+                    (runner.output / "selector-save-metadata.json").read_text()
+                )
+                self.assertEqual(
+                    metadata["deployment_save_directory"], str(config_save)
+                )
+                self.assertEqual(metadata["save_directory"], str(backup_dir))
+
+                for invalid_save, invalid_name in (
+                    (runner.temp / "outside-save", save_name),
+                    (runner.deploy_dir, save_name),
+                    (config_save, "../outside-backup"),
+                ):
+                    with self.subTest(save=invalid_save, name=invalid_name):
+                        execute.reset_mock()
+                        with self.assertRaises(RuntimeError):
+                            runner.capture_selector_save_metadata(
+                                old_config,
+                                invalid_save,
+                                invalid_name,
+                                candidate,
+                            )
+                        execute.assert_not_called()
+                compose["services"]["app"]["volumes"][0]["source"] = str(
+                    runner.temp / "outside-backups"
+                )
+                old_config.write_text(json.dumps(compose))
+                execute.reset_mock()
+                with self.assertRaises(RuntimeError):
+                    runner.capture_selector_save_metadata(
+                        old_config, config_save, save_name, candidate
+                    )
+                execute.assert_not_called()
+
     def test_selector_metadata_is_whitelisted_and_read_only(self):
         with tempfile.TemporaryDirectory() as directory:
             runner = Runner(Path(directory) / "output")
             backup_root = runner.temp / "backups"
             save_name = "inspectflow-backup-20261230T120000Z-keep"
-            save_dir = backup_root / save_name
+            backup_dir = backup_root / save_name
+            backup_dir.mkdir(parents=True)
+            save_dir = runner.deploy_dir / "saves" / "settings"
             save_dir.mkdir(parents=True)
-            manifest_path = save_dir / "manifest.json"
+            manifest_path = backup_dir / "manifest.json"
             manifest_path.write_text(
                 json.dumps(
                     {
@@ -930,9 +1006,7 @@ class UpgradeTests(unittest.TestCase):
                     }
                 )
             )
-            candidate = (
-                "127.0.0.1:18447/inspect-flow@sha256:" + "b" * 64
-            )
+            candidate = "127.0.0.1:18447/inspect-flow@sha256:" + "b" * 64
             safe_manifest = {
                 "name": save_name,
                 "created_at": "2026-12-30T12:00:00Z",
@@ -958,9 +1032,7 @@ class UpgradeTests(unittest.TestCase):
                 saved["readonly_container_manifest"]["image_digest"],
                 "sha256:" + "a" * 64,
             )
-            self.assertNotIn(
-                "unlisted", saved["readonly_container_manifest"]
-            )
+            self.assertNotIn("unlisted", saved["readonly_container_manifest"])
             args = execute.call_args.args[0]
             self.assertIn("readonly", args[args.index("--mount") + 1])
             self.assertEqual(args[args.index("--user") + 1], "0:0")
@@ -970,7 +1042,9 @@ class UpgradeTests(unittest.TestCase):
             runner = Runner(Path(directory) / "output")
             backup_root = runner.temp / "backups"
             save_name = "inspectflow-backup-20261230T120001Z-keep"
-            save_dir = backup_root / save_name
+            backup_dir = backup_root / save_name
+            backup_dir.mkdir(parents=True)
+            save_dir = runner.deploy_dir / "saves" / "settings"
             save_dir.mkdir(parents=True)
             old_config = runner.temp / "old.json"
             old_config.write_text(
@@ -989,6 +1063,7 @@ class UpgradeTests(unittest.TestCase):
                     }
                 )
             )
+
             def execute_projection(command, **kwargs):
                 projection = command[command.index("-c") + 1]
                 manifest = Path(directory) / "nonobject-manifest.json"
@@ -1048,11 +1123,11 @@ class UpgradeTests(unittest.TestCase):
             def run_check(access_path: Path, operand: Path, check: str):
                 script = (
                     'source "$1"\n'
-                    'sudo() {\n'
+                    "sudo() {\n"
                     '  [ "$1" = -n ] || return 90\n'
                     '  printf "called\\n" >> "$BACKUP_SUDO_MARKER"\n'
-                    '  return 0\n'
-                    '}\n'
+                    "  return 0\n"
+                    "}\n"
                     f'backup_run "$2" test {check} "$3"\n'
                 )
                 return subprocess.run(

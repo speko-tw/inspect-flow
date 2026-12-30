@@ -998,14 +998,19 @@ class Runner:
         bind_source = Path(mounts[0]["source"]).resolve()
         if bind_source != expected_root:
             raise RuntimeError("選擇前診斷拒絕非本次 /backups bind")
-        if save_dir.parent != expected_root or save_dir.name != save_name:
-            raise RuntimeError("SAVE 名稱或根目錄不在本次 /backups bind")
+        deployment_save = save_dir.resolve()
+        if self.deploy_dir.resolve() not in deployment_save.parents:
+            raise RuntimeError("設定 SAVE 路徑離開本次隔離部署目錄")
         if not re.fullmatch(
             r"inspectflow-backup-[0-9]{8}T[0-9]{6}Z(-keep)?", save_name
         ):
             raise RuntimeError("選擇前診斷拒絕無效 SAVE 名稱")
 
-        manifest_path = save_dir / "manifest.json"
+        # 設定 SAVE 與資料備份分開保存，不可用設定目錄尋找 manifest。
+        backup_dir = bind_source / save_name
+        if backup_dir.resolve() != backup_dir:
+            raise RuntimeError("備份路徑離開本次 /backups bind 或為連結")
+        manifest_path = backup_dir / "manifest.json"
         projection = r"""
 import json
 import os
@@ -1073,10 +1078,11 @@ print(json.dumps(item, sort_keys=True))
         manifest = json.loads(container_result.stdout)
         safe_metadata = {
             "save_root": str(bind_source),
-            "save_directory": str(save_dir),
+            "save_directory": str(backup_dir),
+            "deployment_save_directory": str(deployment_save),
             "save_name": save_name,
             "backups_bind_source": str(bind_source),
-            "save_parent_matches_bind": save_dir.parent == bind_source,
+            "save_parent_matches_bind": backup_dir.parent == bind_source,
             "caller": {
                 "uid": os.getuid(),
                 "gid": os.getgid(),
@@ -1084,7 +1090,10 @@ print(json.dumps(item, sort_keys=True))
             },
             "host_paths": {
                 "backups_root": self.path_access_metadata(bind_source),
-                "save_directory": self.path_access_metadata(save_dir),
+                "save_directory": self.path_access_metadata(backup_dir),
+                "deployment_save_directory": self.path_access_metadata(
+                    deployment_save
+                ),
                 "manifest": self.path_access_metadata(manifest_path),
             },
             "readonly_container_manifest": manifest,
