@@ -477,7 +477,7 @@ it('查閱人員不顯示已送出的內部狀態句', () => {
   expect(screen.queryByText(/已送出（2026\/12\/20）/)).toBeNull()
   expect(screen.queryByText(/現行核發版，可以下載 PDF/)).toBeNull()
 })
-it('現行核發版的說明是兩個段落，ⓘ 只出現在第一段', () => {
+it('現行核發版的說明保留單一狀態段落', () => {
   show({
     ...detail,
     status: 'ISSUED',
@@ -485,10 +485,10 @@ it('現行核發版的說明是兩個段落，ⓘ 只出現在第一段', () => 
     issued_downloads: { docx: '/a.docx', pdf: '/a.pdf' },
   } as api.ReportDetail)
   const notice = screen.getByText(/這是現行核發版/).closest('[role="status"]')!
-  // 文字與段落混排時 ⓘ 會被掛到第二段；整個說明都要包在段落裡。
+  // 文字與段落混排時 ⓘ 會被掛到段落外；狀態說明維持單一段落。
   expect(notice.firstElementChild?.tagName).toBe('P')
   expect(notice.firstChild).toBe(notice.firstElementChild)
-  expect(notice.querySelectorAll(':scope > p')).toHaveLength(2)
+  expect(notice.querySelectorAll(':scope > p')).toHaveLength(1)
 })
 it('正式版下載與下一步，出新版保留中文修訂說明', async () => {
   vi.mocked(api.reviseReport).mockResolvedValue({ report_id: 'r2' })

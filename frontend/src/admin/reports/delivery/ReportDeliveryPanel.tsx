@@ -26,6 +26,8 @@ export function ReportDeliveryPanel({
   prioritizeWorkingDraft = false,
   paperReturnNoteError = false,
   allowPrintBeforeSend = false,
+  showManagerGuidance = false,
+  canRevise,
   onRetryPaperReturnNote,
 }: {
   printPanel?: PrintPanelRenderer
@@ -34,6 +36,8 @@ export function ReportDeliveryPanel({
   prioritizeWorkingDraft?: boolean
   paperReturnNoteError?: boolean
   allowPrintBeforeSend?: boolean
+  showManagerGuidance?: boolean
+  canRevise?: boolean
   onRetryPaperReturnNote?: () => void
   report: DeliveryReport
   canManage: boolean
@@ -94,7 +98,12 @@ export function ReportDeliveryPanel({
         <h2>送出紀錄</h2>
         {!report.sent_on ? (
           <div>
-            {'還沒登記送出。系統不會寄出檔案，請把檔案交給業主後，在這裡登記。' +
+            {report.lifecycle === 'SUPERSEDED_UNSENT'
+              ? '未送出，已換掉。'
+              : canManage
+                ? '還沒登記送出。系統不會寄出檔案，請把檔案交給業主後，在這裡登記。'
+                : '還沒登記送出。系統不會寄出檔案。'}
+            {report.lifecycle !== 'SUPERSEDED_UNSENT' &&
               `送出前發現錯，更正後還是版次 ${report.letter}。`}
           </div>
         ) : (
@@ -108,19 +117,19 @@ export function ReportDeliveryPanel({
                 : report.owner_response
                   ? '已登記業主回覆。'
                   : '等業主回覆接不接受查驗。'}
-            {report.paper_returned_on &&
-              report.lifecycle !== 'SUPERSEDED_SENT' && (
-                <>
-                  <NoBreak>
-                    {formatReportDate(report.paper_returned_on)}
-                  </NoBreak>
-                  {` 退回紙本，請依退回意見更正；新版會是 ${
-                    report.next_letter
-                      ? `版次 ${report.next_letter}`
-                      : '下一個版次'
-                  }。`}
-                </>
-              )}
+            {report.paper_returned_on && (
+              <>
+                {report.lifecycle === 'SUPERSEDED_SENT' && '業主高層於 '}
+                <NoBreak>{formatReportDate(report.paper_returned_on)}</NoBreak>
+                {report.lifecycle === 'SUPERSEDED_SENT'
+                  ? ' 退回紙本。'
+                  : ` 退回紙本，請依退回意見更正；新版會是 ${
+                      report.next_letter
+                        ? `版次 ${report.next_letter}`
+                        : '下一個版次'
+                    }。`}
+              </>
+            )}
           </div>
         )}
         {report.owner_response && (
@@ -154,6 +163,13 @@ export function ReportDeliveryPanel({
               <p>原因：{report.owner_response.note}</p>
             )}
           </>
+        )}
+        {showManagerGuidance && (
+          <p>
+            {canRevise === false
+              ? '登記送出、業主回覆與更正請聯絡專案經理。'
+              : '登記送出與業主回覆請聯絡專案經理。'}
+          </p>
         )}
         {report.sent_on && report.owner_response && (
           <p>業主接受只代表同意到場查驗，不代表查驗合格。</p>

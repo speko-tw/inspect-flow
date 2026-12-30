@@ -332,6 +332,17 @@ describe('ReportHistoryPage', () => {
     vi.mocked(reportHistory).mockResolvedValue({
       items: [
         {
+          report_id: 'issued-unsent',
+          revision: 1,
+          letter: 'A',
+          lifecycle: 'CURRENT',
+          status: 'ISSUED',
+          issued_by_name: 'DEMO 經理',
+          issued_at: '2026-12-22T00:00:00Z',
+          sent_on: null,
+          revision_note: null,
+        },
+        {
           report_id: 'superseded-unsent',
           revision: 2,
           letter: 'B',
@@ -380,10 +391,119 @@ describe('ReportHistoryPage', () => {
       '第 3 次送出',
     )
     const superseded = screen.getByText('已被新的那一份取代')
-    expect(
-      superseded.closest('.report-history-event-summary'),
-    ).toHaveTextContent('預定第 1 次送出')
+    const supersededSummary = superseded.closest(
+      '.report-history-event-summary',
+    )
+    expect(supersededSummary).toHaveTextContent('未送出，已換掉')
+    expect(supersededSummary).not.toHaveTextContent('預定第 1 次送出')
   })
+
+  it('未送出且已被取代的摘要不推定預定送出次數', async () => {
+    vi.mocked(fetchReportEvents).mockResolvedValue({
+      items: [],
+      next_cursor: null,
+    })
+    vi.mocked(reportHistory).mockResolvedValue({
+      items: [
+        {
+          report_id: 'old-unsent',
+          revision: 1,
+          letter: 'A',
+          lifecycle: 'SUPERSEDED_UNSENT',
+          status: 'SUPERSEDED',
+          issued_by_name: 'DEMO 經理',
+          issued_at: '2026-12-22T00:00:00Z',
+          sent_on: null,
+          revision_note: null,
+        },
+      ],
+      next_cursor: null,
+    })
+    vi.mocked(getReport).mockResolvedValue({
+      viewer_project_role: 'manager',
+      id: 'old-unsent',
+      document_number: 'DEMO-RPT-001',
+      name: 'DEMO 報告',
+      status: 'SUPERSEDED',
+      lifecycle: 'SUPERSEDED_UNSENT',
+      letter: 'A',
+      sent_on: null,
+      numbering: { letter: 'A', send_no: 1, provisional: true },
+    } as Awaited<ReturnType<typeof getReport>>)
+    mount('/projects/p1/reports/old-unsent/history')
+    const summary = await screen.findByRole('region', { name: '報告概要' })
+    expect(summary).toHaveTextContent('未送出，已換掉')
+    expect(summary).not.toHaveTextContent('預定第 1 次送出')
+  })
+
+  it.each(['loading', 'failure'] as const)(
+    '已送出報告在歷程%s時不把核發事件寫成預定送出',
+    async (historyState) => {
+      vi.mocked(getReport).mockResolvedValue({
+        viewer_project_role: 'manager',
+        id: 'r1',
+        document_number: 'DEMO-RPT-001',
+        name: 'DEMO 報告',
+        status: 'ISSUED',
+        lifecycle: 'CURRENT',
+        letter: 'A',
+        sent_on: '2026-12-22',
+        numbering: { letter: 'A', send_no: 3, provisional: false },
+      } as Awaited<ReturnType<typeof getReport>>)
+      let resolveHistory:
+        | ((value: Awaited<ReturnType<typeof reportHistory>>) => void)
+        | undefined
+      if (historyState === 'loading') {
+        vi.mocked(reportHistory).mockReturnValue(
+          new Promise((resolve) => {
+            resolveHistory = resolve
+          }),
+        )
+      } else {
+        vi.mocked(reportHistory).mockRejectedValue(new Error('DEMO history'))
+      }
+      vi.mocked(fetchReportEvents)
+        .mockResolvedValueOnce({
+          items: [
+            event('issued-current', 'EXTERNAL', {
+              kind: 'ISSUED',
+              report_id: 'r1',
+              letter: 'A',
+              send_no: 3,
+            }),
+          ],
+          next_cursor: null,
+        })
+        .mockResolvedValueOnce({ items: [], next_cursor: null })
+      mount()
+      const issued = await screen.findByText('核發報告')
+      const eventSummary = issued.closest('.report-history-event-summary')
+      expect(eventSummary).not.toHaveTextContent('預定第 3 次送出')
+      const summary = await screen.findByRole('region', { name: '報告概要' })
+      expect(summary).toHaveTextContent('第 3 次送出')
+      if (historyState === 'loading') {
+        resolveHistory?.({
+          items: [
+            {
+              report_id: 'r1',
+              revision: 1,
+              letter: 'A',
+              lifecycle: 'CURRENT',
+              status: 'ISSUED',
+              issued_by_name: 'DEMO 經理',
+              issued_at: '2026-12-22T00:00:00Z',
+              sent_on: '2026-12-22',
+              revision_note: null,
+            },
+          ],
+          next_cursor: null,
+        })
+        await waitFor(() =>
+          expect(eventSummary).toHaveTextContent('第 3 次送出'),
+        )
+      }
+    },
+  )
 
   it('同字母版次可先標列印，不推定已送出', async () => {
     vi.mocked(reportHistory).mockResolvedValue({

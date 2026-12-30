@@ -162,6 +162,152 @@ it('未送出的新版本只顯示先通知行政列印的原因', () => {
   expect(screen.queryByText(/業主接受只代表/)).toBeNull()
 })
 
+it('封存時不顯示可先通知行政列印的引導', async () => {
+  route(
+    <ReportDeliverySection
+      detail={{
+        ...detail,
+        sent_on: null,
+        owner_response: null,
+        print_action: { ...detail.print_action!, can_mark: true },
+      }}
+      projectId="p1"
+      archived
+      onChanged={vi.fn()}
+    />,
+  )
+  expect(
+    screen.queryByText('同版次業主已接受查驗，可先通知行政列印。'),
+  ).toBeNull()
+  expect(screen.queryByRole('button', { name: '通知行政列印' })).toBeNull()
+})
+
+it('結果不明時移除可先通知行政列印的引導', async () => {
+  vi.spyOn(api, 'reportHistory').mockResolvedValue({
+    items: [],
+    next_cursor: null,
+  })
+  vi.spyOn(api, 'registerReportEvent').mockRejectedValue(
+    new Error('DEMO network failure'),
+  )
+  route(
+    <ReportDeliverySection
+      detail={{
+        ...detail,
+        sent_on: null,
+        owner_response: null,
+        print_action: { ...detail.print_action!, can_mark: true },
+      }}
+      projectId="p1"
+      archived={false}
+      onChanged={vi.fn()}
+    />,
+  )
+  fireEvent.click(screen.getByRole('button', { name: '通知行政列印' }))
+  fireEvent.click(screen.getByRole('button', { name: '確認' }))
+  expect(
+    await screen.findByText('登記結果需要重新確認，暫時不要再登記。'),
+  ).toBeVisible()
+  expect(
+    screen.queryByText('同版次業主已接受查驗，可先通知行政列印。'),
+  ).toBeNull()
+  expect(screen.queryByRole('button', { name: '通知行政列印' })).toBeNull()
+})
+
+it.each(['engineer', 'inspector', 'viewer'] as const)(
+  '已核發現行版的非經理角色%s看得到正確聯絡說明',
+  (role) => {
+    route(
+      <ReportDeliverySection
+        detail={{
+          ...detail,
+          viewer_project_role: role,
+          status: 'ISSUED',
+          lifecycle: 'CURRENT',
+          can_revise: false,
+          sent_on: null,
+          owner_response: null,
+        }}
+        projectId="p1"
+        archived={false}
+        onChanged={vi.fn()}
+      />,
+    )
+    expect(
+      screen.getByText('登記送出、業主回覆與更正請聯絡專案經理。'),
+    ).toBeVisible()
+    expect(screen.queryByText(/在這裡登記/)).toBeNull()
+    expect(screen.queryByRole('button', { name: '登記送出' })).toBeNull()
+    expect(screen.queryByRole('button', { name: '登記業主回覆' })).toBeNull()
+  },
+)
+
+it('非經理可更正時不把更正責任也交給專案經理', () => {
+  route(
+    <ReportDeliverySection
+      detail={{
+        ...detail,
+        viewer_project_role: 'engineer',
+        status: 'ISSUED',
+        lifecycle: 'CURRENT',
+        can_revise: true,
+        sent_on: null,
+        owner_response: null,
+      }}
+      projectId="p1"
+      archived={false}
+      onChanged={vi.fn()}
+    />,
+  )
+  expect(screen.getByText('登記送出與業主回覆請聯絡專案經理。')).toBeVisible()
+  expect(screen.queryByText(/更正.*請聯絡專案經理/)).toBeNull()
+})
+
+it('整頁只由送出區說明非經理的送出與回覆責任', () => {
+  const current = {
+    ...detail,
+    viewer_project_role: 'engineer',
+    status: 'ISSUED',
+    lifecycle: 'CURRENT',
+    can_issue: false,
+    can_revise: true,
+    can_read_history: false,
+    sent_on: null,
+    owner_response: null,
+  } as api.ReportDetail
+  vi.spyOn(api, 'reportHistory').mockResolvedValue({
+    items: [],
+    next_cursor: null,
+  })
+  route(
+    <ReportDetailView
+      detail={current}
+      projectId="p1"
+      canGenerate={false}
+      busy={false}
+      generating={false}
+      failure={null}
+      error=""
+      message=""
+      revisionMessage=""
+      generatedTick={0}
+      onBusyChange={vi.fn()}
+      onArchived={vi.fn()}
+      onUncertainChange={vi.fn()}
+      onGenerate={vi.fn()}
+      onEditForm={vi.fn()}
+      onReselect={vi.fn()}
+      onBack={vi.fn()}
+      archived={false}
+      onChanged={vi.fn()}
+      onOpen={vi.fn()}
+    />,
+  )
+  expect(screen.getByText('登記送出與業主回覆請聯絡專案經理。')).toBeVisible()
+  expect(screen.getAllByText(/登記送出與業主回覆/)).toHaveLength(1)
+  expect(screen.queryByText(/核發後內容不能修改/)).toBeNull()
+})
+
 it('正在登記業主回覆時顯示查驗合格提醒', async () => {
   mockLatestSentReport()
   route(

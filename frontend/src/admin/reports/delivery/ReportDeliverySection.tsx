@@ -326,8 +326,21 @@ export function ReportDeliverySection({
         prioritizeWorkingDraft={prioritizeWorkingDraft}
         paperReturnNoteError={paperReturnNoteError}
         allowPrintBeforeSend={
-          !detail.sent_on && detail.print_action?.can_mark === true
+          !archived &&
+          !uncertain &&
+          !detail.sent_on &&
+          detail.print_action?.can_mark === true
         }
+        showManagerGuidance={
+          !archived &&
+          !uncertain &&
+          detail.status === 'ISSUED' &&
+          detail.lifecycle === 'CURRENT' &&
+          ['engineer', 'inspector', 'viewer'].includes(
+            detail.viewer_project_role ?? '',
+          )
+        }
+        canRevise={detail.can_revise}
         onRetryPaperReturnNote={() => {
           setPaperReturnNoteErrorState(null)
           setReturnNoteRetry((value) => value + 1)

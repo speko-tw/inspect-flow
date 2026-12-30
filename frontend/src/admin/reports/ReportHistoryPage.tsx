@@ -36,6 +36,7 @@ import './ReportHistoryPage.css'
 
 type Audience = ReportEvent['audience']
 type EventPage = { items: ReportEvent[]; next_cursor: string | null }
+type VersionSendState = Pick<ReportVersion, 'sent_on' | 'lifecycle'>
 
 const EVENT_NAMES: Record<string, string> = {
   SENT: '已送出',
@@ -160,8 +161,8 @@ function ReportHistoryContent({
     report ? report.name?.trim() || report.document_number : '版次與更正紀錄',
   )
   const [legacyVersions, setLegacyVersions] = useState<ReportVersion[]>([])
-  const [versionSendDates, setVersionSendDates] = useState<
-    Record<string, string | null>
+  const [versionSendStates, setVersionSendStates] = useState<
+    Record<string, VersionSendState>
   >({})
   const [voidTarget, setVoidTarget] = useState<ReportEvent | null>(null)
   const [voidNote, setVoidNote] = useState('')
@@ -185,10 +186,14 @@ function ReportHistoryContent({
       items: Awaited<ReturnType<typeof reportHistory>>['items'],
     ) => {
       if (epoch.current !== requestEpoch) return
-      setVersionSendDates(
-        Object.fromEntries(
-          items.map((version) => [version.report_id, version.sent_on ?? null]),
-        ),
+      setVersionSendStates(
+        items.reduce<Record<string, VersionSendState>>((states, version) => {
+          states[version.report_id] = {
+            sent_on: version.sent_on ?? null,
+            lifecycle: version.lifecycle,
+          }
+          return states
+        }, {}),
       )
     }
     getReport(projectId, reportId)
@@ -269,7 +274,7 @@ function ReportHistoryContent({
     setReport(null)
     setReportLoadError(false)
     setLegacyVersions([])
-    setVersionSendDates({})
+    setVersionSendStates({})
     setVoidBlocked(false)
     setRetry((value) => value + 1)
   }
@@ -473,9 +478,12 @@ function ReportHistoryContent({
                       )}
                     {event.send_no != null &&
                       (() => {
-                        const sentOn = event.report_id
-                          ? versionSendDates[event.report_id]
+                        const version = event.report_id
+                          ? versionSendStates[event.report_id]
                           : undefined
+                        if (version?.lifecycle === 'SUPERSEDED_UNSENT') {
+                          return <NoBreak>未送出，已換掉</NoBreak>
+                        }
                         const isKnownSent =
                           (event.kind === 'SENT' && !event.voided) ||
                           [
@@ -483,9 +491,8 @@ function ReportHistoryContent({
                             'OWNER_REJECTED',
                             'PAPER_RETURNED',
                           ].includes(event.kind) ||
-                          Boolean(sentOn)
-                        const isKnownUnsent =
-                          sentOn === null || event.kind === 'ISSUED'
+                          Boolean(version?.sent_on)
+                        const isKnownUnsent = version?.sent_on === null
                         if (!isKnownSent && !isKnownUnsent) return null
                         return (
                           <NoBreak>
@@ -647,13 +654,16 @@ function ReportHistoryContent({
   const thisLetter = report?.numbering?.letter ?? report?.letter
   const sendNo = report?.numbering?.send_no ?? report?.send_no
   const summaryTime = report?.sent_on || report?.issued_at
-  const sendSummary = report?.sent_on
-    ? sendNo
-      ? `第 ${sendNo} 次送出`
-      : '已送出'
-    : sendNo
-      ? `預定第 ${sendNo} 次送出，尚未送出`
-      : '還沒送出'
+  const sendSummary =
+    report?.lifecycle === 'SUPERSEDED_UNSENT'
+      ? '未送出，已換掉'
+      : report?.sent_on
+        ? sendNo
+          ? `第 ${sendNo} 次送出`
+          : '已送出'
+        : sendNo
+          ? `預定第 ${sendNo} 次送出，尚未送出`
+          : '還沒送出'
   const statusPresentation = report ? reportStatusPresentation(report) : null
 
   return (

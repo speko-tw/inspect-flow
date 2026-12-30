@@ -574,13 +574,6 @@ export function ReportVersionPanel({
               focusResult={issuedHere}
             >
               <p>{formalStatusSentence(detail)}</p>
-              {detail.can_read_history &&
-                !archived &&
-                detail.status !== 'SUPERSEDED' && (
-                  <p>
-                    核發後內容不能修改；需要更正時，請由專案經理按「更正這份報告」。
-                  </p>
-                )}
             </Notice>
           )}
           {!viewer && (
@@ -728,11 +721,11 @@ export function ReportVersionPanel({
         !detail.issue_requires_named_account &&
         detail.can_read_history &&
         !archived &&
+        !uncertain &&
+        detail.status !== 'ISSUED' &&
         !['CANCELLED', 'SUPERSEDED'].includes(detail.status) && (
           <p>
-            {detail.status === 'ISSUED'
-              ? '核發或更正這份報告，請找專案經理：'
-              : '核發請找專案經理：'}
+            核發請找專案經理：
             {detail.managers?.join('、') || '請向專案管理者確認經理名單'}。
           </p>
         )}

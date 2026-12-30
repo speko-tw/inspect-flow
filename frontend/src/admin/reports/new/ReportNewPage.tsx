@@ -817,7 +817,7 @@ function ReportNewContent({
                   >
                     依系統與類型各做一份
                   </Button>
-                  {disabledReason && <> ｜{disabledReason}</>}
+                  {disabledReason && <> {disabledReason}</>}
                   {splitHint && (
                     <span className="report-new-split-hint">{splitHint}</span>
                   )}

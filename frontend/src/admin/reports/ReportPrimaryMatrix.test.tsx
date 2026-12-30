@@ -191,7 +191,7 @@ function makeReport(state: string, role: Role): api.ReportDetail {
     id: 'rptui2-current',
     name: 'DEMO 給水管試壓查驗報告',
     status,
-    document_number: 'DEMO-RPTUI2-001',
+    document_number: 'DEMO-RPT-001',
     revision: state === 'ISSUED_B_UNSENT' ? 2 : 1,
     revision_label: state === 'ISSUED_B_UNSENT' ? 'B' : 'A',
     lifecycle:

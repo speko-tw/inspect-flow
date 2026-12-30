@@ -105,6 +105,25 @@ describe('登記確認', () => {
     ).not.toBeInTheDocument()
   })
 
+  it('未送出且已被取代時明示已換掉，不引導在本份登記', () => {
+    render(
+      <ReportDeliveryPanel
+        report={{
+          ...exampleReport,
+          status: 'SUPERSEDED',
+          lifecycle: 'SUPERSEDED_UNSENT',
+          sent_on: null,
+        }}
+        canManage
+        onRegister={vi.fn()}
+        historyHref="#history"
+      />,
+    )
+    expect(screen.getByText(/未送出，已換掉/)).toBeVisible()
+    expect(screen.queryByText(/在這裡登記/)).toBeNull()
+    expect(screen.queryByRole('button', { name: '登記送出' })).toBeNull()
+  })
+
   it('被取代且曾紙本退回的舊版不再指示依退回意見更正', () => {
     render(
       <ReportDeliveryPanel
@@ -114,12 +133,19 @@ describe('登記確認', () => {
           lifecycle: 'SUPERSEDED_SENT',
           sent_on: today,
           paper_returned_on: '2026-12-24',
+          paper_return_note: 'DEMO 退回意見',
         }}
         canManage
         onRegister={vi.fn()}
         historyHref="#history"
       />,
     )
+    expect(
+      screen.getByText(/此版已被新版取代/).closest('div'),
+    ).toHaveTextContent(/業主高層於\s*2026\/12\/24\s*退回紙本/)
+    expect(screen.getByText(/12\/24/)).toBeVisible()
+    expect(screen.getByText(/退回紙本。/)).toBeVisible()
+    expect(screen.getByText('退回意見：DEMO 退回意見')).toBeVisible()
     expect(
       screen.queryByText(/退回紙本，請依退回意見更正；新版會是/),
     ).not.toBeInTheDocument()
