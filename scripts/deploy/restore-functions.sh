@@ -1,0 +1,278 @@
+saved_read() {
+  if [ -r "$1" ]; then sed -n '1p' "$1"; else sudo sed -n '1p' "$1"; fi
+}
+save_run() {
+  local path="$1"
+  shift
+  if [ -r "$path" ]; then "$@"; else sudo "$@"; fi
+}
+saved_original() {
+  local saved_env saved_map original_path saved_path status env_name
+  local -a compose_args=()
+  local -a clean_compose_env=()
+  saved_env="$(mktemp "$PWD/.inspectflow-saved-env.XXXXXXXX")" || return 1
+  chmod 600 "$saved_env"
+  if ! save_run "$SAVE/.env" cat "$SAVE/.env" > "$saved_env"; then
+    rm -f "$saved_env"
+    return 1
+  fi
+  saved_map="$(save_run "$SAVE/upgrade-compose-files" \
+    cat "$SAVE/upgrade-compose-files")" || {
+    rm -f "$saved_env"
+    return 1
+  }
+  while IFS="$(printf '\t')" read -r original_path saved_path; do
+    [ -n "$original_path" ] && [ -n "$saved_path" ] || continue
+    if ! save_run "$SAVE/$saved_path" test -f "$SAVE/$saved_path"; then
+      rm -f "$saved_env"
+      return 1
+    fi
+    compose_args+=(-f "$SAVE/$saved_path")
+  done <<< "$saved_map"
+  while IFS= read -r env_name; do
+    case "$env_name" in
+      COMPOSE_*|INSPECTFLOW_*) clean_compose_env+=(-u "$env_name") ;;
+    esac
+  done < <(compgen -e)
+  if env "${clean_compose_env[@]}" \
+    docker compose --project-directory "$PWD" --env-file "$saved_env" \
+    "${compose_args[@]}" "$@"; then
+    status=0
+  else
+    status=$?
+  fi
+  rm -f "$saved_env"
+  return "$status"
+}
+operator_run() {
+  local path="$1"
+  shift
+  if [ -w "$path" ]; then "$@"; else sudo "$@"; fi
+}
+operator_copy() {
+  local source="$1" target="$2"
+  if [ -r "$source" ] && { [ -w "$target" ] || \
+    { [ ! -e "$target" ] && [ -w "$(dirname "$target")" ]; }; }; then
+    cp -a "$source" "$target"
+  else
+    sudo cp -a "$source" "$target"
+  fi
+}
+operator_install() {
+  local source="$1" target="$2"
+  if [ -r "$source" ] && { [ -w "$target" ] || \
+    { [ ! -e "$target" ] && [ -w "$(dirname "$target")" ]; }; }; then
+    install -m 600 "$source" "$target"
+  else
+    sudo install -m 600 -o "$(id -u)" -g "$(id -g)" "$source" "$target"
+  fi
+}
+backup_run() {
+  if [ -r "$INSPECTFLOW_RESTORE_BACKUPS" ]; then "$@"; else sudo "$@"; fi
+}
+save_verify() {
+  if [ -r "$1/SHA256SUMS" ]; then
+    ( cd "$1" && sha256sum -c SHA256SUMS )
+  else
+    sudo sh -c 'cd "$1" && sha256sum -c SHA256SUMS' sh "$1"
+  fi
+}
+load_upgrade_save() {
+  local save_record_path="${INSPECTFLOW_UPGRADE_SAVE_PATH_FILE:-$HOME/.inspectflow-upgrade-save-path}"
+  if [ ! -r "$save_record_path" ]; then
+    echo '找不到 4.2 SAVE 記錄，停止' >&2
+    return 1
+  fi
+  SAVE="$(sed -n '1p' "$save_record_path")"
+  if [ -z "$SAVE" ]; then
+    echo '4.2 SAVE 記錄是空的，停止' >&2
+    return 1
+  fi
+  save_verify "$SAVE" || { echo '4.2 SAVE checksum 驗證失敗' >&2; return 1; }
+  SAVED_BACKUP_NAME="$(saved_read "$SAVE/upgrade-backup-name")"
+  SAVED_BACKUP_VERSION="$(saved_read "$SAVE/upgrade-backup-version")"
+  SAVED_IMAGE_REF="$(saved_read "$SAVE/upgrade-image-ref")"
+  SAVED_BACKUP_ROOT="$(saved_read "$SAVE/upgrade-backup-root")"
+  case "$SAVED_BACKUP_ROOT" in
+    /*) ;;
+    *) echo '4.2 SAVE 備份根目錄無效，停止' >&2; return 1 ;;
+  esac
+  INSPECTFLOW_RESTORE_BACKUPS="$SAVED_BACKUP_ROOT"
+  export INSPECTFLOW_RESTORE_BACKUPS
+  if ! printf '%s\n' "$SAVED_IMAGE_REF" | \
+    grep -Eq '^.+@sha256:[0-9a-f]{64}$'; then
+    echo '4.2 SAVE image digest 無效，停止' >&2
+    return 1
+  fi
+  case "$SAVED_BACKUP_NAME" in
+    inspectflow-backup-????????T??????Z-keep) ;;
+    *) echo '4.2 SAVE 備份名稱無效，停止' >&2; return 1 ;;
+  esac
+  SAVED_BACKUP_DIR="$INSPECTFLOW_RESTORE_BACKUPS/$SAVED_BACKUP_NAME"
+  if ! backup_run test -d "$SAVED_BACKUP_DIR" || \
+    ! backup_run test -f "$SAVED_BACKUP_DIR/manifest.json" || \
+    ! backup_run test ! -L "$SAVED_BACKUP_DIR/manifest.json"; then
+    echo 'SAVE 指向的升級前備份或 manifest 不存在，停止還原' >&2
+    return 1
+  fi
+  SAVED_BACKUP_CREATED_AT="$(backup_run jq -er \
+    '.created_at | strings' "$SAVED_BACKUP_DIR/manifest.json")"
+  SAVED_MANIFEST_NAME="$(backup_run jq -er \
+    '.name | strings' "$SAVED_BACKUP_DIR/manifest.json")"
+  SAVED_MANIFEST_VERSION="$(backup_run jq -er \
+    '.app.version | strings' "$SAVED_BACKUP_DIR/manifest.json")"
+  SAVED_MANIFEST_IMAGE_NAME="$(backup_run jq -er \
+    '.image.name | strings' "$SAVED_BACKUP_DIR/manifest.json")"
+  SAVED_MANIFEST_IMAGE_DIGEST="$(backup_run jq -er \
+    '.image.digest | strings' "$SAVED_BACKUP_DIR/manifest.json")"
+  if [ -z "$SAVED_BACKUP_CREATED_AT" ] || \
+    [ -z "$SAVED_BACKUP_VERSION" ] || \
+    [ "$SAVED_MANIFEST_NAME" != "$SAVED_BACKUP_NAME" ] || \
+    [ "$SAVED_MANIFEST_VERSION" != "$SAVED_BACKUP_VERSION" ] || \
+    [ "$SAVED_MANIFEST_IMAGE_NAME@$SAVED_MANIFEST_IMAGE_DIGEST" != \
+      "$SAVED_IMAGE_REF" ]; then
+    echo 'SAVE 記錄與升級前備份 manifest 不符，停止還原' >&2
+    return 1
+  fi
+}
+persist_restore_compose_files() {
+  local saved_compose_files compose_file_value overlay
+  saved_compose_files="$(save_run "$SAVE/upgrade-compose-files" \
+    awk -F '\t' '{ if (NR > 1) printf ":"; printf "%s", $1 }' \
+    "$SAVE/upgrade-compose-files")" || return 1
+  compose_file_value="$saved_compose_files"
+  for overlay in "$@"; do
+    case ":$compose_file_value:" in
+      *:"$overlay":*) ;;
+      *) compose_file_value="$compose_file_value:$overlay" ;;
+    esac
+  done
+  set_env_key() {
+    local key="$1" value="$2"
+    if operator_run .env grep -q "^${key}=" .env; then
+      case "$(uname -s)" in
+        Darwin)
+          operator_run .env sed -i '' "s|^${key}=.*|${key}=${value}|" .env
+          ;;
+        *)
+          operator_run .env sed -i "s|^${key}=.*|${key}=${value}|" .env
+          ;;
+      esac
+    else
+      printf '%s=%s\n' "$key" "$value" | \
+        operator_run .env tee -a .env >/dev/null
+    fi
+  }
+  set_env_key INSPECTFLOW_RESTORE_TARGET "$INSPECTFLOW_RESTORE_TARGET"
+  set_env_key COMPOSE_FILE "$compose_file_value"
+  COMPOSE_FILE="$compose_file_value"
+  export COMPOSE_FILE
+}
+write_saved_image_override() {
+  local image_override="$1" service
+  SAVED_IMAGE_REF="$(saved_read "$SAVE/upgrade-image-ref")" || return 1
+  printf '%s\n' "$SAVED_IMAGE_REF" | \
+    grep -Eq '^.+@sha256:[0-9a-f]{64}$' || return 1
+  {
+    printf 'services:\n'
+    for service in app migrate initialize; do
+      printf '  %s:\n    image: %s\n' "$service" "$SAVED_IMAGE_REF"
+    done
+  } > "$image_override"
+  chmod 600 "$image_override"
+}
+restore_saved_deployment_files() {
+  local config_old saved_map original_path saved_path saved_proxy_path
+  save_verify "$SAVE" || return 1
+  saved_map="$(save_run "$SAVE/upgrade-compose-files" \
+    cat "$SAVE/upgrade-compose-files")" || return 1
+  saved_proxy_path="$(saved_read "$SAVE/upgrade-proxy-config-path")" || \
+    return 1
+  save_run "$SAVE/.env" test -f "$SAVE/.env" || return 1
+  save_run "$SAVE/config" test -d "$SAVE/config" || return 1
+  save_run "$SAVE/proxy.conf" test -f "$SAVE/proxy.conf" || return 1
+  save_run "$SAVE/proxy.conf" test -n "$saved_proxy_path" || return 1
+  while IFS="$(printf '\t')" read -r original_path saved_path; do
+    [ -n "$original_path" ] && [ -n "$saved_path" ] || continue
+    save_run "$SAVE/$saved_path" test -f "$SAVE/$saved_path" || {
+      echo 'SAVE Compose 副本不存在，未還原部署檔' >&2
+      return 1
+    }
+  done <<< "$saved_map"
+  if [ -e config ] || [ -L config ]; then
+    config_old="$(mktemp -d "$PWD/config.before-rollback.XXXXXXXX")" || \
+      return 1
+    rmdir "$config_old" || return 1
+    operator_run . mv config "$config_old" || return 1
+  fi
+  operator_copy "$SAVE/config" ./config || return 1
+  while IFS="$(printf '\t')" read -r original_path saved_path; do
+    [ -n "$original_path" ] && [ -n "$saved_path" ] || continue
+    operator_install "$SAVE/$saved_path" "$original_path" || return 1
+  done <<< "$saved_map"
+  operator_install "$SAVE/.env" .env || return 1
+  operator_install "$SAVE/proxy.conf" "$saved_proxy_path"
+}
+sync_image_ref() {
+  local image_ref_tmp old_image_ref
+  image_ref_tmp="$(mktemp "$PWD/image-ref.txt.tmp.XXXXXXXX")"
+  ( umask 077; printf '%s\n' "$SAVED_IMAGE_REF" > "$image_ref_tmp" )
+  chmod 600 "$image_ref_tmp"
+  if [ -e image-ref.txt ] || [ -L image-ref.txt ]; then
+    if [ -L image-ref.txt ] || ! cmp -s "$image_ref_tmp" image-ref.txt; then
+      old_image_ref="$(mktemp "$PWD/image-ref.txt.previous.$(date -u +%Y%m%dT%H%M%SZ).XXXXXXXX")"
+      mv -f image-ref.txt "$old_image_ref"
+    fi
+  fi
+  if [ -e image-ref.txt ] && cmp -s "$image_ref_tmp" image-ref.txt; then
+    rm -f "$image_ref_tmp"
+  else
+    mv -f "$image_ref_tmp" image-ref.txt
+  fi
+}
+version_needs_new_tool() {
+  awk -F. '{ exit !(($1 + 0) == 0 && ($2 + 0) < 8) }' <<EOF
+$1
+EOF
+}
+compose_base() {
+  local -a files=()
+  local -a args=()
+  local file_list="${COMPOSE_FILE:-}"
+  local file
+  if [ -z "$file_list" ] && [ -r .env ]; then
+    file_list="$(sed -n 's/^COMPOSE_FILE=//p' .env | tail -n 1)"
+  fi
+  if [ -n "$file_list" ]; then
+    IFS=: read -r -a files <<< "$file_list"
+  else
+    files=(compose.yaml)
+    if [ -f compose.override.yaml ]; then
+      files+=(compose.override.yaml)
+    fi
+  fi
+  for file in "${files[@]}"; do args+=(-f "$file"); done
+  docker compose "${args[@]}" "$@"
+}
+original() { compose_base "$@"; }
+normal() { compose_base -f compose.restore-layout.yaml "$@"; }
+maintenance() {
+  compose_base -f compose.restore-layout.yaml \
+    -f compose.restore-maintenance.yaml "$@"
+}
+restore_marker_state() {
+  local marker_data="${1:-$INSPECTFLOW_RESTORE_TARGET/data}"
+  local marker_relative="${2:-.restore-in-progress.json}"
+  local volume_options=ro
+  if [ "${INSPECTFLOW_SELINUX:-}" = ':z' ]; then volume_options=ro,z; fi
+  docker run --rm --read-only --network none --user 999:999 \
+    --volume "$marker_data:/marker:$volume_options" \
+    --entrypoint python "$INSPECTFLOW_RESTORE_TOOL_IMAGE" -c \
+    'import os, sys
+try:
+    os.stat(os.path.join("/marker", sys.argv[1]))
+except FileNotFoundError:
+    print("absent")
+else:
+    print("present")' "$marker_relative"
+}
