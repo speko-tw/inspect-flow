@@ -214,68 +214,203 @@ it('結果不明時移除可先通知行政列印的引導', async () => {
   expect(screen.queryByRole('button', { name: '通知行政列印' })).toBeNull()
 })
 
-it.each([
+const accepted = { kind: 'OWNER_ACCEPTED', occurred_on: '2026-12-20' } as const
+const managerGuidanceCases: {
+  state: string
+  sentOn: string | null
+  response: typeof accepted | null
+  returnedOn: string | null
+  canRevise: boolean
+  working: boolean
+  managers?: string[]
+  expected: string | null
+  managerButtons: string[]
+}[] = [
   {
-    role: 'inspector',
-    canRevise: false,
-    managers: ['DEMO 經理'],
-    expected: '登記送出、業主回覆與更正，請找專案經理：DEMO 經理。',
-  },
-  {
-    role: 'engineer',
-    canRevise: false,
-    managers: ['DEMO 經理一', 'DEMO 經理二'],
-    expected:
-      '登記送出、業主回覆與更正，請找專案經理：DEMO 經理一、DEMO 經理二。',
-  },
-  {
-    role: 'viewer',
+    state: '未送出、可更正',
+    sentOn: null,
+    response: null,
+    returnedOn: null,
     canRevise: true,
-    managers: ['DEMO 經理'],
-    expected: '登記送出與業主回覆，請找專案經理：DEMO 經理。',
+    working: false,
+    expected: '登記送出，請找專案經理：DEMO 經理。',
+    managerButtons: ['登記送出'],
   },
   {
-    role: 'engineer',
+    state: '未送出、多位經理',
+    sentOn: null,
+    response: null,
+    returnedOn: null,
+    canRevise: true,
+    working: false,
+    managers: ['DEMO 經理一', 'DEMO 經理二'],
+    expected: '登記送出，請找專案經理：DEMO 經理一、DEMO 經理二。',
+    managerButtons: ['登記送出'],
+  },
+  {
+    state: '未送出、不可更正',
+    sentOn: null,
+    response: null,
+    returnedOn: null,
     canRevise: false,
+    working: false,
+    expected: '登記送出與更正，請找專案經理：DEMO 經理。',
+    managerButtons: ['登記送出'],
+  },
+  {
+    state: '已送出未回覆、可更正',
+    sentOn: '2026-12-20',
+    response: null,
+    returnedOn: null,
+    canRevise: true,
+    working: false,
+    expected: '登記紙本退回與登記業主回覆，請找專案經理：DEMO 經理。',
+    managerButtons: ['登記紙本退回', '登記業主回覆'],
+  },
+  {
+    state: '已送出未回覆、不可更正',
+    sentOn: '2026-12-20',
+    response: null,
+    returnedOn: null,
+    canRevise: false,
+    working: false,
+    expected: '登記紙本退回、登記業主回覆與更正，請找專案經理：DEMO 經理。',
+    managerButtons: ['登記紙本退回', '登記業主回覆'],
+  },
+  {
+    state: '已接受、可更正',
+    sentOn: '2026-12-20',
+    response: accepted,
+    returnedOn: null,
+    canRevise: true,
+    working: false,
+    expected: '登記紙本退回，請找專案經理：DEMO 經理。',
+    managerButtons: ['登記紙本退回'],
+  },
+  {
+    state: '已接受、不可更正',
+    sentOn: '2026-12-20',
+    response: accepted,
+    returnedOn: null,
+    canRevise: false,
+    working: false,
+    expected: '登記紙本退回與更正，請找專案經理：DEMO 經理。',
+    managerButtons: ['登記紙本退回'],
+  },
+  {
+    state: '紙本退回、不可更正',
+    sentOn: '2026-12-20',
+    response: accepted,
+    returnedOn: '2026-12-21',
+    canRevise: false,
+    working: false,
+    managers: ['DEMO 經理'],
+    expected: '更正，請找專案經理：DEMO 經理。',
+    managerButtons: [],
+  },
+  {
+    state: '紙本退回、不可更正且無姓名',
+    sentOn: '2026-12-20',
+    response: accepted,
+    returnedOn: '2026-12-21',
+    canRevise: false,
+    working: false,
     managers: [],
     expected: '請找專案經理。',
+    managerButtons: [],
   },
   {
-    role: 'inspector',
+    state: '紙本退回、可更正且無姓名',
+    sentOn: '2026-12-20',
+    response: accepted,
+    returnedOn: '2026-12-21',
     canRevise: true,
+    working: false,
     managers: undefined,
-    expected: '請找專案經理。',
+    expected: null,
+    managerButtons: [],
   },
   {
-    role: 'viewer',
+    state: '已有工作版時不可再提示更正',
+    sentOn: '2026-12-20',
+    response: null,
+    returnedOn: null,
     canRevise: false,
-    managers: [' ', ''],
-    expected: '請找專案經理。',
+    working: true,
+    expected: '登記紙本退回與登記業主回覆，請找專案經理：DEMO 經理。',
+    managerButtons: ['登記紙本退回', '登記業主回覆'],
   },
-] as const)(
-  '已核發現行版顯示姓名與能力相符的聯絡說明：$expected',
-  ({ role, canRevise, managers, expected }) => {
-    route(
+] as const
+
+it.each(managerGuidanceCases)(
+  '經理聯絡說明只列目前動作：$state',
+  async ({
+    sentOn,
+    response,
+    returnedOn,
+    canRevise,
+    working,
+    managers,
+    expected,
+    managerButtons,
+  }) => {
+    if (sentOn) mockLatestSentReport()
+    const reportDetail = {
+      ...detail,
+      viewer_project_role: 'inspector',
+      status: 'ISSUED',
+      lifecycle: 'CURRENT',
+      can_revise: canRevise,
+      managers: managers ? [...managers] : ['DEMO 經理'],
+      sent_on: sentOn,
+      owner_response: response,
+      paper_returned_on: returnedOn,
+      working: null,
+      has_working_revision: working,
+    } as api.ReportDetail
+    const guidanceView = route(
       <ReportDeliverySection
-        detail={{
-          ...detail,
-          viewer_project_role: role,
-          status: 'ISSUED',
-          lifecycle: 'CURRENT',
-          can_revise: canRevise,
-          managers: managers ? [...managers] : undefined,
-          sent_on: null,
-          owner_response: null,
-        }}
+        detail={reportDetail}
         projectId="p1"
         archived={false}
+        prioritizeWorkingDraft={working}
         onChanged={vi.fn()}
       />,
     )
-    expect(screen.getByText(expected)).toBeVisible()
-    expect(screen.queryByText(/在這裡登記/)).toBeNull()
-    expect(screen.queryByRole('button', { name: '登記送出' })).toBeNull()
-    expect(screen.queryByRole('button', { name: '登記業主回覆' })).toBeNull()
+    if (expected) {
+      expect(await screen.findByText(expected)).toBeVisible()
+    } else {
+      await waitFor(() =>
+        expect(screen.queryByText(/請找專案經理/)).toBeNull(),
+      )
+    }
+    guidanceView.unmount()
+
+    const managerView = route(
+      <ReportDeliverySection
+        detail={{
+          ...reportDetail,
+          viewer_project_role: 'manager',
+          can_revise: true,
+          can_issue: true,
+        }}
+        projectId="p1"
+        archived={false}
+        prioritizeWorkingDraft={working}
+        onChanged={vi.fn()}
+      />,
+    )
+    for (const button of managerButtons) {
+      expect(await screen.findByRole('button', { name: button })).toBeVisible()
+    }
+    const deliveryButtons = screen
+      .queryAllByRole('button')
+      .map((button) => button.textContent?.trim())
+      .filter((label) =>
+        ['登記送出', '登記紙本退回', '登記業主回覆'].includes(label ?? ''),
+      )
+    expect(deliveryButtons).toEqual(managerButtons)
+    managerView.unmount()
   },
 )
 
@@ -341,10 +476,8 @@ it('整頁只由送出區說明非經理的送出與回覆責任', () => {
       onOpen={vi.fn()}
     />,
   )
-  expect(
-    screen.getByText('登記送出與業主回覆，請找專案經理：DEMO 經理。'),
-  ).toBeVisible()
-  expect(screen.getAllByText(/登記送出與業主回覆/)).toHaveLength(1)
+  expect(screen.getByText('登記送出，請找專案經理：DEMO 經理。')).toBeVisible()
+  expect(screen.getAllByText(/登記送出，請找專案經理/)).toHaveLength(1)
   expect(screen.queryByText(/核發後內容不能修改/)).toBeNull()
 })
 

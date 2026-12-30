@@ -785,7 +785,7 @@ function ReportNewContent({
                   已選 {chosen.length} 張
                   {disabledReason && (
                     <span className="report-new-note-text">
-                      ｜{disabledReason}
+                      {disabledReason}
                     </span>
                   )}
                 </>

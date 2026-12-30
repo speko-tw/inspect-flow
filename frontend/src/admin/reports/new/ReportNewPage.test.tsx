@@ -809,6 +809,38 @@ describe('依系統與類型各做一份（RPT-AC50）', () => {
 })
 
 describe('重挑收錄範圍（reselect）', () => {
+  it('沒有選取查驗單時，底列原因前不留孤立分隔符', async () => {
+    vi.mocked(sources.getReportSheets).mockResolvedValue({ items: [open] })
+    render(
+      <RouterProvider
+        router={createMemoryRouter(
+          [
+            {
+              path: '/projects/:projectId/reports/new',
+              element: (
+                <ReportNewPage
+                  canGenerate
+                  reselect={{
+                    reportId: 'r1',
+                    busy: false,
+                    onSave: vi.fn(),
+                    onCancel: vi.fn(),
+                  }}
+                />
+              ),
+            },
+          ],
+          { initialEntries: ['/projects/p1/reports/new'] },
+        )}
+      />,
+    )
+
+    const bottomBar = await screen.findByLabelText('調整收錄')
+    expect(bottomBar).toHaveTextContent('已選 0 張')
+    expect(bottomBar).toHaveTextContent('先勾選至少一張查驗單')
+    expect(bottomBar.textContent).not.toContain('｜')
+  })
+
   it('預設勾選這份報告已收的單，儲存時送出任務編號', async () => {
     const inThis = sheetRow('t7', {
       name: '這份已收的單',

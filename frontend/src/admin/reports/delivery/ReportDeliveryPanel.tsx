@@ -55,11 +55,38 @@ export function ReportDeliveryPanel({
     ?.map((name) => name.trim())
     .filter(Boolean)
     .join('、')
-  const managerActions =
-    canRevise === false ? '登記送出、業主回覆與更正' : '登記送出與業主回覆'
-  const managerGuidance = managerNames
-    ? `${managerActions}，請找專案經理：${managerNames}。`
-    : '請找專案經理。'
+  const canRegisterSend =
+    !report.sent_on &&
+    report.lifecycle === 'CURRENT' &&
+    report.status === 'ISSUED'
+  const canRegisterPaperReturn = Boolean(
+    report.sent_on && report.is_latest_sent && !report.paper_returned_on,
+  )
+  const canRegisterOwnerResponse = Boolean(
+    report.sent_on && report.is_latest_sent && !report.owner_response,
+  )
+  const managerActionLabels = [
+    canRegisterSend ? '登記送出' : null,
+    canRegisterPaperReturn ? '登記紙本退回' : null,
+    canRegisterOwnerResponse ? '登記業主回覆' : null,
+    canRevise === false &&
+    report.status === 'ISSUED' &&
+    report.lifecycle === 'CURRENT' &&
+    !prioritizeWorkingDraft
+      ? '更正'
+      : null,
+  ].filter((label): label is string => label !== null)
+  const managerActionPhrase =
+    managerActionLabels.length === 1
+      ? managerActionLabels[0]
+      : managerActionLabels.length > 1
+        ? `${managerActionLabels.slice(0, -1).join('、')}與${managerActionLabels.at(-1)}`
+        : null
+  const managerGuidance = managerActionPhrase
+    ? managerNames
+      ? `${managerActionPhrase}，請找專案經理：${managerNames}。`
+      : '請找專案經理。'
+    : null
   useEffect(() => {
     if (!message) return
     const timer = setTimeout(() => setMessage(''), 5000)
@@ -67,22 +94,20 @@ export function ReportDeliveryPanel({
   }, [message])
   const actions = canManage && (
     <>
-      {!report.sent_on &&
-        report.lifecycle === 'CURRENT' &&
-        report.status === 'ISSUED' && (
-          <Button
-            variant={prioritizeWorkingDraft ? 'secondary' : 'primary'}
-            onClick={() => setAction('sent')}
-          >
-            登記送出
-          </Button>
-        )}
+      {canRegisterSend && (
+        <Button
+          variant={prioritizeWorkingDraft ? 'secondary' : 'primary'}
+          onClick={() => setAction('sent')}
+        >
+          登記送出
+        </Button>
+      )}
       {report.sent_on && report.is_latest_sent && (
         <>
-          {!report.paper_returned_on && (
+          {canRegisterPaperReturn && (
             <Button onClick={() => setAction('paper')}>登記紙本退回</Button>
           )}
-          {!report.owner_response && (
+          {canRegisterOwnerResponse && (
             <Button
               variant={
                 !report.paper_returned_on && !prioritizeWorkingDraft
@@ -175,7 +200,7 @@ export function ReportDeliveryPanel({
             )}
           </>
         )}
-        {showManagerGuidance && <p>{managerGuidance}</p>}
+        {showManagerGuidance && managerGuidance && <p>{managerGuidance}</p>}
         {report.sent_on && report.owner_response && (
           <p>業主接受只代表同意到場查驗，不代表查驗合格。</p>
         )}
