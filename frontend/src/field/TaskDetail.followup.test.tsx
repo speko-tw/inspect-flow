@@ -39,7 +39,7 @@ it.each(['reload', 'new-place'])(
       { id: 'demo' },
     )
     fireEvent.click(
-      (await screen.findAllByRole('button', { name: '處理缺失' }))[0],
+      (await screen.findAllByRole('button', { name: '再登記一次' }))[0],
     )
     const dialog = screen.getByRole('dialog')
     fireEvent.click(within(dialog).getByRole('radio', { name: '改善中' }))

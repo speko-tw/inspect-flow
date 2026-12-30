@@ -641,6 +641,8 @@
 }
 .office-evidence-tab .office-comparison > figure {
   flex: 0 0 auto;
+  /* 讀取中也要用確定的欄寬算 4:3 高度（#1305）。 */
+  width: 100%;
 }
 .office-evidence-tab .office-photo-thumb {
   display: block;
@@ -650,6 +652,20 @@
   border: 0;
   background: transparent;
   cursor: zoom-in;
+}
+/*
+ * 讀取中外框先佔住 4:3（#1305）。圖片載入前沒有固有尺寸，欄高會塌掉、
+ * 提示蓋到下方文字；用百分比 padding 撐出 4:3，圖片疊在框內。
+ */
+.office-evidence-tab .office-photo-card .photo-image {
+  height: 0;
+  min-height: 0;
+  padding-bottom: 75%;
+}
+.office-evidence-tab .office-photo-card .photo-image > img {
+  position: absolute;
+  inset: 0;
+  height: 100%;
 }
 .office-evidence-tab .office-photo-card img {
   aspect-ratio: 4 / 3;
