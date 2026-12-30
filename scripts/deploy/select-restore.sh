@@ -51,15 +51,18 @@ cd "$PROJECT_DIR"
 PROJECT_DIR="$PWD"
 require_maintenance_tools
 restore_failure() {
-  local status=$?
+  local status=$? retry_mode=new
   trap - ERR
-  echo '還原失敗，保留 state、target 與備份。' >&2
+  if [ -e "${STATE_PATH:-}" ] || [ -L "${STATE_PATH:-}" ]; then
+    retry_mode=reuse
+  fi
+  echo '還原未完成；不刪除備份或既有 state/target。' >&2
   if [ "${RESTORE_PURPOSE:-$RESTORE_PURPOSE_DEFAULT}" = upgrade-copy ]; then
     printf '恢復原站：bash %q --resume --project-dir %q\n' \
       "$SCRIPT_DIR/backup-before-upgrade.sh" "$PROJECT_DIR" >&2
   else
-    printf '核對錯誤後重入：bash %q --reuse --project-dir %q\n' \
-      "$SCRIPT_DIR/select-restore.sh" "$PROJECT_DIR" >&2
+    printf '核對錯誤後重入：bash %q --%s --project-dir %q\n' \
+      "$SCRIPT_DIR/select-restore.sh" "$retry_mode" "$PROJECT_DIR" >&2
   fi
   exit "$status"
 }

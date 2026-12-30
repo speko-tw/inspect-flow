@@ -112,8 +112,19 @@ class DeployScriptTests(unittest.TestCase):
         result = self.run_script("select-restore.sh", "--new")
         self.assertEqual(result.returncode, 2)
         self.assertIn("export INSPECTFLOW_RESTORE_BACKUPS=", result.stderr)
+        self.assertIn("--new", result.stderr)
+        self.assertNotIn("--reuse", result.stderr)
         self.assertEqual(list(self.project.glob("restore-target.*")), [])
         self.assertEqual(list(self.project.glob("restore-tmp.*")), [])
+        self.assertFalse(self.calls.exists())
+
+    def test_existing_restore_state_keeps_reuse_recovery_hint(self):
+        state = self.project / ".inspectflow-restore-state.env"
+        state.write_text("RESTORE_SELECTION_FORMAT=1\n")
+        result = self.run_script("select-restore.sh", "--reuse")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("--reuse", result.stderr)
+        self.assertIn("缺少必要欄位", result.stderr)
         self.assertFalse(self.calls.exists())
 
     def test_removed_routes_and_unselected_rollback_never_stop_site(self):
