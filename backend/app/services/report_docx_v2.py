@@ -7,11 +7,13 @@ from hashlib import sha256
 from io import BytesIO
 from math import ceil
 
+import lxml.etree as etree
 from docx import Document
 from docx.enum.table import WD_CELL_VERTICAL_ALIGNMENT
 from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
+from docx.oxml.parser import parse_xml
 from docx.shared import Cm, Pt
 from PIL import Image
 
@@ -36,19 +38,117 @@ from app.services.report_layout import (
     mark_header_row,
     set_cell_margins,
     set_cell_shading,
-    set_font,
     set_row_min_height,
     set_table_borders,
     set_table_widths,
 )
+from app.services.report_layout import (
+    set_font as _set_font,
+)
 from app.services.report_ooxml import append_ordered
 
 TYPE_LABELS = {"INTAKE": "進料", "BUILD": "施工", "TEST": "測試"}
+V2_FONT_NAME = "Microsoft JhengHei"
+V2_FONT_ALTERNATE_NAME = "PingFang TC"
 PHASE_LABELS = {"BEFORE": "施工前", "DURING": "施工中", "AFTER": "施工完成"}
 SEVERITY_LABELS = {"MINOR": "輕微", "MODERATE": "一般", "SEVERE": "嚴重"}
 DEFECT_NOTE = (
     "登記日為系統登記時間；是否改善完成以複查人員簽名與業主確認為準。"
 )
+
+
+def set_font(target, *, size=9.5, bold=False, color="1A1A1A"):
+    """RPT-R08：格式 2 的 DOCX 固定使用 Microsoft JhengHei。"""
+    _set_font(
+        target,
+        size=size,
+        bold=bold,
+        color=color,
+        font_name=V2_FONT_NAME,
+    )
+
+
+def _set_v2_font_table(document):
+    """為 Mac 無法載入主字型時指定單一平台替代字型。"""
+    relation = next(
+        (
+            rel
+            for rel in document.part.rels.values()
+            if rel.reltype.endswith("/fontTable")
+        ),
+        None,
+    )
+    if relation is None:
+        return
+    part = relation.target_part
+    root = parse_xml(part.blob)
+    font = next(
+        (
+            node
+            for node in root.findall(qn("w:font"))
+            if node.get(qn("w:name")) == V2_FONT_NAME
+        ),
+        None,
+    )
+    if font is None:
+        font = OxmlElement("w:font")
+        font.set(qn("w:name"), V2_FONT_NAME)
+        root.append(font)
+    alternate = font.find(qn("w:altName"))
+    if alternate is None:
+        alternate = OxmlElement("w:altName")
+        font.insert(0, alternate)
+    alternate.set(qn("w:val"), V2_FONT_ALTERNATE_NAME)
+    if font.index(alternate) != 0:
+        font.remove(alternate)
+        font.insert(0, alternate)
+    family = font.find(qn("w:family"))
+    if family is None:
+        family = OxmlElement("w:family")
+        font.append(family)
+    family.set(qn("w:val"), "swiss")
+    part._blob = etree.tostring(
+        root,
+        xml_declaration=True,
+        encoding="UTF-8",
+        standalone=True,
+    )
+
+
+def _apply_v2_font_to_document(document):
+    """統一格式 2 的內建選配頁與本文字型，不影響格式 1。"""
+    roots = [document.element]
+    for section in document.sections:
+        roots.extend(
+            header._element
+            for header in (
+                section.header,
+                section.first_page_header,
+                section.even_page_header,
+            )
+        )
+        roots.extend(
+            footer._element
+            for footer in (
+                section.footer,
+                section.first_page_footer,
+                section.even_page_footer,
+            )
+        )
+    for root in roots:
+        for run in root.iter(qn("w:r")):
+            if not any(node.tag == qn("w:t") for node in run.iter()):
+                continue
+            properties = run.find(qn("w:rPr"))
+            if properties is None:
+                properties = OxmlElement("w:rPr")
+                run.insert(0, properties)
+            fonts = properties.find(qn("w:rFonts"))
+            if fonts is None:
+                fonts = OxmlElement("w:rFonts")
+                append_ordered(properties, fonts)
+            for attribute in ("ascii", "hAnsi", "eastAsia", "cs"):
+                fonts.set(qn(f"w:{attribute}"), V2_FONT_NAME)
 
 
 def grouped_sheets(model):
@@ -232,6 +332,8 @@ def _chrome(document, model, assets):
     )
 
     configure_builtin_document(document)
+    _set_v2_font_table(document)
+    set_font(document.styles["Normal"])
     language = OxmlElement("w:lang")
     language.set(qn("w:val"), "zh-TW")
     language.set(qn("w:eastAsia"), "zh-TW")
@@ -262,7 +364,7 @@ def _chrome(document, model, assets):
             (
                 project_name,
                 f"{report['document_number']}　版次 {report['letter']}\n"
-                f"列印日期：{_value(model, 'report.date')}",
+                f"報告日期：{_value(model, 'report.date')}",
             ),
         )
         table.cell(0, 1).paragraphs[0].alignment = WD_ALIGN_PARAGRAPH.RIGHT
@@ -373,7 +475,7 @@ def report_header_rows(model):
         ("承包廠商", roles.get("contractor")),
         ("監造單位", roles.get("supervisor")),
         ("工程地點", _value(model, "project.location")),
-        ("列印日期", _value(model, "report.date")),
+        ("報告日期", _value(model, "report.date")),
     ]
 
 
@@ -604,7 +706,14 @@ def _photos(document, model, item, assets):
         # 測試照片若連到日期時間欄，使用來源實填時間（隔夜試壓）。
         time = field_value("evidence.created_at", context, preview=False)
         label = field_value("evidence.time_label", context, preview=False)
-        covered_points = field_value("evidence.points", context, preview=False)
+        covered_points = (
+            "、".join(
+                f"{point['sequence']} {_text(point.get('title'))}".rstrip()
+                for point in shown
+            )
+            or "總覽"
+        )
+        location = sheet_location(item)
         notes.append(
             "\n".join(
                 filter(
@@ -613,7 +722,7 @@ def _photos(document, model, item, assets):
                         f"照片 {context.photo_number}\n"
                         f"涵蓋檢查項目：{covered_points}",
                         "結果：" + outcomes if point_ids else None,
-                        "位置：" + sheet_location(item),
+                        "位置：" + location if location else None,
                         "檢查人員：" + _inspector(item)[2],
                         f"{label}：{time}" if time else None,
                         "註記：" + photo["caption"]
@@ -732,4 +841,5 @@ def render_print_v2(model, assets):
         _signatures(document, item)
     for item in sheets:
         _photos(document, grouped, item, assets)
+    _apply_v2_font_to_document(document)
     return document

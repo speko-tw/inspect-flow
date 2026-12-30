@@ -152,7 +152,7 @@ from app.services.report_layout import (
     UNSELECTED,
     WATERMARK_COLOR,
     WATERMARK_HEIGHT_PT,
-    WATERMARK_OFFSET_PT,
+    WATERMARK_OPACITY,
     WATERMARK_WIDTH_PT,
     configure_builtin_document,
     keep_measurement_words,
@@ -179,6 +179,7 @@ from app.services.report_templates import (
 _MARKER = re.compile(r"{{\s*(?:[#/]\s*)?([^{}]+?)\s*}}")
 _VML = "urn:schemas-microsoft-com:vml"
 _OFFICE = "urn:schemas-microsoft-com:office:office"
+_WORD_OFFICE = "urn:schemas-microsoft-com:office:word"
 etree = import_module("lxml.etree")
 
 
@@ -1780,7 +1781,7 @@ def _watermark_paragraph(header):
     return header.add_paragraph()
 
 
-def _watermarks(document):
+def _watermarks(document, *, font_name=FONT_NAME):
     """RPT-R13：每種頁首皆含淡斜浮水印，正式文件從原樣板重產。"""
     seen = set()
     index = 0
@@ -1802,37 +1803,79 @@ def _watermarks(document):
             shape_type.set("id", "_x0000_t136")
             shape_type.set("coordsize", "21600,21600")
             shape_type.set(f"{{{_OFFICE}}}spt", "136")
-            shape_type.set("path", "m0,0l21600,0m0,21600l21600,21600e")
+            shape_type.set("adj", "10800")
+            shape_type.set("path", "m@7,0l@8,0m@5,21600l@6,21600e")
+            formulas = etree.SubElement(shape_type, f"{{{_VML}}}formulas")
+            for equation in (
+                "sum #0 0 10800",
+                "prod #0 2 1",
+                "sum 21600 0 @1",
+                "sum 0 0 @2",
+                "sum 21600 0 @3",
+                "if @0 @3 0",
+                "if @0 21600 @1",
+                "if @0 0 @2",
+                "if @0 @4 21600",
+                "mid @5 @6",
+                "mid @8 @5",
+                "mid @7 @8",
+                "mid @6 @7",
+                "sum @6 0 @5",
+            ):
+                etree.SubElement(formulas, f"{{{_VML}}}f", eqn=equation)
             type_path = etree.SubElement(shape_type, f"{{{_VML}}}path")
             type_path.set("textpathok", "t")
-            etree.SubElement(shape_type, f"{{{_VML}}}textpath").set("on", "t")
+            type_path.set(f"{{{_OFFICE}}}connecttype", "custom")
+            type_path.set(
+                f"{{{_OFFICE}}}connectlocs",
+                "@9,0;@10,10800;@11,21600;@12,10800",
+            )
+            type_path.set(f"{{{_OFFICE}}}connectangles", "270,180,90,0")
+            type_text = etree.SubElement(shape_type, f"{{{_VML}}}textpath")
+            type_text.set("on", "t")
+            type_text.set("fitshape", "t")
+            handles = etree.SubElement(shape_type, f"{{{_VML}}}handles")
+            handle = etree.SubElement(handles, f"{{{_VML}}}h")
+            handle.set("position", "#0,bottomRight")
+            handle.set("xrange", "6629,14971")
+            lock = etree.SubElement(shape_type, f"{{{_OFFICE}}}lock")
+            lock.set(f"{{{_VML}}}ext", "edit")
+            lock.set("text", "t")
+            lock.set("shapetype", "t")
             shape = etree.SubElement(pict, f"{{{_VML}}}shape")
             shape.set("type", "#_x0000_t136")
             shape.set("id", f"InspectFlowPreviewWatermark{index}")
+            shape.set(f"{{{_OFFICE}}}spid", f"_x0000_s{2048 + index}")
+            # 垂直、水平都只用 mso-position 置中並以內文邊界為準，不再疊
+            # margin-top 位移；兩種定位並存時 Word 與其他軟體的解讀會不同。
             shape.set(
                 "style",
-                f"position:absolute;rotation:315;width:{WATERMARK_WIDTH_PT}pt;"
-                f"height:{WATERMARK_HEIGHT_PT}pt;"
-                f"margin-top:{WATERMARK_OFFSET_PT}pt;"
+                f"position:absolute;width:{WATERMARK_WIDTH_PT}pt;"
+                f"height:{WATERMARK_HEIGHT_PT}pt;rotation:315;"
+                "z-index:-251654144;"
                 "mso-position-horizontal:center;"
-                "mso-position-horizontal-relative:page;"
+                "mso-position-horizontal-relative:margin;"
                 "mso-position-vertical:center;"
-                "mso-position-vertical-relative:page;"
-                "z-index:-251654144",
+                "mso-position-vertical-relative:margin",
             )
             shape.set("fillcolor", f"#{WATERMARK_COLOR}")
             shape.set("stroked", "f")
-            # 放在表格裡的段落時，仍以整頁為準定位，不受儲存格限制。
+            # 放在表格裡的段落時，仍以內文邊界定位，不受儲存格限制。
             shape.set(f"{{{_OFFICE}}}allowincell", "f")
-            etree.SubElement(shape, f"{{{_VML}}}path").set("textpathok", "t")
+            etree.SubElement(shape, f"{{{_VML}}}fill").set(
+                "opacity", WATERMARK_OPACITY
+            )
             text = etree.SubElement(shape, f"{{{_VML}}}textpath")
             text.set("on", "t")
             text.set("fitshape", "t")
             text.set(
                 "style",
-                f"font-family:{FONT_NAME};font-size:{FONT_WATERMARK_PT}pt",
+                f'font-family:"{font_name}";font-size:{FONT_WATERMARK_PT}pt',
             )
             text.set("string", "預覽 PREVIEW")
+            wrap = etree.SubElement(shape, f"{{{_WORD_OFFICE}}}wrap")
+            wrap.set("anchorx", "margin")
+            wrap.set("anchory", "margin")
             paragraph.add_run()._r.append(pict)
 
 
@@ -1910,7 +1953,12 @@ def render_report_docx(
             drawing_id += 1
             drawing.set("id", str(drawing_id))
     if preview:
-        _watermarks(document)
+        font_name = (
+            "Microsoft JhengHei"
+            if view_model.get("format_version", 1) >= 2
+            else FONT_NAME
+        )
+        _watermarks(document, font_name=font_name)
     update = OxmlElement("w:updateFields")
     update.set(qn("w:val"), "true")
     append_ordered(document.settings._element, update)

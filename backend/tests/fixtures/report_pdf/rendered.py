@@ -11,11 +11,16 @@ from app.services.report_docx import render_report_docx
 
 
 def render_sample(
-    *, preview: bool = True, photos: int = 1, on_one_point: bool = False
+    *,
+    preview: bool = True,
+    photos: int = 1,
+    on_one_point: bool = False,
+    format_version: int = 1,
 ) -> bytes:
     """沿用 report DOCX service fixture 的最小合法快照與照片雜湊。
 
     ``on_one_point`` 把照片全部連到同一個項次，否則都是總覽照片。
+    ``format_version=2`` 補上格式 2 需要的欄位（正黑體 Word 版面）。
     """
     image = BytesIO()
     # 直式照片會用滿照片框的高度，才驗得到每頁剛好排滿的情況。
@@ -67,6 +72,23 @@ def render_sample(
             }
         ],
     }
+    if format_version == 2:
+        model["format_version"] = 2
+        model["report"].update(letter="A", send_no=1)
+        model["company_roles"] = [
+            {"role_key": "contractor", "name": "DEMO 承包"},
+            {"role_key": "supervisor", "name": "DEMO 監造"},
+        ]
+        item = model["inspection_items"][0]
+        item["task_id"] = "demo-task"
+        item["sheet"] = {
+            "name": "DEMO 對象",
+            "checklist_name": "DEMO 檢查表",
+            "inspection_type": "BUILD",
+            "phase": "DURING",
+            "inspection_date": "2026-12-14",
+            "location": {"text": "示範位置", "zone_name": "", "floor": ""},
+        }
     return render_report_docx(
         model, photo_bytes={digest: photo}, preview=preview
     )

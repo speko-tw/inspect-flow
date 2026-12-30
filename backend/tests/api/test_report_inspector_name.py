@@ -27,6 +27,7 @@ from app.models import (
 )
 from app.services import report_generation as generation
 from app.services import report_issuance as issuance
+from app.services.report_pdf import _noto_font_installed
 from app.services.report_selection import load_source_tree
 from tests.api.result_payloads import not_applicable_result
 from tests.api.test_completion_validation import _member_id
@@ -528,8 +529,12 @@ def test_issued_report_files_and_status_do_not_change(
 @pytest.mark.skipif(
     shutil.which("libreoffice") is None
     or shutil.which("pdftotext") is None
-    or shutil.which("pdfinfo") is None,
-    reason="需要 LibreOffice 與 pdftotext；CI 的轉檔驗證另在 Docker 內執行",
+    or shutil.which("pdfinfo") is None
+    or not _noto_font_installed(),
+    reason=(
+        "需要 LibreOffice、pdftotext 與 Noto Sans CJK TC（RPT-R17 缺字型即"
+        "拒絕轉檔）；CI 的轉檔驗證另在 Docker 內執行"
+    ),
 )
 def test_real_conversion_pdf_and_docx_contain_the_names(
     db_session, make_client, monkeypatch, tmp_path
