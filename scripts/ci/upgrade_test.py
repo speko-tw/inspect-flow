@@ -1678,6 +1678,15 @@ print(json.dumps(item, sort_keys=True))
             f"檔案引用={before['references']['checked']}"
         )
         require_baseline(before, baseline)
+        # 手冊 §5.1 要先用公開命令保存基準，再選複本與驗明示同意。
+        self.stage = "公開 CLI 保存停機基準"
+        self.deploy_script(
+            "upgrade-site.sh",
+            "baseline",
+            "--project-dir",
+            str(self.deploy_dir),
+            timeout=120,
+        )
         self.stage = "真實選擇複本還原並驗證回切"
         old_image_ref = self.expected_images[old]
         if target_ref == old_image_ref:
