@@ -12,13 +12,14 @@ import { Badge } from '../../ui/Badge'
 import { ConfirmBox } from '../../ui/ConfirmBox'
 import { HttpError } from '../../http'
 import { Notice } from '../../ui/Notice'
-import { reportStatusPresentation } from './format'
+import { reportStatusPresentation, statusLabel } from './format'
 import {
   fetchReportEvents,
   getReport,
   isReportViewer,
   reportLetter,
   reportHistory,
+  nextReportLetter,
   voidReportEvent,
   previewDownloadUrl,
   type ReportEvent,
@@ -31,9 +32,11 @@ import {
 } from '../../ui/navigation'
 import { deliveryError, deliveryWriteFailure } from './delivery/types'
 import { deliveryDeadline } from './delivery/ReportDeliverySection'
+import './ReportHistoryPage.css'
 
 type Audience = ReportEvent['audience']
 type EventPage = { items: ReportEvent[]; next_cursor: string | null }
+type VersionSendState = Pick<ReportVersion, 'sent_on' | 'lifecycle'>
 
 const EVENT_NAMES: Record<string, string> = {
   SENT: '已送出',
@@ -158,6 +161,9 @@ function ReportHistoryContent({
     report ? report.name?.trim() || report.document_number : '版次與更正紀錄',
   )
   const [legacyVersions, setLegacyVersions] = useState<ReportVersion[]>([])
+  const [versionSendStates, setVersionSendStates] = useState<
+    Record<string, VersionSendState>
+  >({})
   const [voidTarget, setVoidTarget] = useState<ReportEvent | null>(null)
   const [voidNote, setVoidNote] = useState('')
   const [voidError, setVoidError] = useState('')
@@ -171,6 +177,25 @@ function ReportHistoryContent({
 
   useEffect(() => {
     const requestEpoch = ++epoch.current
+    let historyRequest: ReturnType<typeof reportHistory> | null = null
+    const loadVersionHistory = () => {
+      historyRequest ??= reportHistory(projectId, reportId)
+      return historyRequest
+    }
+    const setVersionDates = (
+      items: Awaited<ReturnType<typeof reportHistory>>['items'],
+    ) => {
+      if (epoch.current !== requestEpoch) return
+      setVersionSendStates(
+        items.reduce<Record<string, VersionSendState>>((states, version) => {
+          states[version.report_id] = {
+            sent_on: version.sent_on ?? null,
+            lifecycle: version.lifecycle,
+          }
+          return states
+        }, {}),
+      )
+    }
     getReport(projectId, reportId)
       .then((result) => {
         if (epoch.current === requestEpoch) {
@@ -190,6 +215,11 @@ function ReportHistoryContent({
         .then((page) => {
           if (epoch.current === requestEpoch) {
             setPages((current) => ({ ...current, [audience]: page }))
+            if (audience === 'EXTERNAL') {
+              void loadVersionHistory()
+                .then((history) => setVersionDates(history.items))
+                .catch(() => undefined)
+            }
           }
         })
         .catch((error: unknown) => {
@@ -199,10 +229,11 @@ function ReportHistoryContent({
             error instanceof HttpError &&
             (error.status === 404 || error.status === 405)
           ) {
-            reportHistory(projectId, reportId)
+            loadVersionHistory()
               .then((history) => {
                 if (epoch.current === requestEpoch) {
                   setLegacyVersions(history.items)
+                  setVersionDates(history.items)
                 }
               })
               .catch(() => {
@@ -243,6 +274,7 @@ function ReportHistoryContent({
     setReport(null)
     setReportLoadError(false)
     setLegacyVersions([])
+    setVersionSendStates({})
     setVoidBlocked(false)
     setRetry((value) => value + 1)
   }
@@ -409,12 +441,16 @@ function ReportHistoryContent({
                 card: 'meta',
                 fit: true,
                 render: (event) => (
-                  <time>
+                  <time className="report-history-event-time">
                     <NoBreak>
                       {(event.occurred_on ?? event.created_at)
                         ? taipeiTime(event.occurred_on ?? event.created_at)
                         : ''}
                     </NoBreak>
+                    {event.occurred_on &&
+                      /^\d{4}-\d{2}-\d{2}$/.test(event.occurred_on) && (
+                        <small>登記時間：{taipeiTime(event.created_at)}</small>
+                      )}
                   </time>
                 ),
               },
@@ -423,7 +459,7 @@ function ReportHistoryContent({
                 label: '事件',
                 card: 'title',
                 render: (event) => (
-                  <div className="card-lines">
+                  <div className="report-history-event-summary">
                     <strong>
                       {event.voided ? (
                         <s>{EVENT_NAMES[event.kind] ?? event.kind}</s>
@@ -433,9 +469,38 @@ function ReportHistoryContent({
                     </strong>
                     {event.voided && <span>已作廢</span>}
                     {event.letter && <NoBreak>版次 {event.letter}</NoBreak>}
-                    {event.send_no != null && (
-                      <NoBreak>第 {event.send_no} 次送出</NoBreak>
-                    )}
+                    {event.kind === 'PAPER_RETURNED' &&
+                      !event.voided &&
+                      event.letter && (
+                        <NoBreak>
+                          下一版改為版次 {nextReportLetter(event.letter)}
+                        </NoBreak>
+                      )}
+                    {event.send_no != null &&
+                      (() => {
+                        const version = event.report_id
+                          ? versionSendStates[event.report_id]
+                          : undefined
+                        if (version?.lifecycle === 'SUPERSEDED_UNSENT') {
+                          return <NoBreak>未送出，已換掉</NoBreak>
+                        }
+                        const isKnownSent =
+                          (event.kind === 'SENT' && !event.voided) ||
+                          [
+                            'OWNER_ACCEPTED',
+                            'OWNER_REJECTED',
+                            'PAPER_RETURNED',
+                          ].includes(event.kind) ||
+                          Boolean(version?.sent_on)
+                        const isKnownUnsent = version?.sent_on === null
+                        if (!isKnownSent && !isKnownUnsent) return null
+                        return (
+                          <NoBreak>
+                            {isKnownSent ? '第' : '預定第'} {event.send_no}{' '}
+                            次送出
+                          </NoBreak>
+                        )
+                      })()}
                     {audience === 'INTERNAL' && event.preview_no != null && (
                       <NoBreak>預覽 {event.preview_no}</NoBreak>
                     )}
@@ -532,6 +597,7 @@ function ReportHistoryContent({
                       <Button
                         disabled={voidBlocked}
                         variant="danger"
+                        className="report-history-void btn-sm"
                         onClick={() => {
                           setVoidTarget(event)
                           setVoidNote(
@@ -585,7 +651,19 @@ function ReportHistoryContent({
     report?.current_revision_label ??
     report?.numbering?.letter ??
     (report ? reportLetter(report) : undefined)
+  const thisLetter = report?.numbering?.letter ?? report?.letter
+  const sendNo = report?.numbering?.send_no ?? report?.send_no
   const summaryTime = report?.sent_on || report?.issued_at
+  const sendSummary =
+    report?.lifecycle === 'SUPERSEDED_UNSENT'
+      ? '未送出，已換掉'
+      : report?.sent_on
+        ? sendNo
+          ? `第 ${sendNo} 次送出`
+          : '已送出'
+        : sendNo
+          ? `預定第 ${sendNo} 次送出，尚未送出`
+          : '還沒送出'
   const statusPresentation = report ? reportStatusPresentation(report) : null
 
   return (
@@ -613,30 +691,31 @@ function ReportHistoryContent({
             </NoBreak>
             {'　'}
             <NoBreak>
-              <span>送出次數</span>{' '}
-              <strong>
-                {(report?.numbering?.send_no ?? report?.send_no)
-                  ? `第 ${report?.numbering?.send_no ?? report?.send_no} 次送出`
-                  : '還沒送出'}
-              </strong>
+              <span>本份版次</span> <strong>{thisLetter ?? '未提供'}</strong>
             </NoBreak>
             {'　'}
             <NoBreak>
-              <span>{report?.sent_on ? '送出日期' : '核發時間'}</span>{' '}
-              {summaryTime ? (
-                <time dateTime={summaryTime} title={taipeiTime(summaryTime)}>
-                  {taipeiTime(summaryTime)}
-                </time>
-              ) : (
-                '尚未核發'
-              )}
+              <span>本份送出狀態</span> <strong>{sendSummary}</strong>
             </NoBreak>
+            {summaryTime && (
+              <>
+                {'　'}
+                <NoBreak>
+                  <span>{report?.sent_on ? '送出日期' : '核發時間'}</span>{' '}
+                  <time dateTime={summaryTime} title={taipeiTime(summaryTime)}>
+                    {taipeiTime(summaryTime)}
+                  </time>
+                </NoBreak>
+              </>
+            )}
           </p>
           {report?.has_working_revision && (
             <p>
               新版編輯中：版次{' '}
               {report?.working?.letter ?? (report && reportLetter(report))}
-              ，待核發
+              {report?.working?.status
+                ? `，${statusLabel(report.working)}`
+                : ''}
             </p>
           )}
         </Card>
@@ -657,8 +736,8 @@ function ReportHistoryContent({
       )}
 
       <p>
-        紀錄只會增加，不會改掉；誤登記請作廢那筆登記，
-        原事件會保留並標「已作廢」。業主看不到這一頁。
+        {'紀錄只會增加，不會改掉；誤登記請作廢那筆登記，' +
+          '原事件會保留並標「已作廢」。業主看不到這一頁。'}
       </p>
       <p className="text-note">時間皆為台北時間</p>
       {(errors.EXTERNAL || errors.INTERNAL || voidBlocked) && (

@@ -46,14 +46,12 @@ function cleanFields(fields: Record<string, string>) {
 export default function ReportForm({
   detail,
   projectId,
-  onBack,
   onSelect,
   onSaved,
   onReload,
 }: {
   detail: api.ReportDetail
   projectId: string
-  onBack: () => void
   onSelect: (detail: api.ReportDetail) => void
   onSaved: (detail: api.ReportDetail, generateAfter: boolean) => void
   /** 別的分頁已改過報告時，重新載入最新內容。 */
@@ -239,6 +237,11 @@ export default function ReportForm({
   const suggested = detail.name_proposal
   const showProposal =
     Boolean(suggested) && !keptName && name !== suggested && !busy
+  const editableFields = detail.editable_fields.filter(
+    (field) =>
+      field.key !== 'form.report.workflow' ||
+      !field.where?.includes('不會印出'),
+  )
 
   /** 選「保留」：先存進報告，之後重新整理或接續都不會再問。 */
   async function keepName() {
@@ -260,8 +263,9 @@ export default function ReportForm({
         <div>
           <h2>確認資料</h2>
           <p>
-            已選 {detail.coverage.length}{' '}
-            張，名稱與編號已自動帶好；按「產生報告」，要改再改。預設值來自專案與挑選範圍，改動只影響這份報告。
+            {'資料已按專案與所選查驗單帶入。' +
+              '請在下方核對或修改，再按「產生報告」。' +
+              '改動只影響這份報告。'}
           </p>
         </div>
         <button
@@ -274,8 +278,8 @@ export default function ReportForm({
       </header>
       {templateFallback && (
         <Notice variant="info" autoReveal={false}>
-          專案預設的報告樣板已停用或失效，這份改用系統內建樣板；
-          要換回，請到「報告設定」重新選預設樣板。
+          {'專案預設的報告樣板已停用或失效，這份改用系統內建樣板；' +
+            '要換回，請到「報告設定」重新選預設樣板。'}
         </Notice>
       )}
       {hasSpotCheckItems(detail.coverage) && (
@@ -439,7 +443,7 @@ export default function ReportForm({
           >
             <h3>本報告的專案文字</h3>
             <p>這裡改的字不會改到專案或別份報告；要改專案資料請到「概況」。</p>
-            {detail.editable_fields.map((field) => (
+            {editableFields.map((field) => (
               <div key={field.key}>
                 <ReportFieldInput
                   field={field}
@@ -469,13 +473,12 @@ export default function ReportForm({
           disabled={busy}
           onDirtyChange={setCoverageDirty}
           onReload={onReload}
-          onReselect={() => void save(false, true)}
         />
         <div className="report-form-footer">
           {busy && (
             <Notice variant="info">
-              正在處理報告，完成時間依內容而定。請保留此頁；
-              若連線中斷，可從報告列表查看結果，未完成時再重試。
+              {'正在處理報告，完成時間依內容而定。請保留此頁；' +
+                '若連線中斷，可從報告列表查看結果，未完成時再重試。'}
             </Notice>
           )}
           {failure && (
@@ -483,10 +486,10 @@ export default function ReportForm({
               <Notice variant="info">
                 表單內容已存好，只是沒有產生預覽。
               </Notice>
-              <GenerationFailureNotice
-                failure={failure}
-                onReselect={() => void save(false, true)}
-              />
+              <GenerationFailureNotice failure={failure} />
+              {failure.reselect && (
+                <p>使用頁首「返回上一步」重新選擇；表單會先儲存。</p>
+              )}
             </>
           )}
           {error && (
@@ -499,14 +502,6 @@ export default function ReportForm({
               )}
             </Notice>
           )}
-          <Button
-            className="report-draft-action"
-            disabled={busy}
-            onClick={() => void save(false)}
-            type="button"
-          >
-            儲存草稿
-          </Button>
         </div>
         <BottomBar
           aria-label="確認資料"
@@ -514,12 +509,11 @@ export default function ReportForm({
           desktopSticky
         >
           <Button
-            variant="text"
             disabled={busy}
-            onClick={onBack}
+            onClick={() => void save(false)}
             type="button"
           >
-            取消
+            儲存草稿
           </Button>
           <Button disabled={busy} type="submit" variant="primary">
             {busy ? '處理中…' : '產生報告'}

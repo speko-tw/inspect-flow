@@ -1,12 +1,30 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react'
 import { createMemoryRouter, RouterProvider } from 'react-router'
 import { beforeEach, expect, it, vi } from 'vitest'
 
 import { HttpError } from '../../http'
+import { ROUTES } from '../../routes'
 import { ProjectLifecycleContext } from '../projectHome/ProjectSectionShell'
 import { backendError } from './fixtures/backendErrors'
 import ReportWorkspace from './ReportWorkspace'
 import { ReportSteps } from './ReportSteps'
+const detailViewStyles = readFileSync(
+  resolve(process.cwd(), 'src/admin/reports/ReportDetailView.css'),
+  'utf8',
+)
+const workspaceStyles = readFileSync(
+  resolve(process.cwd(), 'src/admin/reports/ReportWorkspace.css'),
+  'utf8',
+)
 import * as api from './api'
 import * as sources from './new/sourceApi'
 import contract from './fixtures/report-v2-contract.json'
@@ -140,6 +158,11 @@ beforeEach(() => {
     next_cursor: null,
   })
   vi.mocked(api.getReport).mockResolvedValue(detail)
+  vi.mocked(api.reportHistory).mockResolvedValue({
+    items: [],
+    next_cursor: null,
+  })
+  vi.mocked(sources.getReportSheets).mockResolvedValue({ items: [] })
   vi.mocked(api.saveReportForm).mockResolvedValue({ form_revision: 3 })
   vi.mocked(api.saveDocumentNumber).mockResolvedValue({
     document_number: detail.document_number,
@@ -151,6 +174,84 @@ it('loads report detail from the direct reportId route', async () => {
   vi.mocked(api.getReport).mockResolvedValue(detail)
   render(page('/projects/p1/reports/r1'))
   await waitFor(() => expect(api.getReport).toHaveBeenCalledWith('p1', 'r1'))
+})
+
+it('報告詳情的實際畫面不在中文標點後多出空格', async () => {
+  vi.mocked(api.getReport).mockResolvedValue(generated)
+  render(page('/projects/p1/reports/r1'))
+  await screen.findByLabelText('預覽')
+  const renderedText = document.body.textContent ?? ''
+  expect(renderedText).not.toMatch(/[，。；：！？、] [\p{Script=Han}]/u)
+  expect(screen.getByRole('link', { name: '查看專案檢查表' })).toHaveAttribute(
+    'href',
+    '/projects/p1/checklists',
+  )
+  expect(ROUTES.projectItems.path.replace(':projectId', 'p1')).toBe(
+    '/projects/p1/checklists',
+  )
+  expect(ROUTES.projectItems.title).toBe('檢查表')
+  expect(
+    screen.getByText('查看這份報告表單的目前內容與已修改欄位'),
+  ).toBeVisible()
+})
+
+it('小封面預覽標籤限制在卡片內並允許換行', () => {
+  expect(detailViewStyles).toMatch(
+    /\.report-workspace \.report-paper > \.report-preview-badge\s*\{[^}]*max-inline-size:\s*100%;[^}]*white-space:\s*normal;[^}]*overflow-wrap:\s*anywhere;/s,
+  )
+  expect(workspaceStyles).toContain(
+    '.report-workspace .report-preview-grid > .report-paper {\n    display: none;',
+  )
+})
+
+it('待核發頁不重複顯示同一份缺失摘要', async () => {
+  vi.mocked(api.getReport).mockResolvedValue({
+    ...generated,
+    review_counts: {
+      items: 1,
+      points: 2,
+      photos: 2,
+      nonconforming: 2,
+      open_defects: 0,
+    },
+  })
+  render(page('/projects/p1/reports/r1'))
+  await screen.findByLabelText('核發與版次')
+  expect(
+    screen.getAllByText('產生時：2 個不符合項目，沒有未改善的缺失。'),
+  ).toHaveLength(1)
+})
+
+it('收錄表在區域或位置未填時明示未填位置', async () => {
+  vi.mocked(api.getReport).mockResolvedValue({
+    ...generated,
+    coverage: [
+      {
+        id: 'zone-only',
+        title: 'DEMO 區域檢查表',
+        task_name: 'DEMO 查驗單 A',
+        zone_name: 'DEMO 西側區',
+        location_text: null,
+        completed_at: null,
+      },
+      {
+        id: 'location-empty',
+        title: 'DEMO 位置檢查表',
+        task_name: 'DEMO 查驗單 B',
+        zone_name: null,
+        location_text: null,
+        completed_at: null,
+      },
+    ],
+  })
+  render(page('/projects/p1/reports/r1'))
+  await screen.findByRole('heading', { name: '本報告收錄內容' })
+  const rows = within(
+    screen.getByRole('table', { name: '報告收錄內容' }),
+  ).getAllByRole('row')
+  expect(rows[1]).toHaveTextContent('DEMO 西側區')
+  expect(rows[1]).toHaveTextContent('未填位置')
+  expect(rows[2]).toHaveTextContent('未填位置')
 })
 
 it('keeps the legacy report query entry working', async () => {
@@ -167,7 +268,7 @@ async function openForm() {
 it('從列表繼續草稿，修改只影響報告並以期望版次儲存', async () => {
   render(page())
   fireEvent.click(await screen.findByRole('link', { name: detail.name! }))
-  fireEvent.click(await screen.findByRole('button', { name: '繼續填寫' }))
+  fireEvent.click(await screen.findByRole('button', { name: '編輯報告草稿' }))
   const field = await screen.findByRole('textbox', { name: '工程名稱' })
   fireEvent.change(field, { target: { value: '契約上的工程名稱' } })
   expect(screen.getByText(/每份報告都要這樣印/)).toBeInTheDocument()
@@ -252,12 +353,31 @@ it('列表有「內容」與「最後更新」，唯讀成員看得到說明', a
     next_cursor: null,
   })
   render(page('/projects/p1/reports', false))
-  expect(await screen.findByText('2 個項目／5 張照片')).toBeInTheDocument()
+  expect(await screen.findByText('5 張照片')).toBeInTheDocument()
   expect(screen.getByText('2026/12/18 11:00')).toBeInTheDocument()
   expect(screen.getByText('業主不接受，待補件')).toHaveClass('badge-warning')
   expect(screen.getByText('已核發，還沒送出')).toHaveClass('badge-success')
   expect(screen.queryByText(/新增或修改需要專案工程師以上角色/)).toBeNull()
   expect(screen.queryByRole('button', { name: '＋ 新報告' })).toBeNull()
+})
+
+it('未送出的清單報告不把預定次數寫成已送出', async () => {
+  vi.mocked(api.listReports).mockResolvedValue({
+    items: [
+      {
+        ...detail,
+        status: 'ISSUED',
+        sent_on: null,
+        send_no: 3,
+        content: { items: 1, photos: 0 },
+        updated_at: '2026-12-18T03:00:00Z',
+      },
+    ],
+    next_cursor: null,
+  })
+  render(page('/projects/p1/reports', false))
+  await screen.findByRole('link', { name: detail.name! })
+  expect(screen.queryByText(/第 3 次送出/)).toBeNull()
 })
 
 it('每系列顯示現行版優先，查閱人員不顯示工作版', async () => {
@@ -311,7 +431,10 @@ it('查核人員可看歷程入口，即使沒有產生權限', async () => {
         status: 'ISSUED',
         can_read_history: true,
         has_working_revision: true,
-        working: contract.list.items[0]!.working,
+        working: {
+          ...contract.list.items[0]!.working,
+          status: 'PENDING_ISSUE',
+        },
         event_count: 3,
       },
     ],
@@ -422,6 +545,87 @@ it('概要計入可讀的工作版待核發且不洩漏給查閱人員', async (
   expect(screen.queryByText(/新版編輯中：版次/)).not.toBeInTheDocument()
 })
 
+it('清單工作草稿標草稿且不算進待核發摘要', async () => {
+  vi.mocked(api.listReports).mockResolvedValue({
+    items: [
+      {
+        ...detail,
+        status: 'ISSUED',
+        has_working_revision: true,
+        current_revision_label: 'A',
+        working: {
+          report_id: 'working-draft',
+          status: 'DRAFT',
+          letter: 'A',
+          send_no: 2,
+        },
+      },
+    ],
+    next_cursor: null,
+  })
+  render(page('/projects/p1/reports', false, true))
+  expect(await screen.findByText(/共 1 份報告，0 份待核發/)).toBeVisible()
+  expect(screen.getByText(/新版編輯中：版次 A，草稿/)).toBeVisible()
+  expect(screen.queryByText(/新版編輯中：版次 A，待核發/)).toBeNull()
+})
+
+it('清單工作版缺少狀態時不推測待核發', async () => {
+  vi.mocked(api.listReports).mockResolvedValue({
+    items: [
+      {
+        ...detail,
+        status: 'ISSUED',
+        has_working_revision: true,
+        current_revision_label: 'A',
+        working: {
+          report_id: 'working-unknown',
+          letter: 'A',
+          send_no: 2,
+        } as NonNullable<typeof detail.working>,
+      },
+    ],
+    next_cursor: null,
+  })
+  render(page('/projects/p1/reports', false, true))
+  expect(
+    await screen.findByText(
+      (_, element) =>
+        element?.tagName === 'P' &&
+        element.textContent?.trim() === '新版編輯中：版次 A',
+    ),
+  ).toBeVisible()
+  expect(
+    screen.getByText(
+      (_, element) =>
+        element?.tagName === 'P' &&
+        element.textContent?.includes('新版編輯中：版次 A') === true,
+    ),
+  ).not.toHaveTextContent('待核發')
+})
+
+it('清單工作版產生中時不誤標待核發', async () => {
+  vi.mocked(api.listReports).mockResolvedValue({
+    items: [
+      {
+        ...detail,
+        status: 'ISSUED',
+        has_working_revision: true,
+        current_revision_label: 'A',
+        working: {
+          report_id: 'working-generating',
+          status: 'GENERATING',
+          letter: 'A',
+          send_no: 2,
+        },
+      },
+    ],
+    next_cursor: null,
+  })
+  render(page('/projects/p1/reports', false, true))
+  expect(await screen.findByText(/新版編輯中：版次 A，產生中/)).toBeVisible()
+  expect(screen.queryByText(/新版編輯中：版次 A，待核發/)).toBeNull()
+})
+
 it('沒有報告讀取權限時用白話說明，不顯示權限錯誤', async () => {
   vi.mocked(api.listReports).mockRejectedValue(
     new HttpError(403, 'permission.denied'),
@@ -452,7 +656,7 @@ it('重整詳情可讀舊快照，資料已變動時用黃色提示說明改了�
   expect(warning).toHaveClass('report-warning')
   expect(warning).toHaveTextContent('項次 2 的查核結果改了')
   expect(screen.getByText('2026/12/18 10:30')).toBeInTheDocument()
-  expect(screen.getByText('2 個項目／5 張照片')).toBeInTheDocument()
+  expect(screen.getByText('5 張照片')).toBeInTheDocument()
   expect(
     screen.getByRole('link', { name: /下載舊預覽.*DOCX/ }),
   ).toHaveAttribute('href', '/api/new.docx')
@@ -481,9 +685,7 @@ it('系統更新後的舊預覽，清單與詳情都不說資料改過', async (
 
   vi.mocked(api.getReport).mockResolvedValue(outdated)
   render(page('/projects/p1/reports?report=r1'))
-  expect(
-    await screen.findByRole('heading', { name: '需重新產生' }),
-  ).toBeVisible()
+  expect(await screen.findByText('需重新產生')).toBeVisible()
   const notice = screen
     .getByText(/系統已更新，請重新產生預覽。舊預覽/)
     .closest('.notice')!
@@ -527,6 +729,11 @@ it('詳情危險區刪除草稿需確認並保留成功回饋', async () => {
   vi.mocked(api.discardReport).mockResolvedValue({ status: 'CANCELLED' })
   render(page())
   fireEvent.click(await screen.findByRole('link', { name: detail.name! }))
+  expect(
+    await screen.findByText(
+      '初版取消後，文件編號可供新報告重用；流水號不會倒退。',
+    ),
+  ).toBeVisible()
   fireEvent.click(await screen.findByRole('button', { name: '刪除草稿' }))
   expect(api.discardReport).not.toHaveBeenCalled()
   fireEvent.click(screen.getByRole('button', { name: '確認刪除' }))
@@ -566,18 +773,36 @@ it('刪除草稿遭拒時在危險區確認框保留後端原因', async () => {
   expect(screen.getByText('刪除這份草稿？')).toBeInTheDocument()
 })
 
-it('回到報告列表前先確認，沒存的內容不會消失', async () => {
+it('返回選擇前先儲存修改，儲存成功才離開表單', async () => {
   const field = await openForm()
   fireEvent.change(field, { target: { value: '改到一半' } })
-  fireEvent.click(screen.getByRole('button', { name: '取消' }))
-  expect(await screen.findByText('有尚未儲存的變更')).toBeVisible()
+  fireEvent.click(screen.getByRole('button', { name: '← 返回上一步' }))
+  await waitFor(() =>
+    expect(api.saveReportForm).toHaveBeenCalledWith(
+      'p1',
+      'r1',
+      2,
+      detail.name,
+      { 'header.project.name': '改到一半' },
+    ),
+  )
+  expect(
+    await screen.findByRole('heading', { name: '調整收錄的查驗單' }),
+  ).toBeVisible()
+})
+
+it('返回選擇時儲存失敗會留在表單並保留修改', async () => {
+  vi.mocked(api.saveReportForm).mockRejectedValue(
+    new HttpError(503, 'unknown'),
+  )
+  const field = await openForm()
+  fireEvent.change(field, { target: { value: '改到一半' } })
+  fireEvent.click(screen.getByRole('button', { name: '← 返回上一步' }))
+  await waitFor(() => expect(api.saveReportForm).toHaveBeenCalledTimes(1))
   expect(screen.getByRole('textbox', { name: '工程名稱' })).toHaveValue(
     '改到一半',
   )
-  fireEvent.click(screen.getByRole('button', { name: '繼續編輯' }))
-  expect(screen.getByRole('textbox', { name: '工程名稱' })).toHaveValue(
-    '改到一半',
-  )
+  expect(screen.queryByRole('button', { name: '編輯報告草稿' })).toBeNull()
 })
 
 it('換到另一份報告時顯示載入中，不閃出上一份的內容', async () => {
@@ -646,6 +871,90 @@ it('核發進行中，重新產生按鈕不顯示產生中', async () => {
   expect(screen.getByRole('button', { name: '重新產生' })).toBeDisabled()
   expect(screen.queryByRole('button', { name: '產生中…' })).toBeNull()
   expect(screen.queryByText(/報告正在產生/)).toBeNull()
+})
+
+it('待核發依角色只給一顆主要操作，正式檔先於送出紀錄', async () => {
+  const pending = {
+    ...generated,
+    can_issue: true,
+    can_read_history: true,
+    snapshot_id: 's1',
+  }
+  vi.mocked(api.getReport).mockResolvedValue(pending)
+  vi.mocked(api.reportHistory).mockResolvedValue({
+    items: [],
+    next_cursor: null,
+  })
+  const pageView = render(page('/projects/p1/reports?report=r1'))
+  const preview = await screen.findByRole('link', { name: '下載預覽 PDF' })
+  const issue = screen.getByRole('button', { name: '核發報告' })
+  expect(issue).toHaveClass('btn-primary')
+  expect(preview).toHaveClass('btn-secondary')
+  pageView.unmount()
+
+  const issued = {
+    ...pending,
+    status: 'ISSUED',
+    sent_on: null,
+    issued_downloads: { docx: '/issued.docx', pdf: '/issued.pdf' },
+  } as api.ReportDetail
+  vi.mocked(api.getReport).mockResolvedValue(issued)
+  render(page('/projects/p1/reports?report=r1'))
+  const formalPdf = await screen.findByRole('link', { name: '下載正式 PDF' })
+  const deliveryHeading = screen.getByRole('heading', { name: '送出紀錄' })
+  expect(
+    formalPdf.compareDocumentPosition(deliveryHeading) &
+      Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy()
+})
+
+it('詳情狀態標籤與編號版次同區，緊接在流程步驟前', async () => {
+  vi.mocked(api.getReport).mockResolvedValue({
+    ...generated,
+    can_read_history: true,
+  })
+  vi.mocked(api.reportHistory).mockResolvedValue({
+    items: [],
+    next_cursor: null,
+  })
+  render(page('/projects/p1/reports?report=r1'))
+  const status = await screen.findByText('待核發', { selector: '.badge' })
+  const identity = status.closest('.report-detail-identity')
+  expect(identity).toBeInTheDocument()
+  expect(identity).toHaveTextContent('DEMO-RPT-001')
+  expect(identity).toHaveTextContent('版次 A')
+  expect(
+    identity!.compareDocumentPosition(
+      screen.getByRole('navigation', { name: '報告流程' }),
+    ) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy()
+})
+
+it('更正草稿是主要操作時，送出仍可用但不再搶主要層級', async () => {
+  const issuedWithWorking = {
+    ...generated,
+    status: 'ISSUED',
+    can_issue: true,
+    can_read_history: true,
+    sent_on: null,
+    snapshot_id: 's1',
+    issued_downloads: { docx: '/issued.docx', pdf: '/issued.pdf' },
+    working: { report_id: 'r2', status: 'DRAFT', letter: 'A', send_no: 2 },
+  } as api.ReportDetail
+  vi.mocked(api.getReport).mockResolvedValue(issuedWithWorking)
+  vi.mocked(api.reportHistory).mockResolvedValue({
+    items: [],
+    next_cursor: null,
+  })
+  const view = render(page('/projects/p1/reports?report=r1'))
+  const workingDraft = await screen.findByRole('button', {
+    name: '看更正中的草稿',
+  })
+  expect(workingDraft).toHaveClass('btn-primary')
+  expect(screen.getByRole('button', { name: '登記送出' })).toHaveClass(
+    'btn-secondary',
+  )
+  expect(view.container.querySelectorAll('.btn-primary')).toHaveLength(1)
 })
 
 it('新版草稿更正橫幅留到核發，核發後移除', async () => {
@@ -726,6 +1035,12 @@ it('列表：已被取代與已捨棄的列不說新版草稿核發後才會取�
     updated_at: '2026-12-18T03:00:00Z',
     current_revision_label: 'B',
     has_working_revision: true,
+    working: {
+      report_id: 'working-row',
+      status: 'PENDING_ISSUE',
+      letter: 'B',
+      send_no: 2,
+    },
   }
   vi.mocked(api.listReports).mockResolvedValue({
     items: [
@@ -839,7 +1154,7 @@ it('套用編號組成後不會誤報有未儲存的變更', async () => {
       'DEMO-RPT-009',
     ),
   )
-  fireEvent.click(screen.getByRole('button', { name: '取消' }))
+  fireEvent.click(screen.getByRole('button', { name: '← 返回上一步' }))
   expect(screen.queryByText('有尚未儲存的變更')).toBeNull()
 })
 
@@ -955,6 +1270,25 @@ it('流程只能單選，存成表單鍵 form.report.workflow', async () => {
       { 'form.report.workflow': '施工中' },
     ),
   )
+})
+
+it('樣板不會印出的流程不放在確認資料表單', async () => {
+  vi.mocked(api.getReport).mockResolvedValue({
+    ...detail,
+    editable_fields: [
+      ...detail.editable_fields,
+      {
+        key: 'form.report.workflow',
+        label: '流程',
+        where: '目前的樣板不會印出這一欄',
+        help: '施工前、施工中或施工完成擇一；不選就都不勾。',
+        choices: ['施工前', '施工中', '施工完成'],
+      },
+    ],
+  })
+  await openForm()
+  expect(screen.queryByRole('group', { name: '流程' })).toBeNull()
+  expect(screen.queryByRole('radio', { name: '施工中' })).toBeNull()
 })
 
 it('每個欄位只有一句補充，「印在哪裡」是標籤旁的小字', async () => {
@@ -1293,6 +1627,12 @@ it('專案封存：報告列表唯讀並說明原因，不顯示新增入口', a
         name: '封存專案工作版',
         current_revision_label: 'A',
         has_working_revision: true,
+        working: {
+          report_id: 'archived-working',
+          status: 'PENDING_ISSUE',
+          letter: 'A',
+          send_no: 2,
+        },
       },
     ],
     next_cursor: null,
@@ -1508,4 +1848,33 @@ it('#1305：有效預覽以下載為主要動作，重新產生為次要', async
     'btn-primary',
   )
   expect(regenerate).toHaveClass('btn-secondary')
+  expect(regenerate.closest('.report-primary-actions')).toBeNull()
+  expect(regenerate.closest('.report-file-actions')).not.toBeNull()
+})
+
+it('待核發經理底列只留下載預覽與核發', async () => {
+  vi.mocked(api.getReport).mockResolvedValue({
+    ...generated,
+    can_issue: true,
+    can_read_history: true,
+    issue_requires_named_account: false,
+  })
+  render(page('/projects/p1/reports?report=r1'))
+
+  const download = await screen.findByRole('link', {
+    name: '下載預覽 PDF',
+  })
+  const issue = screen.getByRole('button', { name: '核發報告' })
+  const fixedActions = download.closest('.report-primary-actions')
+  if (!(fixedActions instanceof HTMLElement)) {
+    throw new Error('待核發底列必須存在')
+  }
+  expect(fixedActions).toContainElement(issue)
+  expect(within(fixedActions).getAllByRole('button')).toHaveLength(1)
+  expect(within(fixedActions).getAllByRole('link')).toHaveLength(1)
+  expect(
+    screen
+      .getByRole('button', { name: '重新產生' })
+      .closest('.report-primary-actions'),
+  ).toBeNull()
 })

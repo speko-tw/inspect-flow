@@ -169,9 +169,15 @@ describe('預定標題與篩選選項', () => {
       sheetRow('a', { system: { name: '空調', code: null } }),
       sheetRow('b', { batch: { id: 'b1', name: '第一批' } }),
       sheetRow('c', { batch: { id: 'b1', name: '第一批' } }),
+      sheetRow('d', {
+        location: { zone_id: 'z2', floor: '', name: '', text: null },
+      }),
     ])
     expect(options.systems).toHaveLength(2)
-    expect(options.zones).toEqual([{ id: 'z1', label: '1F 機房' }])
+    expect(options.zones).toEqual([
+      { id: 'z1', label: '1F 機房' },
+      { id: 'z2', label: '未填位置' },
+    ])
     expect(options.batches).toEqual([{ id: 'b1', name: '第一批' }])
   })
 

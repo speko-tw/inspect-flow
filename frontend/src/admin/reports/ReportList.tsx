@@ -11,6 +11,7 @@ import {
   formatTime,
   formatReportDate,
   reportStatusPresentation,
+  statusLabel,
 } from './format'
 
 function representativeReports(
@@ -178,7 +179,7 @@ export function ReportList({
                 <p>
                   <NoBreak>{record.document_number}</NoBreak>｜
                   <NoBreak>版次 {reportLetter(record)}</NoBreak>
-                  {record.send_no ? (
+                  {record.send_no && record.sent_on ? (
                     <NoBreak>｜第 {record.send_no} 次送出</NoBreak>
                   ) : null}
                 </p>
@@ -214,7 +215,9 @@ export function ReportList({
                     <p>
                       新版編輯中：版次{' '}
                       {record.working?.letter ?? record.current_revision_label}
-                      ，待核發
+                      {record.working?.status
+                        ? `，${statusLabel(record.working)}`
+                        : ''}
                     </p>
                   )}
                 {canReadHistory && (
@@ -278,11 +281,6 @@ export function ReportList({
             card: 'meta',
             render: (record) => (
               <div className="card-lines">
-                {record.content?.sheets !== undefined && (
-                  <strong className="card-name">
-                    <NoBreak>{record.content.sheets} 張</NoBreak>
-                  </strong>
-                )}
                 <p>
                   <NoBreak>{formatContent(record.content)}</NoBreak>
                 </p>

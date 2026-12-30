@@ -26,4 +26,21 @@
   border-radius: var(--radius-md);
   text-align: start;
   color: var(--color-text-secondary);
+  box-sizing: border-box;
+  max-inline-size: 100%;
+  min-inline-size: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.report-detail-identity {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.report-detail-identity > p {
+  margin: 0;
 }

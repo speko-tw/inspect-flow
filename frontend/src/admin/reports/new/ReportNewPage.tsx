@@ -14,6 +14,7 @@ import { useCurrentUser } from '../../../auth/useCurrentUser'
 import { HttpError, httpErrorMessage } from '../../../http'
 import { BackLink } from '../../../layout/BackLink'
 import { Badge } from '../../../ui/Badge'
+import { defectSummary } from '../format'
 import { Notice } from '../../../ui/Notice'
 import { regenerateReport } from '../api'
 import { ReportSteps } from '../ReportSteps'
@@ -437,6 +438,11 @@ function ReportNewContent({
                     <Badge variant="danger">不符合 {failing}</Badge>
                   </>
                 )}
+                {failing > 0 && (
+                  <span className="report-new-sub text-note">
+                    {defectSummary(failing, row.open_defects)}
+                  </span>
+                )}
               </span>
               {reportNumbers(row).length > 0 && (
                 <span className="report-new-sub">
@@ -520,9 +526,9 @@ function ReportNewContent({
         pendingAttempts.map((entry) => (
           <Notice key={entry.key} variant="warning">
             <p>
-              {entry.taskIds.length} 張單的報告，連線逾時或中斷，
-              不確定報告有沒有建立。再試一次不會重複建立；
-              也可以到報告清單核對。
+              {`${entry.taskIds.length} 張單的報告，連線逾時或中斷，` +
+                '不確定報告有沒有建立。再試一次不會重複建立；' +
+                '也可以到報告清單核對。'}
             </p>
             <Button
               disabled={busy !== null}
@@ -779,7 +785,7 @@ function ReportNewContent({
                   已選 {chosen.length} 張
                   {disabledReason && (
                     <span className="report-new-note-text">
-                      ｜{disabledReason}
+                      {disabledReason}
                     </span>
                   )}
                 </>
@@ -811,7 +817,7 @@ function ReportNewContent({
                   >
                     依系統與類型各做一份
                   </Button>
-                  {disabledReason && <> ｜{disabledReason}</>}
+                  {disabledReason && <> {disabledReason}</>}
                   {splitHint && (
                     <span className="report-new-split-hint">{splitHint}</span>
                   )}

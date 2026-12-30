@@ -188,9 +188,8 @@ export interface ReportRecord {
   lifecycle?: ReportLifecycle
   preview_stale: boolean
   last_attempt: ReportAttempt | null
-  /** 列表「內容」欄：已收錄的項目與照片數。 */
-  /** 後端有提供檢查表張數才顯示，不以項目數推算。 */
-  content?: { sheets?: number; items: number; photos: number }
+  /** 列表「內容」欄：內部 inspection_items 與照片數；項目數不作畫面張數。 */
+  content?: { items: number; photos: number }
   updated_at?: string | null
   /** 預覽過期時一句話說明是表單、查核資料改過或系統已更新。 */
   change_summary?: string | null
@@ -289,6 +288,7 @@ export interface ReportDetail extends ReportRecord {
     points: number
     photos: number
     nonconforming: number
+    open_defects?: number
   }
   can_issue?: boolean
   can_revise?: boolean

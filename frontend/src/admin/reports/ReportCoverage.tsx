@@ -313,8 +313,8 @@ function CoverageContent({
           onClick={() => setOpen((value) => !value)}
         >
           <span>
-            <NoBreak>{`收錄 ${totals.items} 張`}</NoBreak>、
-            <NoBreak>{`${totals.points} 個項目`}</NoBreak>、
+            <NoBreak>{`收錄 ${totals.sheets} 張查驗單`}</NoBreak>、
+            <NoBreak>{`${totals.points} 個檢查項目`}</NoBreak>、
             <NoBreak>{`${totals.photos} 張照片`}</NoBreak>
           </span>
           <span className="visually-hidden">

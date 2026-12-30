@@ -11,6 +11,7 @@ import { Notice } from '../../ui/Notice'
 import * as api from './api'
 import {
   formatContent,
+  defectSummary,
   formatTime,
   formatReportDate,
   statusLabel,
@@ -111,7 +112,17 @@ export function ReportDetailView({
   const [deliveryDirty, setDeliveryDirty] = useState(false)
   const [modalRoot, setModalRoot] = useState<HTMLElement | null>(null)
   const formal = ['ISSUED', 'SUPERSEDED'].includes(detail.status)
+  // 舊版先引導到現行版；舊版仍可用的送出動作降為次要。
+  const prioritizeWorkingDraft = Boolean(
+    detail.status === 'SUPERSEDED' ||
+    detail.working ||
+    detail.has_working_revision,
+  )
   const hasPreview = Boolean(detail.downloads.docx || detail.downloads.pdf)
+  const moveRegenerateToFileActions =
+    detail.status === 'PENDING_ISSUE' &&
+    !detail.preview_stale &&
+    Boolean(detail.downloads.pdf)
   const old = detail.preview_form
   const issues = detail.selection_issues ?? []
   const blocking = issues.filter((issue) => issue.blocking)
@@ -154,15 +165,23 @@ export function ReportDetailView({
                 )
               }
             />
-            <p>
-              <NoBreak>{detail.document_number}</NoBreak>｜
-              <NoBreak>版次 {api.reportLetter(detail)}</NoBreak>
-            </p>
+            <div className="report-detail-identity">
+              <p>
+                <NoBreak>{detail.document_number}</NoBreak>｜
+                <NoBreak>版次 {api.reportLetter(detail)}</NoBreak>
+              </p>
+              {!api.isReportViewer(detail) && (
+                <Badge variant="neutral">{statusLabel(detail)}</Badge>
+              )}
+            </div>
           </div>
           {!api.isReportViewer(detail) && detail.can_read_history && (
             <ReportSteps
               step={formal ? 5 : detail.status === 'PENDING_ISSUE' ? 4 : 3}
               manager={Boolean(detail.can_issue)}
+              complete={
+                formal && 'sent_on' in detail && Boolean(detail.sent_on)
+              }
             />
           )}
           {formal && api.isReportViewer(detail) && (
@@ -171,26 +190,31 @@ export function ReportDetailView({
             </div>
           )}
           <section className="card-list">
-            {!api.isReportViewer(detail) && <h3>{statusLabel(detail)}</h3>}
             {!api.isReportViewer(detail) && detail.template_name && (
               <p>使用樣板：{templateLabel(detail)}</p>
             )}
+            {!formal &&
+              detail.status !== 'PENDING_ISSUE' &&
+              hasPreview &&
+              defectSummary(
+                detail.review_counts?.nonconforming,
+                detail.review_counts?.open_defects,
+              ) && (
+                <p className="report-defect-summary">
+                  產生時：
+                  {defectSummary(
+                    detail.review_counts?.nonconforming,
+                    detail.review_counts?.open_defects,
+                  )}
+                  。
+                </p>
+              )}
             {(archived || (!canGenerate && !formal)) && (
               <p className="report-readonly">
                 {archived
                   ? ARCHIVED_MESSAGE
                   : '你可以查看報告與下載預覽；修改或重新產生需要專案工程師以上角色。'}
               </p>
-            )}
-            {formal && !api.isReportViewer(detail) && 'sent_on' in detail && (
-              <ReportDeliverySection
-                key={`delivery-${detail.id}`}
-                printPanel={printPanel}
-                detail={detail}
-                projectId={projectId}
-                archived={archived}
-                onChanged={onChanged}
-              />
             )}
             {formal && api.isReportViewer(detail) && detail.print_ready && (
               <Notice variant="info" autoReveal={false}>
@@ -291,7 +315,8 @@ export function ReportDetailView({
               }
               actions={
                 canGenerate &&
-                editable && (
+                editable &&
+                !moveRegenerateToFileActions && (
                   <button
                     className={
                       detail.status === 'PENDING_ISSUE' &&
@@ -318,7 +343,11 @@ export function ReportDetailView({
                 !detail.preview_stale &&
                 detail.downloads.pdf && (
                   <a
-                    className="btn btn-primary"
+                    className={`btn ${
+                      detail.can_issue && !detail.issue_requires_named_account
+                        ? 'btn-secondary'
+                        : 'btn-primary'
+                    }`}
                     target="_blank"
                     rel="noopener noreferrer"
                     href={api.previewDownloadUrl(detail.downloads.pdf)}
@@ -362,7 +391,7 @@ export function ReportDetailView({
                         disabled={busy}
                         onClick={onEditForm}
                       >
-                        {hasPreview ? '修改報告表單' : '繼續填寫'}
+                        {hasPreview ? '修改報告表單' : '編輯報告草稿'}
                       </button>
                     )}
                     {canGenerate && editable && onCoverage && (
@@ -374,10 +403,33 @@ export function ReportDetailView({
                         調整收錄內容（檢查項目與照片）
                       </button>
                     )}
+                    {canGenerate &&
+                      editable &&
+                      moveRegenerateToFileActions && (
+                        <button
+                          type="button"
+                          className="btn btn-secondary"
+                          disabled={busy}
+                          onClick={onGenerate}
+                        >
+                          {generating ? '產生中…' : '重新產生'}
+                        </button>
+                      )}
                   </>
                 )
               }
             />
+            {formal && !api.isReportViewer(detail) && 'sent_on' in detail && (
+              <ReportDeliverySection
+                key={`delivery-${detail.id}`}
+                printPanel={printPanel}
+                detail={detail}
+                projectId={projectId}
+                archived={archived}
+                prioritizeWorkingDraft={prioritizeWorkingDraft}
+                onChanged={onChanged}
+              />
+            )}
             {hasPreview && !api.isReportViewer(detail) && (
               <dl className="report-facts">
                 <div>
@@ -428,7 +480,7 @@ export function ReportDetailView({
                 </div>
                 <div>
                   <p>
-                    以產製當時的資料為準，尚未核發。要列印請先下載 PDF， 再以
+                    以產製當時的資料為準，尚未核發。要列印請先下載 PDF，再以
                     PDF 閱讀器列印。
                   </p>
                 </div>
@@ -464,9 +516,13 @@ export function ReportDetailView({
                       label: '位置',
                       card: 'meta',
                       render: (row) =>
-                        [row.zone_name, row.location_text]
-                          .filter(Boolean)
-                          .join('・'),
+                        row.location_text
+                          ? [row.zone_name, row.location_text]
+                              .filter(Boolean)
+                              .join('・')
+                          : row.zone_name
+                            ? `${row.zone_name}・未填位置`
+                            : '未填位置',
                     },
                     {
                       key: 'date',
@@ -486,7 +542,7 @@ export function ReportDetailView({
             <AttemptHistory attempts={attempts} />
             {!formal && (
               <details>
-                <summary>目前表單與改過的欄位</summary>
+                <summary>查看這份報告表單的目前內容與已修改欄位</summary>
                 <dl className="report-definitions">
                   {detail.editable_fields.map((field) => (
                     <div key={field.key}>
@@ -511,7 +567,7 @@ export function ReportDetailView({
           </section>
           {canGenerate && editable && (
             <Link to={`/projects/${projectId}/checklists`}>
-              前往檢查表修正來源
+              查看專案檢查表
             </Link>
           )}
         </section>

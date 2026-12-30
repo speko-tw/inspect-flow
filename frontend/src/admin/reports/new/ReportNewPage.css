@@ -65,6 +65,14 @@
   display: block;
   font-weight: 400;
 }
+.report-new .report-new-row-text .badge {
+  box-sizing: border-box;
+  max-inline-size: 100%;
+  min-block-size: 24px;
+  block-size: auto;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 .report-new-checks {
   display: grid;
   gap: 8px;

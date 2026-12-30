@@ -92,7 +92,6 @@ if (params.get('data') === 'many')
     ...events[index % events.length],
     id: `demo-${index}`,
   }))
-if (detail.content) detail.content.sheets = detail.coverage.length
 const seed = detail
 const documents = new Map<string, ReportDetail>()
 for (
@@ -125,7 +124,7 @@ const eventPages = new Map<string, ReportEvent[]>(
 if (params.get('data') === 'many') {
   const coverage = structuredClone(seed.coverage)
   for (const report of documents.values()) {
-    report.content = { sheets: 60, items: 360, photos: 840 }
+    report.content = { items: 360, photos: 840 }
     report.coverage = Array.from({ length: 60 }, (_, index) => ({
       ...coverage[index % coverage.length],
       id: `demo-source-${index}`,
@@ -136,7 +135,7 @@ if (params.get('data') === 'many') {
 if (params.get('data') === 'zero') {
   for (const report of documents.values()) {
     report.coverage = []
-    report.content = { sheets: 0, items: 0, photos: 0 }
+    report.content = { items: 0, photos: 0 }
   }
 }
 const formalNotices = new Map<

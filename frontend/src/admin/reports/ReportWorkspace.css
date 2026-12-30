@@ -256,6 +256,10 @@
   .report-paper {
     width: 7.5rem;
   }
+
+  .report-workspace .report-preview-grid > .report-paper {
+    display: none;
+  }
 }
 
 /* 確認資料：左邊表單（較寬）、右邊「本報告收錄」；窄螢幕上下排，

@@ -1,4 +1,10 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import { ReportEventDialog } from './ReportEventDialog'
@@ -13,6 +19,30 @@ import {
 const today = '2026-12-26'
 
 describe('登記確認', () => {
+  it('送出紀錄顯示實際回覆人與方式，並區分登記人', () => {
+    render(
+      <ReportDeliveryPanel
+        report={{
+          ...exampleReport,
+          sent_on: '2026-12-25',
+          owner_response: {
+            kind: 'OWNER_ACCEPTED',
+            occurred_on: '2026-12-26',
+            actor_name: '示範經理',
+            responder_name: 'DEMO 業主代表',
+            reply_channel: 'PHONE',
+          },
+        }}
+        canManage
+        onRegister={vi.fn()}
+        historyHref="#history"
+      />,
+    )
+    expect(screen.getByText(/由 示範經理 登記/)).toBeVisible()
+    expect(screen.getByText('回覆人：DEMO 業主代表')).toBeVisible()
+    expect(screen.getByText('回覆方式：電話')).toBeVisible()
+  })
+
   it('登記使用 modal，背景不可互動；取消後還原背景與焦點', async () => {
     const { container } = render(
       <ReportDeliveryPanel
@@ -24,6 +54,9 @@ describe('登記確認', () => {
     )
     await userEvent.click(screen.getByRole('button', { name: '登記送出' }))
     expect(screen.getByRole('dialog')).toHaveAttribute('aria-modal', 'true')
+    expect(document.body.textContent ?? '').not.toMatch(
+      /[，。；：！？、] [\p{Script=Han}]/u,
+    )
     expect(container).toHaveAttribute('inert')
     await userEvent.keyboard('{Escape}')
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
@@ -50,6 +83,9 @@ describe('登記確認', () => {
     expect(dialog).not.toHaveTextContent('更正仍是版次 A')
     expect(dialog).toHaveTextContent('只有業主高層退回紙本')
     expect(dialog).toHaveTextContent('新版會變成版次 B')
+    expect(document.body.textContent ?? '').not.toMatch(
+      /[，。；：！？、] [\p{Script=Han}]/u,
+    )
     fireEvent.click(screen.getByRole('button', { name: '取消' }))
     expect(trigger).toBeVisible()
     await waitFor(() => expect(trigger).toHaveFocus())
@@ -66,6 +102,66 @@ describe('登記確認', () => {
     )
     expect(
       screen.queryByRole('button', { name: '登記送出' }),
+    ).not.toBeInTheDocument()
+  })
+
+  it('未送出且已被取代時明示已換掉，不引導在本份登記', () => {
+    render(
+      <ReportDeliveryPanel
+        report={{
+          ...exampleReport,
+          status: 'SUPERSEDED',
+          lifecycle: 'SUPERSEDED_UNSENT',
+          sent_on: null,
+        }}
+        canManage
+        onRegister={vi.fn()}
+        historyHref="#history"
+      />,
+    )
+    expect(screen.getByText(/未送出，已換掉/)).toBeVisible()
+    expect(screen.queryByText(/在這裡登記/)).toBeNull()
+    expect(screen.queryByRole('button', { name: '登記送出' })).toBeNull()
+  })
+
+  it('被取代且曾紙本退回的舊版不再指示依退回意見更正', () => {
+    render(
+      <ReportDeliveryPanel
+        report={{
+          ...exampleReport,
+          status: 'SUPERSEDED',
+          lifecycle: 'SUPERSEDED_SENT',
+          sent_on: today,
+          paper_returned_on: '2026-12-24',
+          paper_return_note: 'DEMO 退回意見',
+        }}
+        canManage
+        onRegister={vi.fn()}
+        historyHref="#history"
+      />,
+    )
+    expect(
+      screen.getByText(/此版已被新版取代/).closest('div'),
+    ).toHaveTextContent(/業主高層於\s*2026\/12\/24\s*退回紙本/)
+    expect(screen.getByText(/12\/24/)).toBeVisible()
+    expect(screen.getByText(/退回紙本。/)).toBeVisible()
+    expect(screen.getByText('退回意見：DEMO 退回意見')).toBeVisible()
+    expect(
+      screen.queryByText(/退回紙本，請依退回意見更正；新版會是/),
+    ).not.toBeInTheDocument()
+  })
+
+  it('不能登記時不把封存或其他限制錯說成只有經理有權', () => {
+    render(
+      <ReportDeliveryPanel
+        report={exampleReport}
+        canManage={false}
+        onRegister={vi.fn()}
+        historyHref="#history"
+      />,
+    )
+    expect(
+      screen.queryByText('只有專案經理可以登記。'),
     ).not.toBeInTheDocument()
   })
 
@@ -86,6 +182,49 @@ describe('登記確認', () => {
     expect(save).not.toHaveBeenCalled()
     await userEvent.click(screen.getByText('確認登記'))
     expect(save).toHaveBeenCalledWith({ kind: 'SENT', occurred_on: today })
+  })
+
+  it('業主回覆群組用日期欄相同的必填標記並對齊欄位', () => {
+    render(
+      <ReportEventDialog
+        action="response"
+        report={{ ...exampleReport, sent_on: today, is_latest_sent: true }}
+        today={today}
+        onSave={vi.fn()}
+        onCancel={vi.fn()}
+      />,
+    )
+
+    const group = screen.getByRole('group', {
+      name: '業主回覆（必填）',
+    })
+    expect(group).toHaveClass('delivery-response-options')
+    expect(group.querySelector('legend .required-mark')).toBeInTheDocument()
+    expect(group.querySelector('legend .visually-hidden')).toHaveTextContent(
+      '（必填）',
+    )
+    expect(
+      within(group)
+        .getAllByRole('radio')
+        .every((radio) => radio.hasAttribute('required')),
+    ).toBe(true)
+    expect(screen.getByLabelText(/回覆日期/)).toBeRequired()
+  })
+
+  it('業主回覆選中項沿用原生單選樣式', async () => {
+    render(
+      <ReportEventDialog
+        action="response"
+        report={{ ...exampleReport, sent_on: today, is_latest_sent: true }}
+        today={today}
+        onSave={vi.fn()}
+        onCancel={vi.fn()}
+      />,
+    )
+    const option = screen.getByRole('radio', { name: '業主接受查驗' })
+    await userEvent.click(option)
+    expect(option).toBeChecked()
+    expect(option.closest('label')?.querySelector('strong')).toBeNull()
   })
 
   it.each(['2026-12-21', '2026-12-27', ''])(

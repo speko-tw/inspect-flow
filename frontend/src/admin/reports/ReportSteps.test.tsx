@@ -47,3 +47,14 @@ it('手機摘要包含經理專屬提示，desktop labels仍完整', () => {
     screen.getByRole('list', { name: '報告的五個步驟' }),
   ).toHaveTextContent('登記送出')
 })
+
+it('送出登記完成後，步驟五顯示已完成而非目前步驟', () => {
+  render(<ReportSteps step={5} complete />)
+  const finalStep = screen.getByText('登記送出').closest('li')
+  expect(finalStep).toHaveAttribute('data-done', 'true')
+  expect(finalStep).not.toHaveAttribute('aria-current')
+  expect(finalStep).toHaveTextContent('已完成')
+  expect(document.querySelector('.report-progress__mobile')).toHaveTextContent(
+    '步驟 5／5 ✓ 登記送出',
+  )
+})

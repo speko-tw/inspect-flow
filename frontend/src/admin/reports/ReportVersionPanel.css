@@ -64,7 +64,7 @@
 
 @media (max-width: 640px) {
   .report-version-panel {
-    padding-block-end: calc(5rem + env(safe-area-inset-bottom));
+    padding-block-end: 0;
   }
 
   .report-version-panel:not(:has(.report-primary-actions > :is(button, a))),
@@ -99,6 +99,7 @@
 
   .report-version-panel .report-primary-actions > .btn-secondary {
     order: 1;
+    min-inline-size: max-content;
   }
 
   .report-version-panel .report-primary-actions > :only-child {
@@ -119,6 +120,19 @@
   .report-version-panel .report-file-actions > a {
     min-width: 0;
     padding-inline: var(--space-2);
+  }
+
+  /* 頁級固定列的安全空間放在整頁結尾，避免隔開預覽操作與產生資訊。 */
+  .report-workspace:has(
+    .report-version-panel .report-primary-actions:not(:empty)
+  ) {
+    padding-block-end: calc(5rem + env(safe-area-inset-bottom));
+  }
+  .report-workspace .report-version-panel {
+    margin-block-end: 0;
+  }
+  .report-workspace .report-facts {
+    margin-block: 0;
   }
 }
 

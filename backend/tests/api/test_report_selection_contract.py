@@ -265,6 +265,7 @@ def test_screen_payload_snapshot_and_document_agree(env, ids):
         photos = [photo for item in items for photo in item["photos"]]
         assert {
             "items": len(items),
+            "sheets": len({item["task_id"] for item in items}),
             "points": len(points),
             "judgments": sum(p["result"] is not None for p in points),
             "photos": len(photos),
