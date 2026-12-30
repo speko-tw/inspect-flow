@@ -54,7 +54,7 @@ describe('TPL-AC40 設定頁的「我的範本建議」區塊', () => {
     ).toHaveAttribute('href', '/settings/template-suggestions')
     expect(
       screen
-        .getByRole('group', { name: '外觀' })
+        .getByRole('group', { name: '外觀選項' })
         .compareDocumentPosition(section) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy()
     // 不看來源專案或 template.use：只問本人清單的未篩選總數。

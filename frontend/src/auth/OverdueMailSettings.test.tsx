@@ -61,7 +61,7 @@ describe('ADM-R87 逾期通知開關', () => {
       overdue_email_enabled: false,
     })
     expect(
-      within(screen.getByRole('group', { name: '逾期通知信' })).getByRole(
+      within(screen.getByRole('group', { name: '通知設定' })).getByRole(
         'status',
       ),
     ).toHaveTextContent('已關閉')

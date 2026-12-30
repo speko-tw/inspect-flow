@@ -22,6 +22,7 @@ import ChangePasswordPage from './ChangePasswordPage'
 import RequireAuth from './RequireAuth'
 import { preloadLazyRoutes } from '../testing/preloadRoutes'
 import { deferred, expectImeEnterIgnored } from '../testing/submitGuard'
+import { waitForFocus } from '../testing/focus'
 
 const TEMP_PASSWORD_USER = {
   id: 'u1',
@@ -800,6 +801,7 @@ it('無功能權限帳號完成強制改密碼後切回一般設定文案', asyn
     expect(document.getElementById(id)).toHaveAttribute('type', 'password')
   }
   expect(screen.getByRole('heading', { name: '個人設定' })).toBeVisible()
+  await waitForFocus(() => screen.getByRole('heading', { name: '個人設定' }))
   expect(screen.getByLabelText('目前密碼')).toBeVisible()
   expect(screen.queryByText(/你用的是系統管理員提供的臨時密碼/)).toBeNull()
 })

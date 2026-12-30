@@ -17,7 +17,11 @@ from zipfile import ZIP_DEFLATED, ZipFile
 import lxml.etree as etree
 from PIL import Image, ImageDraw
 
-from app.services.report_pdf import PdfConversionError, convert_docx_to_pdf
+from app.services.report_pdf import (
+    PdfConversionError,
+    _conversion_docx_copy,
+    convert_docx_to_pdf,
+)
 from tests.fixtures.report_pdf.rendered import render_sample
 
 _W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
@@ -31,6 +35,8 @@ _CASES = (
     ("photo", 11906, 16838, 1440, 2),
     ("signature", 11906, 16838, 1440, 3),
 )
+# 格式 2 固定案例：檢查表一頁、照片三張一頁。
+_FORMAT_2_PAGES = 2
 
 
 def _paragraph(text: str, extra: str = "") -> str:
@@ -211,7 +217,7 @@ def verify_case(output: Path, case: tuple[str, int, int, int, int]) -> None:
     fonts = _run("pdffonts", str(pdf))
     (output / f"{name}.fonts.txt").write_text(fonts)
     cjk = [line for line in fonts.splitlines() if "NotoSansCJK" in line]
-    assert cjk and all("yes" in line for line in cjk), fonts
+    assert cjk and all(_font_embedded(line) for line in cjk), fonts
     images = _run("pdfimages", "-list", str(pdf))
     assert any("240" in line and "120" in line for line in images.splitlines())
     bbox = _run("pdftotext", "-bbox", str(pdf), "-")
@@ -305,6 +311,103 @@ def verify_renderer_watermark(output: Path) -> None:
     )
 
 
+def _pdf_pages(path: Path) -> list[str]:
+    text = _run("pdftotext", "-raw", str(path), "-")
+    return [page for page in text.split("\f") if page.strip()]
+
+
+def _pdf_page_count(path: Path) -> int:
+    """PDF 的實際頁數，含沒有文字的頁。"""
+    for line in _run("pdfinfo", str(path)).splitlines():
+        if line.startswith("Pages:"):
+            return int(line.split(":", 1)[1])
+    raise AssertionError(f"pdfinfo reported no page count: {path.name}")
+
+
+def _font_embedded(line: str) -> bool:
+    """只看 pdffonts 的 emb 欄；行尾固定為 emb、sub、uni 與物件編號。"""
+    return line.split()[-5] == "yes"
+
+
+def _watermark_spid(shape) -> str | None:
+    """結構完整的浮水印才回 spid；缺文字、透明度或錨定就回 None。"""
+    vml = "{urn:schemas-microsoft-com:vml}"
+    text = shape.find(f"{vml}textpath")
+    if (
+        text is None
+        or text.get("string") != "預覽 PREVIEW"
+        or text.get("fitshape") != "t"
+        or shape.find(f"{vml}fill") is None
+        or shape.find("{urn:schemas-microsoft-com:office:word}wrap") is None
+    ):
+        return None
+    return shape.get("{urn:schemas-microsoft-com:office:office}spid")
+
+
+def _header_shapes(docx: bytes) -> dict[str, list[str | None]]:
+    """各頁首檔內 VML shape 的 spid；逐檔列出才看得出分布錯誤。"""
+    with ZipFile(io.BytesIO(docx)) as package:
+        return {
+            name: [
+                _watermark_spid(shape)
+                for shape in etree.fromstring(package.read(name)).iter(
+                    "{urn:schemas-microsoft-com:vml}shape"
+                )
+            ]
+            for name in package.namelist()
+            if name.startswith("word/header") and name.endswith(".xml")
+        }
+
+
+def verify_format_2_word_fonts(output: Path) -> None:
+    """格式 2（正黑體）：轉 PDF 嵌入 Noto、頁數相同、浮水印一層。"""
+    for preview in (True, False):
+        label = "preview" if preview else "formal"
+        docx = render_sample(preview=preview, photos=3, format_version=2)
+        with ZipFile(io.BytesIO(docx)) as package:
+            assert b"Microsoft JhengHei" in package.read("word/document.xml")
+        shapes = _header_shapes(docx)
+        per_header = 1 if preview else 0
+        assert shapes and all(
+            len(spids) == per_header for spids in shapes.values()
+        ), (label, shapes)
+        spids = [spid for group in shapes.values() for spid in group]
+        assert all(spids) and len(set(spids)) == len(spids), (label, shapes)
+        # 轉換副本不得殘留 VML，否則會和原生浮水印疊成兩層。
+        converted = _header_shapes(
+            _conversion_docx_copy(docx, preview=preview)
+        )
+        assert not any(converted.values()), (label, converted)
+        (output / f"format2-{label}.docx").write_bytes(docx)
+        pdf = output / f"format2-{label}.pdf"
+        pdf.write_bytes(convert_docx_to_pdf(docx, preview=preview))
+        fonts = _run("pdffonts", str(pdf))
+        (output / f"format2-{label}.fonts.txt").write_text(fonts)
+        cjk = [line for line in fonts.splitlines() if "NotoSansCJK" in line]
+        assert cjk and all(_font_embedded(line) for line in cjk), fonts
+        assert "JhengHei" not in fonts, fonts
+        page_texts = _pdf_pages(pdf)
+        # 頁數以 PDF 本身為準；空白頁或同時漏頁都不能通過。
+        assert _pdf_page_count(pdf) == _FORMAT_2_PAGES, label
+        assert len(page_texts) == _FORMAT_2_PAGES, (label, len(page_texts))
+        counts = [_watermark_counts(page) for page in page_texts]
+        # 浮水印一定只有一層：預覽每頁恰好一組，正式檔完全沒有。
+        expected = (1, 1) if preview else (0, 0)
+        assert all(pair == expected for pair in counts), (label, counts)
+        _run(
+            "pdftoppm",
+            "-scale-to",
+            "1200",
+            "-png",
+            str(pdf),
+            str(output / f"format2-{label}-page"),
+        )
+    print(
+        f"PASS format 2: Noto embedded, {_FORMAT_2_PAGES} pages in both, "
+        "preview has one watermark layer per page, formal has none"
+    )
+
+
 def verify_photo_page_count(output: Path) -> None:
     """照片排滿一頁以上時，預覽與正式檔的頁數必須相同（#1294）。"""
     for photos in (3, 7):
@@ -344,6 +447,7 @@ def main() -> None:
     for case in _CASES:
         verify_case(output, case)
     verify_renderer_watermark(output)
+    verify_format_2_word_fonts(output)
     verify_photo_page_count(output)
     verify_many_photos_on_one_point(output)
     try:

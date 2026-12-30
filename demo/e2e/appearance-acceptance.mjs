@@ -52,28 +52,83 @@ async function settings(page, hasEmail = true) {
 
 async function readySettings(page, hasEmail = true) {
   await page.getByRole('heading', { name: '個人設定' }).waitFor()
-  const group = page.getByRole('group', { name: '外觀', exact: true })
-  await group.waitFor()
+  const appearance = page.getByRole('group', {
+    name: '外觀選項',
+    exact: true,
+  })
+  await appearance.waitFor()
   assert.equal(
-    await group.evaluate((el) => getComputedStyle(el).borderTopLeftRadius),
+    await appearance.evaluate(
+      (el) => getComputedStyle(el).borderTopLeftRadius,
+    ),
     '0px',
   )
-  // 一般帳號的設定頁有兩個「目前密碼」：變更登入信箱與變更密碼各一個；
-  // 系統管理員沒有登入信箱，只有一個。這些區塊在登入者資料載入後才出現，
-  // 所以先逐一等到區塊，再各自驗證只有一個欄位。
-  const blocks = hasEmail ? ['變更登入信箱', '變更密碼'] : ['設定新密碼']
-  for (const name of blocks) {
-    const block = page.getByRole('group', { name, exact: true })
-    await block.waitFor()
-    assert.equal(
-      await block.getByLabel('目前密碼', { exact: true }).count(),
-      1,
-      `「${name}」區塊的「目前密碼」欄位數`,
-    )
+
+  // 一般帳號先驗證變更密碼欄位；系統管理員走直接改密碼區塊。
+  const passwordBlockName = hasEmail ? '變更密碼' : '設定新密碼'
+  const passwordBlock = page.getByRole('group', {
+    name: passwordBlockName,
+    exact: true,
+  })
+  await passwordBlock.waitFor()
+  assert.equal(
+    await passwordBlock.getByLabel('目前密碼', { exact: true }).count(),
+    1,
+    `「${passwordBlockName}」區塊的「目前密碼」欄位數`,
+  )
+
+  if (!hasEmail) {
+    assert.equal(await page.getByLabel('目前密碼', { exact: true }).count(), 1)
+    return
   }
+
+  const emailSection = page.getByRole('region', {
+    name: '登入信箱',
+    exact: true,
+  })
+  await emailSection.waitFor()
+  const trigger = emailSection.getByRole('button', {
+    name: '變更登入信箱',
+    exact: true,
+  })
+  await trigger.waitFor()
+  const changeSection = page.getByRole('region', {
+    name: '變更登入信箱',
+    exact: true,
+  })
+  assert.equal(await changeSection.count(), 0, '信箱變更表單預設應收合')
   assert.equal(
     await page.getByLabel('目前密碼', { exact: true }).count(),
-    blocks.length,
+    1,
+    '收合時只顯示變更密碼區塊的目前密碼欄位',
+  )
+
+  await trigger.click()
+  await changeSection.waitFor()
+  assert.equal(
+    await changeSection.getByLabel('新信箱', { exact: true }).count(),
+    1,
+  )
+  assert.equal(
+    await changeSection.getByLabel('目前密碼', { exact: true }).count(),
+    1,
+    '變更登入信箱區塊的目前密碼欄位數',
+  )
+  assert.equal(
+    await page.getByLabel('目前密碼', { exact: true }).count(),
+    2,
+    '展開時變更信箱與變更密碼各有一個目前密碼欄位',
+  )
+
+  await changeSection
+    .getByRole('button', { name: '取消變更信箱', exact: true })
+    .click()
+  await changeSection.waitFor({ state: 'detached' })
+  await trigger.waitFor({ state: 'visible' })
+  assert.equal(
+    await page.getByLabel('目前密碼', { exact: true }).count(),
+    1,
+    '取消後信箱變更表單收合且欄位不殘留',
   )
 }
 
@@ -213,6 +268,10 @@ async function feedbackScreenshots(page, theme, label) {
       // isEnabled 也會計入 aria-disabled，需分開確認原生控制仍可聚焦。
       assert.equal(await target.evaluate((el) => el.disabled), false)
       assert.equal(await target.getAttribute('aria-disabled'), 'true')
+      assert.equal(
+        await target.evaluate((el) => el.matches(':disabled')),
+        false,
+      )
     }
     assert.equal(writes, 1)
     assert.equal(
@@ -381,6 +440,9 @@ try {
       .locator('main a:has(> h3.card-name)')
       .first()
       .waitFor({ state: 'visible' })
+    const taskLinks = fieldPage.locator('a[href^="/sheets/"]')
+    await taskLinks.first().waitFor()
+    assert.ok((await taskLinks.count()) >= 1)
     await capture(fieldPage, `tasks-dark-${size}`)
   }
   await fieldPage.locator('.app-header-personal-trigger').click()

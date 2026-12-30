@@ -16,12 +16,21 @@
 // 頁面也放了 `LogoutButton`：臨時密碼帳號被導到本頁後，若不想現
 // 在改密碼，仍可登出（AUT-R30、AUT-R33 允許登出）。
 
-import { useCallback, useEffect, useState, type FormEvent } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+} from 'react'
 import { useLocation, useNavigate } from 'react-router'
 
 import { BackLink } from '../layout/BackLink'
 import { ApiError, changePassword } from './api'
 import AuthLayout from './AuthLayout'
+import { SettingsSuggestionsSection } from '../admin/templates/suggestions'
+import { SettingsFields, SettingsSection } from './SettingsSection'
+import './SettingsPage.css'
 import AppearanceSettings from './AppearanceSettings'
 import AccountEmailSection from './AccountEmailSection'
 import MailPasswordChange from './MailPasswordChange'
@@ -117,6 +126,7 @@ export default function ChangePasswordPage() {
   >(null)
   const [errorAttempt, setErrorAttempt] = useState(0)
   const [serverError, setServerError] = useState(false)
+  const focusSettingsAfterForcedSuccess = useRef(false)
   const [contactsDirty, setContactsDirty] = useState(false)
   const [emailDirty, setEmailDirty] = useState(false)
   const [mailPasswordDirty, setMailPasswordDirty] = useState(false)
@@ -142,6 +152,12 @@ export default function ChangePasswordPage() {
       mailPasswordDirty,
     ),
   )
+
+  useEffect(() => {
+    if (!success || !focusSettingsAfterForcedSuccess.current) return
+    document.getElementById('personal-settings-heading')?.focus()
+    focusSettingsAfterForcedSuccess.current = false
+  }, [success])
 
   useEffect(() => {
     if (!errorAttempt || !errorField || errorField === 'form') return
@@ -211,6 +227,7 @@ export default function ChangePasswordPage() {
       await changePassword(currentPassword, newPassword)
 
       if (!hasFeatureAccess) {
+        focusSettingsAfterForcedSuccess.current = forced
         setCurrentPassword('')
         setNewPassword('')
         setConfirmPassword('')
@@ -265,199 +282,253 @@ export default function ChangePasswordPage() {
     }
   }
 
-  return (
-    <AuthLayout
-      wide={!forced}
-      embedded={!forced}
-      back={
-        forced ? undefined : (
-          <BackLink to={target}>返回{landingLabel(target)}</BackLink>
-        )
-      }
-      title={forced ? '請先設定新密碼' : PAGE_TITLES.personalSettings}
-      lead={
-        !forced && !hasFeatureAccess
-          ? undefined
-          : forced
-            ? undefined
-            : '調整外觀、更新聯絡方式或變更密碼。'
-      }
+  const DirectPasswordFields = forced ? FormGroup : SettingsFields
+
+  const directPasswordForm = (
+    <Form
+      onSubmit={handleSubmit}
+      noValidate
+      unexpectedErrorMessage={GENERIC_ERROR_MESSAGE}
     >
-      {!hasFeatureAccess && (
-        <p className="notice-info settings-no-access" role="status">
-          {/* 分成兩段語意完整的文字，讓窄螢幕優先在逗號處換行。 */}
-          <span>你的帳號尚未開通任何功能，</span>
-          <span>請洽系統管理員開通。</span>
-        </p>
-      )}
-      {typeof (location.state as RedirectState | null)?.notice === 'string' ? (
-        <Notice>{(location.state as RedirectState).notice as string}</Notice>
-      ) : null}
-      {!forced && <AppearanceSettings />}
-      {!forced && <OverdueMailSettings />}
-      {!forced && user.is_admin && <MailTestSection />}
-      {!forced && mailEnabled && ordinaryAccount && (
-        <AccountEmailSection
-          simulated={simulated}
-          onDirtyChange={reportEmailDirty}
-        />
-      )}
-      {!forced && (
-        <PersonalContactsSettings onDirtyChange={reportContactsDirty} />
-      )}
-      <UnsavedLeaveBox guard={leaveGuard} />
-      {!forced && profileState.status === 'loading' ? (
-        // 旗標還沒回來前不先畫舊式表單，避免畫面在兩種流程之間閃動。
-        <p>載入中…</p>
-      ) : !forced && mailEnabled && ordinaryAccount ? (
-        <MailPasswordChange
-          simulated={simulated}
-          onDirtyChange={reportMailPasswordDirty}
-        />
-      ) : (
-        <Form
-          onSubmit={handleSubmit}
-          noValidate
-          unexpectedErrorMessage={GENERIC_ERROR_MESSAGE}
+      <FormErrorSummary
+        focusRequest={0}
+        errors={
+          error && errorField && errorField !== 'form'
+            ? [
+                {
+                  fieldId:
+                    errorField === 'current'
+                      ? 'change-password-current'
+                      : errorField === 'new'
+                        ? 'change-password-new'
+                        : 'change-password-confirm',
+                  fieldLabel:
+                    errorField === 'current'
+                      ? currentLabel
+                      : errorField === 'new'
+                        ? '新密碼'
+                        : '再輸入一次新密碼',
+                  message: error,
+                },
+              ]
+            : []
+        }
+      />
+      <DirectPasswordFields
+        title={forced ? '密碼資料' : '設定新密碼'}
+        description={
+          forced
+            ? '請輸入臨時密碼，再設定自己的新密碼，完成後才能繼續使用。'
+            : '請依序輸入目前與新密碼。'
+        }
+      >
+        <FormField
+          label={currentLabel}
+          id="change-password-current"
+          required
+          error={errorField === 'current' ? (error ?? undefined) : undefined}
         >
-          <FormErrorSummary
-            focusRequest={0}
-            errors={
-              error && errorField && errorField !== 'form'
-                ? [
-                    {
-                      fieldId:
-                        errorField === 'current'
-                          ? 'change-password-current'
-                          : errorField === 'new'
-                            ? 'change-password-new'
-                            : 'change-password-confirm',
-                      fieldLabel:
-                        errorField === 'current'
-                          ? currentLabel
-                          : errorField === 'new'
-                            ? '新密碼'
-                            : '再輸入一次新密碼',
-                      message: error,
-                    },
-                  ]
-                : []
-            }
+          {(control) => (
+            <input
+              {...control}
+              name="current-password"
+              type={showPassword ? 'text' : 'password'}
+              autoComplete="current-password"
+              required
+              aria-required="true"
+              value={currentPassword}
+              onChange={(event) => {
+                setCurrentPassword(event.target.value)
+                revalidate('current', event.target.value)
+              }}
+            />
+          )}
+        </FormField>
+        <FormField
+          label="新密碼"
+          id="change-password-new"
+          required
+          description={
+            forced
+              ? PASSWORD_RULE_TEXT.replace('目前密碼', '臨時密碼')
+              : PASSWORD_RULE_TEXT
+          }
+          error={errorField === 'new' ? (error ?? undefined) : undefined}
+        >
+          {(control) => (
+            <input
+              {...control}
+              name="new-password"
+              type={showPassword ? 'text' : 'password'}
+              autoComplete="new-password"
+              required
+              aria-required="true"
+              value={newPassword}
+              onChange={(event) => {
+                setNewPassword(event.target.value)
+                revalidate('new', event.target.value)
+              }}
+            />
+          )}
+        </FormField>
+        <FormField
+          label="再輸入一次新密碼"
+          id="change-password-confirm"
+          required
+          error={
+            errorField === 'confirmation' ? (error ?? undefined) : undefined
+          }
+        >
+          {(control) => (
+            <input
+              {...control}
+              name="confirm-password"
+              type={showPassword ? 'text' : 'password'}
+              autoComplete="new-password"
+              required
+              aria-required="true"
+              value={confirmPassword}
+              onChange={(event) => {
+                setConfirmPassword(event.target.value)
+                revalidate('confirmation', event.target.value)
+              }}
+            />
+          )}
+        </FormField>
+        <label className="settings-show-password">
+          <input
+            type="checkbox"
+            checked={showPassword}
+            onChange={(event) => setShowPassword(event.target.checked)}
           />
-          <FormGroup
-            title={forced ? '密碼資料' : '設定新密碼'}
-            description={
-              forced
-                ? '請輸入臨時密碼，再設定自己的新密碼，完成後才能繼續使用。'
-                : '請依序輸入目前與新密碼。'
-            }
-          >
-            <FormField
-              label={currentLabel}
-              id="change-password-current"
-              required
-              error={
-                errorField === 'current' ? (error ?? undefined) : undefined
-              }
-            >
-              {(control) => (
-                <input
-                  {...control}
-                  name="current-password"
-                  type={showPassword ? 'text' : 'password'}
-                  autoComplete="current-password"
-                  required
-                  aria-required="true"
-                  value={currentPassword}
-                  onChange={(event) => {
-                    setCurrentPassword(event.target.value)
-                    revalidate('current', event.target.value)
-                  }}
-                />
-              )}
-            </FormField>
-            <FormField
-              label="新密碼"
-              id="change-password-new"
-              required
-              description={
-                forced
-                  ? PASSWORD_RULE_TEXT.replace('目前密碼', '臨時密碼')
-                  : PASSWORD_RULE_TEXT
-              }
-              error={errorField === 'new' ? (error ?? undefined) : undefined}
-            >
-              {(control) => (
-                <input
-                  {...control}
-                  name="new-password"
-                  type={showPassword ? 'text' : 'password'}
-                  autoComplete="new-password"
-                  required
-                  aria-required="true"
-                  value={newPassword}
-                  onChange={(event) => {
-                    setNewPassword(event.target.value)
-                    revalidate('new', event.target.value)
-                  }}
-                />
-              )}
-            </FormField>
-            <FormField
-              label="再輸入一次新密碼"
-              id="change-password-confirm"
-              required
-              error={
-                errorField === 'confirmation'
-                  ? (error ?? undefined)
-                  : undefined
-              }
-            >
-              {(control) => (
-                <input
-                  {...control}
-                  name="confirm-password"
-                  type={showPassword ? 'text' : 'password'}
-                  autoComplete="new-password"
-                  required
-                  aria-required="true"
-                  value={confirmPassword}
-                  onChange={(event) => {
-                    setConfirmPassword(event.target.value)
-                    revalidate('confirmation', event.target.value)
-                  }}
-                />
-              )}
-            </FormField>
-            <label className="settings-show-password">
-              <input
-                type="checkbox"
-                checked={showPassword}
-                onChange={(event) => setShowPassword(event.target.checked)}
-              />
-              顯示密碼
-            </label>
-          </FormGroup>
-          {errorField === 'form' && error !== null ? (
-            uncertain ? (
-              <Notice variant="warning">{error}</Notice>
-            ) : (
-              <FormError focusRequest={errorAttempt} tabIndex={-1}>
-                {error}
-              </FormError>
-            )
-          ) : null}
-          {success && !forced && <Notice>{success}</Notice>}
-          <BottomBar desktopSticky>
-            <FormSubmitButton className="btn-primary" disabled={uncertain}>
-              變更密碼
-            </FormSubmitButton>
-          </BottomBar>
-        </Form>
+          顯示密碼
+        </label>
+      </DirectPasswordFields>
+      {errorField === 'form' && error !== null ? (
+        uncertain ? (
+          <Notice variant="warning">{error}</Notice>
+        ) : (
+          <FormError focusRequest={errorAttempt} tabIndex={-1}>
+            {error}
+          </FormError>
+        )
+      ) : null}
+      {success && !forced && <Notice>{success}</Notice>}
+      {forced ? (
+        <BottomBar desktopSticky>
+          <FormSubmitButton className="btn-primary" disabled={uncertain}>
+            變更密碼
+          </FormSubmitButton>
+        </BottomBar>
+      ) : (
+        <div className="personal-settings-direct-actions">
+          <FormSubmitButton className="btn-primary" disabled={uncertain}>
+            變更密碼
+          </FormSubmitButton>
+        </div>
       )}
-      <div className="settings-logout">
-        <LogoutButton />
+    </Form>
+  )
+
+  const routeNotice =
+    typeof (location.state as RedirectState | null)?.notice === 'string' ? (
+      <Notice>{(location.state as RedirectState).notice as string}</Notice>
+    ) : null
+
+  const noAccessNotice = !hasFeatureAccess ? (
+    <p className="notice-info settings-no-access" role="status">
+      {/* 分成兩段語意完整的文字，讓窄螢幕優先在逗號處換行。 */}
+      <span>你的帳號尚未開通任何功能，</span>
+      <span>請洽系統管理員開通。</span>
+    </p>
+  ) : null
+
+  if (forced) {
+    return (
+      <AuthLayout title="請先設定新密碼">
+        {noAccessNotice}
+        {routeNotice}
+        {directPasswordForm}
+        <UnsavedLeaveBox guard={leaveGuard} />
+        <div className="settings-logout">
+          <LogoutButton />
+        </div>
+      </AuthLayout>
+    )
+  }
+
+  return (
+    <section className="personal-settings-page">
+      <div className="personal-settings-page__container">
+        <header className="personal-settings-page__header">
+          <BackLink to={target}>返回{landingLabel(target)}</BackLink>
+          <h1 id="personal-settings-heading" tabIndex={-1}>
+            {PAGE_TITLES.personalSettings}
+          </h1>
+          {hasFeatureAccess ? (
+            <p className="personal-settings-page__lead">
+              調整外觀、更新聯絡方式或變更密碼。
+            </p>
+          ) : null}
+        </header>
+        {noAccessNotice}
+        {routeNotice}
+        <div className="personal-settings-grid">
+          <div className="personal-settings-column">
+            {mailEnabled && ordinaryAccount ? (
+              <SettingsSection>
+                <div className="personal-settings-field-limit">
+                  <AccountEmailSection
+                    simulated={simulated}
+                    onDirtyChange={reportEmailDirty}
+                  />
+                </div>
+              </SettingsSection>
+            ) : null}
+            <SettingsSection>
+              <h2 className="personal-settings-section-title">密碼</h2>
+              <div className="personal-settings-field-limit">
+                {profileState.status === 'loading' ? (
+                  <p>載入中…</p>
+                ) : mailEnabled && ordinaryAccount ? (
+                  <MailPasswordChange
+                    simulated={simulated}
+                    onDirtyChange={reportMailPasswordDirty}
+                  />
+                ) : (
+                  directPasswordForm
+                )}
+              </div>
+            </SettingsSection>
+            <SettingsSection>
+              <PersonalContactsSettings onDirtyChange={reportContactsDirty} />
+            </SettingsSection>
+          </div>
+          <aside aria-label="偏好設定" className="personal-settings-column">
+            <SettingsSection>
+              <h2 className="personal-settings-section-title">外觀</h2>
+              <AppearanceSettings includeSuggestions={false} />
+            </SettingsSection>
+            <SettingsSection>
+              <SettingsSuggestionsSection />
+            </SettingsSection>
+            <SettingsSection>
+              <h2 className="personal-settings-section-title">逾期通知信</h2>
+              <OverdueMailSettings />
+            </SettingsSection>
+            {user.is_admin ? (
+              <SettingsSection>
+                <h2 className="personal-settings-section-title">郵件測試</h2>
+                <MailTestSection />
+              </SettingsSection>
+            ) : null}
+          </aside>
+        </div>
+        <UnsavedLeaveBox guard={leaveGuard} />
+        <div className="settings-logout">
+          <LogoutButton />
+        </div>
       </div>
-    </AuthLayout>
+    </section>
   )
 }

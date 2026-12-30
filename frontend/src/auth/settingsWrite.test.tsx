@@ -104,7 +104,7 @@ describe('設定寫入期限與寄信結果不明', () => {
     )
     show(<PersonalContactsSettings onDirtyChange={vi.fn()} />)
     await act(async () => {})
-    const field = screen.getByLabelText('手機')
+    const field = screen.getByLabelText('手機（選填）')
     fireEvent.change(field, { target: { value: 'DEMO-contact' } })
     fireEvent.click(screen.getByRole('button', { name: '儲存聯絡方式' }))
     await act(async () => {
@@ -141,6 +141,9 @@ describe('設定寫入期限與寄信結果不明', () => {
         kind === 'password' ? <MailPasswordChange /> : <AccountEmailSection />,
       )
       await act(async () => {})
+      if (kind === 'change') {
+        fireEvent.click(screen.getByRole('button', { name: '變更登入信箱' }))
+      }
       if (kind !== 'verify') {
         fireEvent.change(screen.getByLabelText(/目前密碼/), {
           target: { value: 'demo-pass' },
@@ -163,11 +166,27 @@ describe('設定寫入期限與寄信結果不明', () => {
       await act(async () => {
         await vi.advanceTimersByTimeAsync(SETTINGS_WRITE_TIMEOUT_MS)
       })
-      expect(screen.getByText(UNCERTAIN_MAIL_MESSAGE)).toBeVisible()
+      expect(
+        screen.getByText(new RegExp(UNCERTAIN_MAIL_MESSAGE)),
+      ).toBeVisible()
       expect(button).toBeDisabled()
       fireEvent.click(button)
-      if (kind !== 'verify')
+      if (kind === 'change') {
+        expect(screen.queryByLabelText(/目前密碼/)).toBeNull()
+        fireEvent.click(screen.getByRole('button', { name: '變更登入信箱' }))
+        expect(screen.getByLabelText(/目前密碼/)).toHaveValue('')
+        const liveButton = screen.getByRole('button', {
+          name: '寄出確認信',
+        })
+        expect(liveButton).toBeDisabled()
+        fireEvent.click(liveButton)
+        fireEvent.submit(liveButton.closest('form')!)
+        expect(
+          screen.getByText(new RegExp(UNCERTAIN_MAIL_MESSAGE)),
+        ).toBeVisible()
+      } else if (kind === 'password') {
         expect(screen.getByLabelText(/目前密碼/)).toHaveValue('demo-pass')
+      }
       expect(writes).toHaveBeenCalledTimes(1)
     },
   )

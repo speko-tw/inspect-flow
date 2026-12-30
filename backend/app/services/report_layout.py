@@ -79,7 +79,9 @@ FONT_RESULT_SYMBOL_PT = 10.5
 FONT_PHOTO_TITLE_PT = 11
 FONT_TOTAL_PT = 9
 FONT_PROJECT_HEADER_PT = 9
-FONT_WATERMARK_PT = 48
+# Word 自己輸出浮水印的慣例：textpath 字級固定 1pt，實際大小靠 fitshape
+# 依 shape 的寬高撐開；字級不是視覺大小。
+FONT_WATERMARK_PT = 1
 FONT_RESULT_NOTE_PT = 8.5
 FONT_MEASUREMENT_EMPTY_PT = 9.5
 FONT_INFO_LABEL_PT = 9.5
@@ -132,18 +134,26 @@ TABLE_BORDER_OUTER_SIZE = 6
 TABLE_BORDER_INNER_H_SIZE = 2
 TABLE_BORDER_INNER_V_SIZE = 4
 TABLE_BORDER_NONE_SIZE = 0
-WATERMARK_COLOR = "CFCFCF"
+# 底色與透明度相乘後約等於 PDF 預覽浮水印的 D9D9D9，兩種輸出濃度一致。
+WATERMARK_COLOR = "B3B3B3"
+WATERMARK_OPACITY = ".5"
 WATERMARK_WIDTH_PT = 400
 WATERMARK_HEIGHT_PT = 70
-WATERMARK_OFFSET_PT = 42.5
 WATERMARK_PREFIX = "#"
 CHARACTER_SPACING_TWENTIETHS = 20
 TITLE_CHARACTER_SPACING_TWENTIETHS = 40
 
 
-def set_font(target, *, size=FONT_BODY_PT, bold=False, color=INK):
+def set_font(
+    target,
+    *,
+    size=FONT_BODY_PT,
+    bold=False,
+    color=INK,
+    font_name=FONT_NAME,
+):
     """將 run 或 style 的四種字型屬性統一設為容器中文字型。"""
-    target.font.name = FONT_NAME
+    target.font.name = font_name
     target.font.size = Pt(size)
     target.font.bold = bold
     target.font.color.rgb = RGBColor.from_string(color)
@@ -151,7 +161,7 @@ def set_font(target, *, size=FONT_BODY_PT, bold=False, color=INK):
     rpr = element.get_or_add_rPr()
     fonts = rpr.get_or_add_rFonts()
     for attribute in ("ascii", "hAnsi", "eastAsia", "cs"):
-        fonts.set(qn(f"w:{attribute}"), FONT_NAME)
+        fonts.set(qn(f"w:{attribute}"), font_name)
 
 
 def set_character_spacing(target, twentieths_of_point):
