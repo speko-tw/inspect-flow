@@ -26,6 +26,9 @@ it('提供示範樣板下載，欄位清單不列目前帶不出資料的欄位'
   const link = screen.getByText('下載示範樣板').closest('a')!
   expect(link).toHaveAttribute('href', '/api/v1/reports/templates/example')
   expect(link).toHaveAttribute('download', '自主檢查表示範樣板.docx')
+  expect(document.body.textContent ?? '').not.toMatch(
+    /[，。；：！？、] [\p{Script=Han}]/u,
+  )
 })
 
 it('複製失敗時用錯誤提示，並保留手動複製說明', async () => {

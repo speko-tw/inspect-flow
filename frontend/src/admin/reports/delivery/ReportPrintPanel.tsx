@@ -119,7 +119,6 @@ export function ReportPrintPanel({
     )
   return (
     <section aria-label="列印通知" className="card-lines">
-      <p>接受只代表同意來查，不代表合格；正式依據是紙本簽名</p>
       {active && notice && (
         <>
           <Notice variant="info" autoReveal={false}>
@@ -217,7 +216,6 @@ export function ReportPrintPanel({
                 <p>
                   按下後，報告清單會標示「可列印」。系統不會寄信，也不追蹤紙本。
                 </p>
-                <p>標示在 14 天內有效，到期日會直接顯示日期。</p>
                 {expired && (
                   <p>上一次的標示已過期，確認後會重新標示，並重新計 14 天。</p>
                 )}

@@ -65,6 +65,15 @@ function formalStatusSentence(detail: api.ReportDetail): string {
   return `已核發，還沒送出。把檔案交給業主後，請登記送出；一般更正後還是版次 ${letter}。`
 }
 
+function currentRevisionSentence(detail: api.ReportDetail): string {
+  const letter =
+    detail.current_revision_label ??
+    (detail.status === 'ISSUED'
+      ? (detail.numbering?.letter ?? api.reportLetter(detail))
+      : null)
+  return letter ? `新版核發前，現行仍是版次 ${letter}。` : ''
+}
+
 /** R4 核發與新版操作，核對識別隨確認框固定，失敗不丟失修訂說明。 */
 export function ReportVersionPanel({
   detail,
@@ -187,6 +196,10 @@ export function ReportVersionPanel({
     (detail.can_revise ?? detail.can_issue) &&
     !archived &&
     !uncertain
+  const reviewDefectSummary = defectSummary(
+    detail.review_counts?.nonconforming,
+    detail.review_counts?.open_defects,
+  )
   // 只有版次高於目前這一版的工作版才算「新版」；剛核發的這一版在舊歷史
   // 裡仍是待核發，不能把自己當成新版。
   const working = versions.find(
@@ -516,7 +529,7 @@ export function ReportVersionPanel({
                 working?.letter ||
                 '—'}
               {workingStatusLabel ? `，${workingStatusLabel}` : ''}。
-              新版核發前，現行仍是這一份。
+              {currentRevisionSentence(detail)}
             </p>
             <button
               type="button"
@@ -543,10 +556,15 @@ export function ReportVersionPanel({
                 : detail.status === 'GENERATING'
                   ? '預覽正在產生，請等候完成後再核對。'
                   : detail.revision > 1
-                    ? '這是新版草稿，原核發版仍是現行版。請核對內容並產生預覽，再由專案經理核發。'
+                    ? '這是新版草稿。請核對內容並產生預覽，再由專案經理核發。'
                     : '這是草稿，請核對內容並產生預覽，再由專案經理核發。'}
           </Notice>
         )}
+      {detail.status === 'PENDING_ISSUE' && reviewDefectSummary && (
+        <Notice variant="warning" autoReveal={false}>
+          {`產生時：${reviewDefectSummary}。`}
+        </Notice>
+      )}
       {formal && (
         <>
           {showFormalGuidance && !viewer && (
@@ -601,8 +619,8 @@ export function ReportVersionPanel({
             ? `${detail.numbering.send_no === 1 ? '這是' : '還是'}版次 ` +
               `${detail.numbering.letter}，` +
               `這會是第 ${detail.numbering.send_no} 次送出。` +
-              '新版核發前，現行仍是上一份。'
-            : '這是新版草稿，原核發版仍是現行版。'}
+              currentRevisionSentence(detail)
+            : currentRevisionSentence(detail)}
           {detail.revision_note && <p>要改的：{detail.revision_note}</p>}
         </Notice>
       )}
@@ -630,11 +648,13 @@ export function ReportVersionPanel({
             <button
               type="button"
               className={
-                detail.can_issue &&
-                !detail.issue_requires_named_account &&
-                primaryDownload
-                  ? 'btn-primary'
-                  : 'btn-secondary'
+                issueDialogOpen || busy
+                  ? 'btn-secondary'
+                  : detail.can_issue &&
+                      !detail.issue_requires_named_account &&
+                      primaryDownload
+                    ? 'btn-primary'
+                    : 'btn-secondary'
               }
               disabled={busy || !detail.snapshot_id || detail.preview_stale}
               aria-describedby={
@@ -661,7 +681,10 @@ export function ReportVersionPanel({
               <button
                 type="button"
                 className={
-                  detail.paper_returned_on ? 'btn-primary' : undefined
+                  detail.paper_returned_on ||
+                  detail.owner_response?.kind === 'OWNER_REJECTED'
+                    ? 'btn-primary'
+                    : undefined
                 }
                 onClick={() => {
                   setError('')
@@ -707,7 +730,9 @@ export function ReportVersionPanel({
         !archived &&
         !['CANCELLED', 'SUPERSEDED'].includes(detail.status) && (
           <p>
-            核發或更正這份報告，請找專案經理：
+            {detail.status === 'ISSUED'
+              ? '核發或更正這份報告，請找專案經理：'
+              : '核發請找專案經理：'}
             {detail.managers?.join('、') || '請向專案管理者確認經理名單'}。
           </p>
         )}
@@ -725,56 +750,57 @@ export function ReportVersionPanel({
           }
           onConfirm={() => perform('issue')}
         >
-          <p>
-            {detail.name && <>{detail.name}（</>}
-            編號{' '}
-            <span className="report-identity-token">
-              {detail.document_number}
-            </span>
-            ，
-            <span className="report-identity-token">
-              版次 {api.reportLetter(detail)}
-            </span>
-            {detail.name ? '）。' : '。'}
-          </p>
-          <p>
-            核發後內容就固定了，還要再按「登記送出」。
-            {(detail.numbering?.send_no ?? detail.send_no ?? 1) === 1
-              ? '第一次登記送出才算第 1 次。'
-              : `這次登記送出才算第 ${detail.numbering?.send_no ?? detail.send_no} 次。`}
-            一般更正仍沿用同一版次；只有業主高層退回紙本重新進件，版次字母才會進位。
-          </p>
-          <p>
-            {detail.review_counts?.points ?? '—'} 個檢查項目、
-            {detail.review_counts?.photos ?? '—'} 張照片。
-          </p>
-          {detail.revision > 1 && detail.current_revision_label && (
-            <p>會取代現行版 {detail.current_revision_label}</p>
-          )}
-          {defectSummary(
-            detail.review_counts?.nonconforming,
-            detail.review_counts?.open_defects,
-          ) && (
-            <Notice variant="warning" autoReveal={false}>
-              {`產生時：${defectSummary(
-                detail.review_counts?.nonconforming,
-                detail.review_counts?.open_defects,
-              )}。業主會看到產生時的判定。`}
-            </Notice>
-          )}
-          {hasSpotCheckItems(detail.coverage) && (
-            <Notice variant="info" autoReveal={false}>
-              {SPOT_CHECK_LAYOUT_NOTE}
-            </Notice>
-          )}
-          <OmittedNonconforming issues={detail.selection_issues} />
-          <p>請先下載並核對預覽。</p>
-          {feedback}
-          {busy && (
-            <Notice variant="info" autoReveal={false}>
-              <p>正在核發。正在產生文件，約需一分鐘。</p>
-              <p>正式 DOCX 與 PDF 都完成後才算核發成功。</p>
-            </Notice>
+          {busy ? (
+            <>
+              <p>{detail.name ?? detail.document_number}</p>
+              <Notice variant="info" autoReveal={false}>
+                <p>正在核發。正在產生文件，約需一分鐘。</p>
+              </Notice>
+            </>
+          ) : (
+            <>
+              <p>
+                {detail.name && <>{detail.name}（</>}
+                編號{' '}
+                <span className="report-identity-token">
+                  {detail.document_number}
+                </span>
+                ，
+                <span className="report-identity-token">
+                  版次 {api.reportLetter(detail)}
+                </span>
+                {detail.name ? '）。' : '。'}
+              </p>
+              <p>
+                核發後內容固定；一般更正沿用同一版次，只有業主高層退回紙本重新進件才升版。
+              </p>
+              <p>
+                核發不會自動登記送出；
+                {(detail.numbering?.send_no ?? detail.send_no ?? 1) === 1
+                  ? '第一次登記送出才算第 1 次。'
+                  : `這次登記送出才算第 ${detail.numbering?.send_no ?? detail.send_no} 次。`}
+              </p>
+              <p>
+                {detail.review_counts?.points ?? '—'} 個檢查項目、
+                {detail.review_counts?.photos ?? '—'} 張照片。
+              </p>
+              {detail.revision > 1 && detail.current_revision_label && (
+                <p>會取代現行版 {detail.current_revision_label}</p>
+              )}
+              {reviewDefectSummary && (
+                <Notice variant="warning" autoReveal={false}>
+                  {`產生時：${reviewDefectSummary}。業主會看到產生時的判定。`}
+                </Notice>
+              )}
+              {hasSpotCheckItems(detail.coverage) && (
+                <Notice variant="info" autoReveal={false}>
+                  {SPOT_CHECK_LAYOUT_NOTE}
+                </Notice>
+              )}
+              <OmittedNonconforming issues={detail.selection_issues} />
+              <p>請先下載並核對預覽。</p>
+              {feedback}
+            </>
           )}
           {!reviewed && !uncertain && !archiveRefused && (
             <button
@@ -818,7 +844,7 @@ export function ReportVersionPanel({
               版次 {api.reportLetter(detail)}
             </span>
             {detail.name ? '）。' : '。'}
-            新版核發前，原版仍是現行版。
+            {currentRevisionSentence(detail)}
           </p>
           {detail.paper_returned_on ? (
             <p>
@@ -830,7 +856,7 @@ export function ReportVersionPanel({
             <p>
               改完還是版次 {api.reportLetter(detail)}，記成第{' '}
               {(detail.numbering?.send_no ?? detail.send_no ?? 1) + 1}{' '}
-              次送出。新版核發前，現行仍是原版。已印出的紙本請收回，送出後重印。
+              次送出。已印出的紙本請收回，送出後重印。
             </p>
           ) : (
             <p>

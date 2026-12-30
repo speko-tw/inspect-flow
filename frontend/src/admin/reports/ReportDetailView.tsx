@@ -119,6 +119,10 @@ export function ReportDetailView({
     detail.has_working_revision,
   )
   const hasPreview = Boolean(detail.downloads.docx || detail.downloads.pdf)
+  const moveRegenerateToFileActions =
+    detail.status === 'PENDING_ISSUE' &&
+    !detail.preview_stale &&
+    Boolean(detail.downloads.pdf)
   const old = detail.preview_form
   const issues = detail.selection_issues ?? []
   const blocking = issues.filter((issue) => issue.blocking)
@@ -190,6 +194,7 @@ export function ReportDetailView({
               <p>使用樣板：{templateLabel(detail)}</p>
             )}
             {!formal &&
+              detail.status !== 'PENDING_ISSUE' &&
               hasPreview &&
               defectSummary(
                 detail.review_counts?.nonconforming,
@@ -310,7 +315,8 @@ export function ReportDetailView({
               }
               actions={
                 canGenerate &&
-                editable && (
+                editable &&
+                !moveRegenerateToFileActions && (
                   <button
                     className={
                       detail.status === 'PENDING_ISSUE' &&
@@ -385,7 +391,7 @@ export function ReportDetailView({
                         disabled={busy}
                         onClick={onEditForm}
                       >
-                        {hasPreview ? '修改報告表單' : '繼續填寫'}
+                        {hasPreview ? '修改報告表單' : '編輯報告草稿'}
                       </button>
                     )}
                     {canGenerate && editable && onCoverage && (
@@ -397,6 +403,18 @@ export function ReportDetailView({
                         調整收錄內容（檢查項目與照片）
                       </button>
                     )}
+                    {canGenerate &&
+                      editable &&
+                      moveRegenerateToFileActions && (
+                        <button
+                          type="button"
+                          className="btn btn-secondary"
+                          disabled={busy}
+                          onClick={onGenerate}
+                        >
+                          {generating ? '產生中…' : '重新產生'}
+                        </button>
+                      )}
                   </>
                 )
               }
@@ -498,9 +516,13 @@ export function ReportDetailView({
                       label: '位置',
                       card: 'meta',
                       render: (row) =>
-                        [row.zone_name, row.location_text]
-                          .filter(Boolean)
-                          .join('・'),
+                        row.location_text
+                          ? [row.zone_name, row.location_text]
+                              .filter(Boolean)
+                              .join('・')
+                          : row.zone_name
+                            ? `${row.zone_name}・未填位置`
+                            : '未填位置',
                     },
                     {
                       key: 'date',
@@ -520,7 +542,7 @@ export function ReportDetailView({
             <AttemptHistory attempts={attempts} />
             {!formal && (
               <details>
-                <summary>目前表單與改過的欄位</summary>
+                <summary>查看這份報告表單的目前內容與已修改欄位</summary>
                 <dl className="report-definitions">
                   {detail.editable_fields.map((field) => (
                     <div key={field.key}>
@@ -545,7 +567,7 @@ export function ReportDetailView({
           </section>
           {canGenerate && editable && (
             <Link to={`/projects/${projectId}/checklists`}>
-              前往檢查表修正來源
+              查看專案檢查表
             </Link>
           )}
         </section>

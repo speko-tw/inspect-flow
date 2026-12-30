@@ -89,9 +89,9 @@ it('確認列出編號、版次與不符合，必帶核對識別且連按只送�
   )
   show()
   fireEvent.click(screen.getByRole('button', { name: '核發報告' }))
-  const warning = screen.getByText(
-    /產生時：1 個不符合項目，沒有未改善的缺失。/,
-  )
+  const warning = within(
+    screen.getByRole('group', { name: '核發這份報告？' }),
+  ).getByText(/產生時：1 個不符合項目，沒有未改善的缺失。/)
   expect(warning).toHaveTextContent(
     '產生時：1 個不符合項目，沒有未改善的缺失。',
   )
@@ -139,9 +139,37 @@ it('核發確認列出尚未改善的缺失筆數，不把項次數相減', () =
   })
   fireEvent.click(screen.getByRole('button', { name: '核發報告' }))
   expect(
-    screen.getByText(/產生時：3 個不符合項目，還有 5 筆缺失未改善。/),
+    within(screen.getByRole('group', { name: '核發這份報告？' })).getByText(
+      /產生時：3 個不符合項目，還有 5 筆缺失未改善。/,
+    ),
   ).toBeVisible()
 })
+it.each([
+  [3, 5, '3 個不符合項目，還有 5 筆缺失未改善'],
+  [2, 0, '2 個不符合項目，沒有未改善的缺失'],
+])(
+  '待核發頁與核發確認都醒目呈現產生時的缺失統計：%s / %s',
+  (nonconforming, openDefects, summary) => {
+    show({
+      ...detail,
+      review_counts: {
+        items: 3,
+        points: 6,
+        photos: 2,
+        nonconforming,
+        open_defects: openDefects,
+      },
+    })
+    const pendingWarning = screen.getByText(`產生時：${summary}。`)
+    expect(pendingWarning.closest('.notice')).toHaveClass('notice-warning')
+    fireEvent.click(screen.getByRole('button', { name: '核發報告' }))
+    expect(
+      screen.getByText(
+        new RegExp(`產生時：${summary}。業主會看到產生時的判定。`),
+      ),
+    ).toBeVisible()
+  },
+)
 it.each([
   ['spot_check', true],
   ['self_inspection', false],
@@ -188,7 +216,7 @@ it('正式版有新版編輯中時保留正式下載並可開啟更正草稿', (
   expect(screen.getByText('正在更正')).toBeVisible()
   const workingNotice = screen.getByText('正在更正').parentElement!
   expect(workingNotice).toHaveTextContent('新版編輯中：版次 A，草稿。')
-  expect(workingNotice).toHaveTextContent('新版核發前，現行仍是這一份。')
+  expect(workingNotice).toHaveTextContent('新版核發前，現行仍是版次 A。')
   expect(workingNotice).not.toHaveTextContent('重送之前')
   const workingDraft = screen.getByRole('button', {
     name: '看更正中的草稿',
@@ -228,8 +256,26 @@ it('更正中草稿缺少狀態時不猜成待核發', () => {
   show({ ...detail, status: 'ISSUED', working })
   const workingNotice = screen.getByText('正在更正').parentElement!
   expect(workingNotice).toHaveTextContent('新版編輯中：版次 B。')
+  expect(workingNotice).toHaveTextContent('新版核發前，現行仍是版次 A。')
   expect(workingNotice).not.toHaveTextContent('待核發')
 })
+
+it.each(['DRAFT', 'PENDING_ISSUE'] as const)(
+  '工程師在%s只看到核發指引，不提更正',
+  (status) => {
+    show({
+      ...detail,
+      status,
+      can_issue: false,
+      can_revise: false,
+      viewer_project_role: 'engineer',
+      managers: ['DEMO 經理'],
+    })
+    const guidance = screen.getByText(/核發請找專案經理/)
+    expect(guidance).toHaveTextContent('核發請找專案經理：DEMO 經理。')
+    expect(guidance).not.toHaveTextContent('更正')
+  },
+)
 
 it('核發進行中時確認按鈕顯示核發中', async () => {
   vi.mocked(api.issueReport).mockReturnValue(new Promise(() => {}))
@@ -237,6 +283,25 @@ it('核發進行中時確認按鈕顯示核發中', async () => {
   fireEvent.click(screen.getByRole('button', { name: '核發報告' }))
   fireEvent.click(screen.getByRole('button', { name: '確認核發' }))
   expect(await screen.findByRole('button', { name: '核發中…' })).toBeDisabled()
+})
+
+it('核發進行中時確認框只保留報告名稱、進度與按鈕', async () => {
+  vi.mocked(api.issueReport).mockReturnValue(new Promise(() => {}))
+  show({ ...detail, name: 'DEMO 現場報告' })
+  fireEvent.click(screen.getByRole('button', { name: '核發報告' }))
+  fireEvent.click(screen.getByRole('button', { name: '確認核發' }))
+
+  const dialog = await screen.findByRole('group', { name: '核發這份報告？' })
+  expect(dialog).toHaveTextContent('DEMO 現場報告')
+  expect(dialog).toHaveTextContent('正在產生文件，約需一分鐘。')
+  expect(
+    within(dialog).getByRole('button', { name: '核發中…' }),
+  ).toBeDisabled()
+  expect(within(dialog).getByRole('button', { name: '取消' })).toBeDisabled()
+  expect(dialog).not.toHaveTextContent('版次 A')
+  expect(dialog).not.toHaveTextContent('個檢查項目')
+  expect(dialog).not.toHaveTextContent('張照片')
+  expect(dialog).not.toHaveTextContent('登記送出')
 })
 
 it('更正版核發確認只顯示一次取代現行版說明', () => {
@@ -286,11 +351,12 @@ it.each(['DRAFT', 'GENERATING', 'PENDING_ISSUE', 'EXPIRED'])(
       ...detail,
       status,
       revision: 2,
+      current_revision_label: 'A',
       numbering: { letter: 'A', send_no: 3, provisional: true },
       revision_note: '修正照片說明',
     })
     expect(screen.getByText(/還是版次 A，這會是第 3 次送出/)).toBeVisible()
-    expect(screen.getByText(/新版核發前，現行仍是上一份/)).toBeVisible()
+    expect(screen.getByText(/新版核發前，現行仍是版次 A。/)).toBeVisible()
     expect(screen.getByText('要改的：修正照片說明')).toBeVisible()
     expect(screen.queryByText('修訂說明：修正照片說明')).toBeNull()
   },
@@ -329,7 +395,9 @@ it.each([
   expect(await screen.findByText(message)).toBeVisible()
   expect(screen.getByRole('heading', { name: '核發這份報告？' })).toBeVisible()
   expect(
-    screen.getByText(/核發後內容就固定了，還要再按「登記送出」。/),
+    screen.getByText(
+      /核發後內容固定；一般更正沿用同一版次，只有業主高層退回紙本重新進件才升版。/,
+    ),
   ).toBeVisible()
   expect(screen.getByRole('button', { name: '確認核發' })).toBeDisabled()
   fireEvent.click(screen.getByRole('button', { name: '重新載入' }))
@@ -666,6 +734,67 @@ it('舊版保留現行版入口，完整版次移至獨立紀錄頁', async () =
   expect(open).toHaveBeenCalledWith('r2')
 })
 
+it.each([
+  {
+    label: '業主不接受',
+    role: 'manager',
+    fields: {
+      owner_response: {
+        kind: 'OWNER_REJECTED',
+        occurred_on: '2026-12-23',
+      },
+    },
+    expectedPrimary: 1,
+  },
+  {
+    label: '業主不接受',
+    role: 'engineer',
+    fields: {
+      owner_response: {
+        kind: 'OWNER_REJECTED',
+        occurred_on: '2026-12-23',
+      },
+    },
+    expectedPrimary: 0,
+  },
+  {
+    label: '紙本退回',
+    role: 'manager',
+    fields: { paper_returned_on: '2026-12-23' },
+    expectedPrimary: 1,
+  },
+  {
+    label: '紙本退回',
+    role: 'engineer',
+    fields: { paper_returned_on: '2026-12-23' },
+    expectedPrimary: 0,
+  },
+] as const)(
+  '$label × $role 的報告主要操作數符合權限',
+  ({ role, fields, expectedPrimary }) => {
+    const value = {
+      ...detail,
+      status: 'ISSUED',
+      viewer_project_role: role,
+      can_issue: role === 'manager',
+      can_revise: role === 'manager',
+      sent_on: '2026-12-20',
+      ...fields,
+    } as api.ReportDetail
+    show(value)
+    const actionRegion = document.querySelector('[aria-label="報告主要操作"]')!
+    expect(actionRegion.querySelectorAll('.btn-primary')).toHaveLength(
+      expectedPrimary,
+    )
+    if (role === 'manager')
+      expect(screen.getByRole('button', { name: '更正這份報告' })).toHaveClass(
+        'btn-primary',
+      )
+    else
+      expect(screen.queryByRole('button', { name: '更正這份報告' })).toBeNull()
+  },
+)
+
 it('輸入中文後修訂說明仍保有固定標籤，可持續組字', () => {
   show({ ...detail, status: 'ISSUED' })
   fireEvent.click(screen.getByRole('button', { name: '更正這份報告' }))
@@ -691,6 +820,9 @@ it('紙本退回以更正為主操作，並說明修訂說明的顯示位置', (
   })
   const revise = screen.getByRole('button', { name: '更正這份報告' })
   expect(revise).toHaveClass('btn-primary')
+  expect(document.body.textContent ?? '').not.toMatch(
+    /[，。；：！？、] [\p{Script=Han}]/u,
+  )
   fireEvent.click(revise)
   expect(
     screen.getByText('核發後，查閱人員會在報告頁看到這段修訂說明。'),
@@ -1281,6 +1413,34 @@ it.each([
       screen.getByRole('group', { name: '這份版次 A 已經送給業主了嗎？' }),
     ).toBeVisible()
 })
+
+it('已送出後開更正，現行版次說明只出現一次', () => {
+  show({
+    ...detail,
+    status: 'ISSUED',
+    sent_on: '2026-12-20',
+    send_no: 1,
+    current_revision_label: 'A',
+    can_revise: true,
+  })
+  fireEvent.click(screen.getByRole('button', { name: '更正這份報告' }))
+  const dialog = screen.getByRole('group', { name: '更正這份報告' })
+  expect(
+    dialog.textContent?.match(/新版核發前，現行仍是版次 A。/g),
+  ).toHaveLength(1)
+})
+
+it('新版工作版缺少現行版次資料時不猜測工作版字母', () => {
+  show({
+    ...detail,
+    status: 'DRAFT',
+    revision: 2,
+    current_revision_label: null,
+    numbering: { letter: 'B', send_no: 2, provisional: false },
+  })
+  expect(screen.queryByText(/新版核發前/)).toBeNull()
+  expect(screen.queryByText(/現行仍是版次 B/)).toBeNull()
+})
 it.each(['issue', 'revise'] as const)(
   '%s 依文件產生期限結束等待並重新確認',
   async (kind) => {
@@ -1349,9 +1509,13 @@ it('核發等待提示告知文件約需一分鐘', () => {
 it('#1305：首次核發確認清楚區分核發與第一次登記送出', async () => {
   show({ ...detail, send_no: 1 } as api.ReportDetail)
   fireEvent.click(screen.getByRole('button', { name: '核發報告' }))
-  expect(
-    await screen.findByRole('group', { name: '核發這份報告？' }),
-  ).toHaveTextContent('第一次登記送出才算第 1 次')
+  const dialog = await screen.findByRole('group', {
+    name: '核發這份報告？',
+  })
+  expect(dialog).toHaveTextContent(
+    '核發後內容固定；一般更正沿用同一版次，只有業主高層退回紙本重新進件才升版。',
+  )
+  expect(dialog).toHaveTextContent('第一次登記送出才算第 1 次')
 })
 
 it('#1305：更正版核發確認的次數與橫幅一致，優先採用 numbering', () => {
@@ -1364,6 +1528,6 @@ it('#1305：更正版核發確認的次數與橫幅一致，優先採用 numberi
   expect(screen.getByText(/這會是第 3 次送出/)).toBeVisible()
   fireEvent.click(screen.getByRole('button', { name: '核發報告' }))
   const box = screen.getByRole('group', { name: '核發這份報告？' })
-  expect(box).toHaveTextContent('登記送出才算第 3 次')
-  expect(box).not.toHaveTextContent('登記送出才算第 1 次')
+  expect(box).toHaveTextContent('這次登記送出才算第 3 次')
+  expect(box).not.toHaveTextContent('第一次登記送出才算第 1 次')
 })

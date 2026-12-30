@@ -8,6 +8,7 @@ import {
 import { createMemoryRouter, RouterProvider } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { HttpError } from '../../http'
 import * as api from './api'
 import ReportForm from './ReportForm'
 import { CUSTOM_TEMPLATE_HINT } from './ReportConfirmCards'
@@ -134,12 +135,64 @@ describe('確認資料（步驟 ②，RPT-AC55、AC45）', () => {
     )
   })
 
+  it('內嵌收錄沒有第二個回到挑選出口', async () => {
+    show()
+    await waitFor(() => expect(screen.queryByText('載入收錄內容…')).toBeNull())
+    expect(screen.queryByRole('button', { name: '回到挑選' })).toBeNull()
+    expect(screen.getByRole('button', { name: '← 返回上一步' })).toBeVisible()
+  })
+
+  it('有修改時返回會先儲存成功才回選單', async () => {
+    show()
+    const name = screen.getByLabelText('報告名稱')
+    fireEvent.change(name, { target: { value: 'DEMO 已修改報告' } })
+    fireEvent.click(screen.getByRole('button', { name: '← 返回上一步' }))
+    await waitFor(() => expect(api.saveReportForm).toHaveBeenCalled())
+    await waitFor(() => expect(onSelect).toHaveBeenCalled())
+    expect(
+      vi.mocked(api.saveReportForm).mock.invocationCallOrder[0],
+    ).toBeLessThan(onSelect.mock.invocationCallOrder[0])
+  })
+
+  it('返回儲存失敗時保留內容且不離開', async () => {
+    vi.mocked(api.saveReportForm).mockRejectedValueOnce(
+      new HttpError(409, 'report.form_conflict'),
+    )
+    show()
+    const name = screen.getByLabelText('報告名稱')
+    fireEvent.change(name, { target: { value: 'DEMO 未存變更' } })
+    fireEvent.click(screen.getByRole('button', { name: '← 返回上一步' }))
+    expect(await screen.findByText(/別的分頁或同事剛改過/)).toBeVisible()
+    expect(screen.getByLabelText('報告名稱')).toHaveValue('DEMO 未存變更')
+    expect(onSelect).not.toHaveBeenCalled()
+  })
+
+  it('收錄失效時保留頁首返回出口並指向它重新挑選', async () => {
+    vi.mocked(api.regenerateReport).mockRejectedValueOnce(
+      new HttpError(409, 'report.selection_outdated', [
+        '收錄內容已更新，請重新選擇。',
+      ]),
+    )
+    show()
+    fireEvent.click(screen.getByRole('button', { name: '產生報告' }))
+    expect(
+      await screen.findByText(/收錄的內容和目前的查核資料對不上/),
+    ).toBeVisible()
+    expect(screen.getByRole('button', { name: '← 返回上一步' })).toBeVisible()
+    expect(screen.queryByRole('button', { name: '回到「挑選」' })).toBeNull()
+    expect(
+      screen.getByText(/使用頁首「返回上一步」重新選擇；表單會先儲存/),
+    ).toBeVisible()
+  })
+
   it('標題與說明清楚；底部主按鈕「產生報告」', () => {
     show()
     expect(screen.getByRole('heading', { name: '確認資料' })).toBeVisible()
     expect(
       screen.getByText(
-        /已選 2\s*張，名稱與編號已自動帶好；按「產生報告」，要改再改/,
+        '資料已按專案與所選查驗單帶入。' +
+          '請在下方核對或修改，再按「產生報告」。' +
+          '改動只影響這份報告。',
       ),
     ).toBeVisible()
     expect(screen.getByRole('button', { name: '產生報告' })).toHaveClass(
@@ -263,6 +316,9 @@ describe('確認資料（步驟 ②，RPT-AC55、AC45）', () => {
       ),
     ).toBeVisible()
     expect(screen.getByText(/改用系統內建樣板/)).toBeVisible()
+    expect(document.body.textContent ?? '').not.toMatch(
+      /[，。；：！？、] [\p{Script=Han}]/u,
+    )
   })
 })
 

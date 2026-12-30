@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+
 import {
   fireEvent,
   render,
@@ -19,6 +22,11 @@ import { forgetAttemptMemory } from './attemptStorage'
 import { sheetRow } from './fixtures'
 import ReportNewPage from './ReportNewPage'
 import * as sources from './sourceApi'
+
+const reportNewStyles = readFileSync(
+  resolve(process.cwd(), 'src/admin/reports/new/ReportNewPage.css'),
+  'utf8',
+)
 
 // 建立流程用目前使用者隔離「結果不明」的暫存；測試不經過 RequireAuth。
 vi.mock('../../../auth/useCurrentUser', () => {
@@ -140,6 +148,12 @@ beforeEach(() => {
 })
 
 describe('挑查驗單（RPT-AC01、AC25）', () => {
+  it('已在報告徽章允許多份編號換行', () => {
+    expect(reportNewStyles).toMatch(
+      /\.report-new \.report-new-row-text \.badge\s*\{[^}]*white-space:\s*normal;[^}]*overflow-wrap:\s*anywhere;/s,
+    )
+  })
+
   it('一張單一列；預設只看已完成、還沒收進報告的，不能選的不出現', async () => {
     mount()
     expect(await screen.findByText('給水管試壓')).toBeVisible()
@@ -646,6 +660,9 @@ describe('產生與確認資料（RPT-AC57）', () => {
     mount('/projects/p1/reports/new?sheets=t1')
     fireEvent.click(await screen.findByRole('button', { name: '產生報告' }))
     expect(await screen.findByText(/不確定報告有沒有建立/)).toBeVisible()
+    expect(document.body.textContent ?? '').not.toMatch(
+      /[，。；：！？、] [\p{Script=Han}]/u,
+    )
     expect(where()).toContain('/reports/new')
     fireEvent.click(screen.getByRole('button', { name: '再試一次' }))
     await waitFor(() => expect(where()).toContain('/reports/r1'))

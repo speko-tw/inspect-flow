@@ -118,6 +118,9 @@ describe('ReportHistoryPage', () => {
       expect(eventSummary).toHaveTextContent('第 2 次送出')
       expect(screen.getByText('時間皆為台北時間')).toBeInTheDocument()
       expect(screen.getAllByText('時間皆為台北時間')).toHaveLength(1)
+      expect(document.body.textContent ?? '').not.toMatch(
+        /[，。；：！？、] [\p{Script=Han}]/u,
+      )
       const eventTime = document.querySelector('.data-table time')
       expect(eventTime).toBeVisible()
       expect(eventTime).toHaveClass('report-history-event-time')

@@ -25,6 +25,7 @@ export function ReportDeliveryPanel({
   embedded = false,
   prioritizeWorkingDraft = false,
   paperReturnNoteError = false,
+  allowPrintBeforeSend = false,
   onRetryPaperReturnNote,
 }: {
   printPanel?: PrintPanelRenderer
@@ -32,6 +33,7 @@ export function ReportDeliveryPanel({
   embedded?: boolean
   prioritizeWorkingDraft?: boolean
   paperReturnNoteError?: boolean
+  allowPrintBeforeSend?: boolean
   onRetryPaperReturnNote?: () => void
   report: DeliveryReport
   canManage: boolean
@@ -92,28 +94,33 @@ export function ReportDeliveryPanel({
         <h2>送出紀錄</h2>
         {!report.sent_on ? (
           <div>
-            還沒登記送出。系統不會寄出檔案，請把檔案交給業主後，在這裡登記。
-            送出前發現錯，更正後還是版次 {report.letter}。
+            {'還沒登記送出。系統不會寄出檔案，請把檔案交給業主後，在這裡登記。' +
+              `送出前發現錯，更正後還是版次 ${report.letter}。`}
           </div>
         ) : (
           <div>
             已在 <NoBreak>{formatReportDate(report.sent_on)}</NoBreak>{' '}
             登記送出（第 {report.send_no} 次送出），
-            {report.paper_returned_on
-              ? '業主高層於 '
-              : report.owner_response
-                ? '已登記業主回覆。'
-                : '等業主回覆接不接受查驗。'}
-            {report.paper_returned_on && (
-              <>
-                <NoBreak>{formatReportDate(report.paper_returned_on)}</NoBreak>
-                {` 退回紙本，請依退回意見更正；新版會是 ${
-                  report.next_letter
-                    ? `版次 ${report.next_letter}`
-                    : '下一個版次'
-                }。`}
-              </>
-            )}
+            {report.lifecycle === 'SUPERSEDED_SENT'
+              ? '此版已被新版取代。'
+              : report.paper_returned_on
+                ? '業主高層於 '
+                : report.owner_response
+                  ? '已登記業主回覆。'
+                  : '等業主回覆接不接受查驗。'}
+            {report.paper_returned_on &&
+              report.lifecycle !== 'SUPERSEDED_SENT' && (
+                <>
+                  <NoBreak>
+                    {formatReportDate(report.paper_returned_on)}
+                  </NoBreak>
+                  {` 退回紙本，請依退回意見更正；新版會是 ${
+                    report.next_letter
+                      ? `版次 ${report.next_letter}`
+                      : '下一個版次'
+                  }。`}
+                </>
+              )}
           </div>
         )}
         {report.owner_response && (
@@ -148,8 +155,11 @@ export function ReportDeliveryPanel({
             )}
           </>
         )}
-        {!printPanel && (
-          <p>接受只代表同意來查，不代表合格；正式依據是紙本簽名</p>
+        {report.sent_on && report.owner_response && (
+          <p>業主接受只代表同意到場查驗，不代表查驗合格。</p>
+        )}
+        {allowPrintBeforeSend && (
+          <p>同版次業主已接受查驗，可先通知行政列印。</p>
         )}
         {report.paper_returned_on && report.paper_return_note && (
           <p>退回意見：{report.paper_return_note}</p>
@@ -172,7 +182,6 @@ export function ReportDeliveryPanel({
                 </BottomBar>
               </div>
             )}
-        {!canManage && <p>只有專案經理可以登記。</p>}
         <>{canReadHistory && <a href={historyHref}>版次與更正紀錄</a>}</>
         {message && <Notice>{message}</Notice>}
       </Card>

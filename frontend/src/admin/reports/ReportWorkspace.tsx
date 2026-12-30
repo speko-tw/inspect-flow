@@ -408,7 +408,11 @@ export default function ReportWorkspace({
           setParams({ report: saved.id })
           setFailure(null)
           setMessage(generateAfter ? '預覽已產生，請下載核對。' : '')
-          setSavedNote(generateAfter ? '' : '草稿已儲存，可以從列表繼續填寫。')
+          setSavedNote(
+            generateAfter
+              ? ''
+              : '草稿已儲存；可在報告詳情按「編輯報告草稿」繼續。',
+          )
           if (generateAfter) setGeneratedTick((tick) => tick + 1)
         }}
       />
@@ -471,7 +475,7 @@ export default function ReportWorkspace({
               description={
                 detail.revision > 1
                   ? '只取消這次更正；現行核發版會保留。'
-                  : '刪除這份草稿與預覽；文件編號依規則處理。'
+                  : '初版取消後，文件編號可供新報告重用；流水號不會倒退。'
               }
               action={
                 <Button

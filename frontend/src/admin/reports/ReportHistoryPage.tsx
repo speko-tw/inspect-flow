@@ -726,8 +726,8 @@ function ReportHistoryContent({
       )}
 
       <p>
-        紀錄只會增加，不會改掉；誤登記請作廢那筆登記，
-        原事件會保留並標「已作廢」。業主看不到這一頁。
+        {'紀錄只會增加，不會改掉；誤登記請作廢那筆登記，' +
+          '原事件會保留並標「已作廢」。業主看不到這一頁。'}
       </p>
       <p className="text-note">時間皆為台北時間</p>
       {(errors.EXTERNAL || errors.INTERNAL || voidBlocked) && (

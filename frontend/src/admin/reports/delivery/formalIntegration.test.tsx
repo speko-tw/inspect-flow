@@ -1,4 +1,10 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react'
 import { createMemoryRouter, RouterProvider } from 'react-router'
 import { afterEach, expect, it, vi } from 'vitest'
 import * as api from '../api'
@@ -85,6 +91,125 @@ it('正式容器送PRINT_READY不附日期，重讀後採伺服器資格與到�
   )
   await waitFor(() => expect(changed).toHaveBeenCalledWith(marked))
 })
+function mockLatestSentReport() {
+  vi.spyOn(api, 'reportHistory').mockResolvedValue({
+    items: [
+      {
+        report_id: detail.id,
+        revision: detail.revision,
+        letter: 'A',
+        status: 'ISSUED',
+        lifecycle: 'CURRENT',
+        issued_by_name: 'DEMO 經理',
+        issued_at: '2026-12-19T02:00:00Z',
+        sent_on: detail.sent_on ?? '2026-12-20',
+        revision_note: null,
+      },
+    ],
+    next_cursor: null,
+  })
+}
+
+it('尚未登記業主回覆時不顯示接受查驗提醒', async () => {
+  mockLatestSentReport()
+  const notAccepted = {
+    ...detail,
+    owner_response: null,
+    print_action: {
+      ...detail.print_action!,
+      can_mark: false,
+      accepted_on: null,
+      accepted_by_name: null,
+    },
+  }
+  route(
+    <ReportDeliverySection
+      detail={notAccepted}
+      projectId="p1"
+      archived={false}
+      onChanged={vi.fn()}
+    />,
+  )
+  await screen.findByRole('button', { name: '登記業主回覆' })
+  expect(screen.queryByText(/接受只代表/)).toBeNull()
+})
+
+it('未送出的新版本只顯示先通知行政列印的原因', () => {
+  const unsent: api.ReportDetail = {
+    ...detail,
+    status: 'ISSUED',
+    lifecycle: 'CURRENT',
+    sent_on: null,
+    owner_response: null,
+    print_action: {
+      ...detail.print_action!,
+      can_mark: true,
+      accepted_on: '2026-12-24',
+      accepted_by_name: 'DEMO 經理',
+    },
+  }
+  route(
+    <ReportDeliverySection
+      detail={unsent}
+      projectId="p1"
+      archived={false}
+      onChanged={vi.fn()}
+    />,
+  )
+  expect(
+    screen.getByText('同版次業主已接受查驗，可先通知行政列印。'),
+  ).toBeVisible()
+  expect(screen.queryByText(/業主接受只代表/)).toBeNull()
+})
+
+it('正在登記業主回覆時顯示查驗合格提醒', async () => {
+  mockLatestSentReport()
+  route(
+    <ReportDeliverySection
+      detail={{ ...detail, owner_response: null }}
+      projectId="p1"
+      archived={false}
+      onChanged={vi.fn()}
+    />,
+  )
+  const responseButton = await screen.findByRole('button', {
+    name: '登記業主回覆',
+  })
+  fireEvent.click(responseButton)
+  const dialog = await screen.findByRole('dialog', { name: '登記業主回覆' })
+  expect(
+    await within(dialog).findByText(
+      '業主接受只代表同意到場查驗，不代表查驗合格。',
+    ),
+  ).toBeVisible()
+})
+
+it('業主已回覆接受時顯示規格中的查驗合格提醒', async () => {
+  mockLatestSentReport()
+  const accepted = {
+    ...detail,
+    owner_response: {
+      kind: 'OWNER_ACCEPTED',
+      occurred_on: '2026-12-24',
+      actor_name: 'DEMO 經理',
+      responder_name: 'DEMO 回覆人',
+      reply_channel: 'PHONE',
+      note: null,
+    },
+  } as api.ReportDetail
+  route(
+    <ReportDeliverySection
+      detail={accepted}
+      projectId="p1"
+      archived={false}
+      onChanged={vi.fn()}
+    />,
+  )
+  expect(
+    await screen.findByText('業主接受只代表同意到場查驗，不代表查驗合格。'),
+  ).toBeVisible()
+})
+
 it('紙本退回顯示登記意見，優先提供更正操作', async () => {
   const returned = {
     ...detail,

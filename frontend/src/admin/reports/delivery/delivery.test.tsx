@@ -54,6 +54,9 @@ describe('登記確認', () => {
     )
     await userEvent.click(screen.getByRole('button', { name: '登記送出' }))
     expect(screen.getByRole('dialog')).toHaveAttribute('aria-modal', 'true')
+    expect(document.body.textContent ?? '').not.toMatch(
+      /[，。；：！？、] [\p{Script=Han}]/u,
+    )
     expect(container).toHaveAttribute('inert')
     await userEvent.keyboard('{Escape}')
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
@@ -80,6 +83,9 @@ describe('登記確認', () => {
     expect(dialog).not.toHaveTextContent('更正仍是版次 A')
     expect(dialog).toHaveTextContent('只有業主高層退回紙本')
     expect(dialog).toHaveTextContent('新版會變成版次 B')
+    expect(document.body.textContent ?? '').not.toMatch(
+      /[，。；：！？、] [\p{Script=Han}]/u,
+    )
     fireEvent.click(screen.getByRole('button', { name: '取消' }))
     expect(trigger).toBeVisible()
     await waitFor(() => expect(trigger).toHaveFocus())
@@ -96,6 +102,40 @@ describe('登記確認', () => {
     )
     expect(
       screen.queryByRole('button', { name: '登記送出' }),
+    ).not.toBeInTheDocument()
+  })
+
+  it('被取代且曾紙本退回的舊版不再指示依退回意見更正', () => {
+    render(
+      <ReportDeliveryPanel
+        report={{
+          ...exampleReport,
+          status: 'SUPERSEDED',
+          lifecycle: 'SUPERSEDED_SENT',
+          sent_on: today,
+          paper_returned_on: '2026-12-24',
+        }}
+        canManage
+        onRegister={vi.fn()}
+        historyHref="#history"
+      />,
+    )
+    expect(
+      screen.queryByText(/退回紙本，請依退回意見更正；新版會是/),
+    ).not.toBeInTheDocument()
+  })
+
+  it('不能登記時不把封存或其他限制錯說成只有經理有權', () => {
+    render(
+      <ReportDeliveryPanel
+        report={exampleReport}
+        canManage={false}
+        onRegister={vi.fn()}
+        historyHref="#history"
+      />,
+    )
+    expect(
+      screen.queryByText('只有專案經理可以登記。'),
     ).not.toBeInTheDocument()
   })
 
@@ -143,6 +183,22 @@ describe('登記確認', () => {
         .every((radio) => radio.hasAttribute('required')),
     ).toBe(true)
     expect(screen.getByLabelText(/回覆日期/)).toBeRequired()
+  })
+
+  it('業主回覆選中項沿用原生單選樣式', async () => {
+    render(
+      <ReportEventDialog
+        action="response"
+        report={{ ...exampleReport, sent_on: today, is_latest_sent: true }}
+        today={today}
+        onSave={vi.fn()}
+        onCancel={vi.fn()}
+      />,
+    )
+    const option = screen.getByRole('radio', { name: '業主接受查驗' })
+    await userEvent.click(option)
+    expect(option).toBeChecked()
+    expect(option.closest('label')?.querySelector('strong')).toBeNull()
   })
 
   it.each(['2026-12-21', '2026-12-27', ''])(

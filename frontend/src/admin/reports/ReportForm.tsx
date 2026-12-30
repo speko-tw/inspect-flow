@@ -263,8 +263,9 @@ export default function ReportForm({
         <div>
           <h2>確認資料</h2>
           <p>
-            已選 {detail.coverage.length}{' '}
-            張，名稱與編號已自動帶好；按「產生報告」，要改再改。預設值來自專案與挑選範圍，改動只影響這份報告。
+            {'資料已按專案與所選查驗單帶入。' +
+              '請在下方核對或修改，再按「產生報告」。' +
+              '改動只影響這份報告。'}
           </p>
         </div>
         <button
@@ -277,8 +278,8 @@ export default function ReportForm({
       </header>
       {templateFallback && (
         <Notice variant="info" autoReveal={false}>
-          專案預設的報告樣板已停用或失效，這份改用系統內建樣板；
-          要換回，請到「報告設定」重新選預設樣板。
+          {'專案預設的報告樣板已停用或失效，這份改用系統內建樣板；' +
+            '要換回，請到「報告設定」重新選預設樣板。'}
         </Notice>
       )}
       {hasSpotCheckItems(detail.coverage) && (
@@ -472,13 +473,12 @@ export default function ReportForm({
           disabled={busy}
           onDirtyChange={setCoverageDirty}
           onReload={onReload}
-          onReselect={() => void save(false, true)}
         />
         <div className="report-form-footer">
           {busy && (
             <Notice variant="info">
-              正在處理報告，完成時間依內容而定。請保留此頁；
-              若連線中斷，可從報告列表查看結果，未完成時再重試。
+              {'正在處理報告，完成時間依內容而定。請保留此頁；' +
+                '若連線中斷，可從報告列表查看結果，未完成時再重試。'}
             </Notice>
           )}
           {failure && (
@@ -486,10 +486,10 @@ export default function ReportForm({
               <Notice variant="info">
                 表單內容已存好，只是沒有產生預覽。
               </Notice>
-              <GenerationFailureNotice
-                failure={failure}
-                onReselect={() => void save(false, true)}
-              />
+              <GenerationFailureNotice failure={failure} />
+              {failure.reselect && (
+                <p>使用頁首「返回上一步」重新選擇；表單會先儲存。</p>
+              )}
             </>
           )}
           {error && (

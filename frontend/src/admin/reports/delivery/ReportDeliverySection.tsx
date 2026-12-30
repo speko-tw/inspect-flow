@@ -325,6 +325,9 @@ export function ReportDeliverySection({
         report={report}
         prioritizeWorkingDraft={prioritizeWorkingDraft}
         paperReturnNoteError={paperReturnNoteError}
+        allowPrintBeforeSend={
+          !detail.sent_on && detail.print_action?.can_mark === true
+        }
         onRetryPaperReturnNote={() => {
           setPaperReturnNoteErrorState(null)
           setReturnNoteRetry((value) => value + 1)

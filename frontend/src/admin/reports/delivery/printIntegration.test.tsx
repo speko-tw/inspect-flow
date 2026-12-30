@@ -44,6 +44,9 @@ it('伺服器允許可列印且快速連送只寫一次', async () => {
   )
   fireEvent.click(screen.getByRole('button', { name: '通知行政列印' }))
   const dialog = screen.getByRole('dialog', { name: '通知行政列印？' })
+  expect(
+    screen.queryByText('標示在 14 天內有效，到期日會直接顯示日期。'),
+  ).toBeNull()
   expect(screen.queryByText(/還沒登記業主接受查驗/)).toBeNull()
   expect(screen.getByText('這份報告沒有附空白業主查驗表')).toBeVisible()
   fireEvent.submit(dialog)

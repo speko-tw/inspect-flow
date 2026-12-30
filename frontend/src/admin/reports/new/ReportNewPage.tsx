@@ -526,9 +526,9 @@ function ReportNewContent({
         pendingAttempts.map((entry) => (
           <Notice key={entry.key} variant="warning">
             <p>
-              {entry.taskIds.length} 張單的報告，連線逾時或中斷，
-              不確定報告有沒有建立。再試一次不會重複建立；
-              也可以到報告清單核對。
+              {`${entry.taskIds.length} 張單的報告，連線逾時或中斷，` +
+                '不確定報告有沒有建立。再試一次不會重複建立；' +
+                '也可以到報告清單核對。'}
             </p>
             <Button
               disabled={busy !== null}

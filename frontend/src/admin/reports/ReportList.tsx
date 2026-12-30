@@ -179,7 +179,7 @@ export function ReportList({
                 <p>
                   <NoBreak>{record.document_number}</NoBreak>｜
                   <NoBreak>版次 {reportLetter(record)}</NoBreak>
-                  {record.send_no ? (
+                  {record.send_no && record.sent_on ? (
                     <NoBreak>｜第 {record.send_no} 次送出</NoBreak>
                   ) : null}
                 </p>

@@ -142,9 +142,9 @@ export function ReportEventDialog({
         {action === 'sent' && (
           <p className="notice">
             這是<NoBreak>版次 {report.letter}</NoBreak>{' '}
-            <NoBreak>第 {report.send_no} 次送出</NoBreak>，頁尾和檔名都已印上。
-            系統只記錄，不會寄出。登記後不能修改，誤登記請到
-            「版次與更正紀錄」作廢這筆登記。
+            <NoBreak>第 {report.send_no} 次送出</NoBreak>
+            {'，頁尾和檔名都已印上。系統只記錄，不會寄出。' +
+              '登記後不能修改，誤登記請到「版次與更正紀錄」作廢這筆登記。'}
           </p>
         )}
         {action === 'paper' && (
@@ -183,21 +183,17 @@ export function ReportEventDialog({
                       setNote('')
                     }}
                   />
-                  {response === kind ? (
-                    <strong>
-                      <span aria-hidden="true">✓ </span>
-                      {kind === 'OWNER_ACCEPTED'
-                        ? '業主接受查驗'
-                        : '業主不接受查驗'}
-                    </strong>
-                  ) : kind === 'OWNER_ACCEPTED' ? (
-                    '業主接受查驗'
-                  ) : (
-                    '業主不接受查驗'
-                  )}
+                  {kind === 'OWNER_ACCEPTED'
+                    ? '業主接受查驗'
+                    : '業主不接受查驗'}
                 </label>
               ))}
             </fieldset>
+          )}
+          {action === 'response' && report.sent_on && (
+            <p className="delivery-hint-line">
+              業主接受只代表同意到場查驗，不代表查驗合格。
+            </p>
           )}
           <Field
             id="event-date"
