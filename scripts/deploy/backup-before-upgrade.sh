@@ -25,6 +25,7 @@ while [ "$#" -gt 0 ]; do
 done
 cd "$PROJECT_DIR"
 PROJECT_DIR="$PWD"
+# shellcheck source=scripts/deploy/restore-functions.sh
 source "$SCRIPT_DIR/restore-functions.sh"
 
 RECOVERY_STATE="$PROJECT_DIR/.inspectflow-upgrade-recovery.env"
@@ -34,6 +35,8 @@ if [ "$RESUME" -eq 1 ]; then
     docker compose ps -a >&2 || true
     exit 2
   fi
+  # 檔案是本工具產生並在此之前檢查的執行期復原狀態。
+  # shellcheck source=/dev/null
   . "$RECOVERY_STATE"
   [ "$RECOVERY_PROJECT" = "$PROJECT_DIR" ] || {
     echo '復原狀態的部署目錄不符，停止' >&2; exit 2;
@@ -120,13 +123,14 @@ set -euo pipefail
     echo 'SAVE 指標不得是符號連結，停止備份' >&2; exit 1;
   }
   SAVE_RECORD_PARENT="$(dirname "$SAVE_RECORD_PATH")"
-  test -d "$SAVE_RECORD_PARENT" && test -w "$SAVE_RECORD_PARENT" || {
+  if ! test -d "$SAVE_RECORD_PARENT" || \
+    ! test -w "$SAVE_RECORD_PARENT"; then
     echo 'SAVE 指標所在目錄不存在或不可寫，停止備份' >&2; exit 1;
-  }
+  fi
   OLD_RECORD=
-  test -r .env && test -r compose.yaml || {
+  if ! test -r .env || ! test -r compose.yaml; then
     echo '找不到 .env 或 compose.yaml，停止備份' >&2; exit 1;
-  }
+  fi
   test -d config || { echo '找不到 config/，停止備份' >&2; exit 1; }
   if ! find config -print0 | while IFS= read -r -d '' config_path; do
     [ -r "$config_path" ] || exit 1
@@ -355,9 +359,9 @@ assert response.status == 200
   if [ ! -w "$RECOVERY_BASE" ]; then
     RECOVERY_BASE="${TMPDIR:-/tmp}"
   fi
-  test -d "$RECOVERY_BASE" && test -w "$RECOVERY_BASE" || {
+  if ! test -d "$RECOVERY_BASE" || ! test -w "$RECOVERY_BASE"; then
     echo '找不到可寫的臨時目錄，停止備份' >&2; exit 1;
-  }
+  fi
   RECOVERY_DIR="$(mktemp -d "$RECOVERY_BASE/.inspectflow-recovery.XXXXXXXX")"
   RECOVERY_OVERRIDE="$RECOVERY_DIR/compose.original-image.yaml"
   {
@@ -393,6 +397,9 @@ assert response.status == 200
     if [ -r "$PROXY_CONFIG_SOURCE" ]; then
       install -m 600 "$PROXY_CONFIG_SOURCE" "$SAVE/proxy.conf"
     else
+      # sudo 僅用來讀受限來源。
+      # SAVE 目的地由目前維護者建立且可寫。
+      # shellcheck disable=SC2024
       sudo -n cat "$PROXY_CONFIG_SOURCE" > "$SAVE/proxy.conf"
       chmod 600 "$SAVE/proxy.conf"
     fi
@@ -482,6 +489,9 @@ print(manifest["app"]["version"])
   esac
   test -n "$BACKUP_VERSION"
 
+  # 參數展開由受控 child shell 執行，
+  # 不讓 ShellCheck 將它當成 Bash 展開。
+  # shellcheck disable=SC2016
   save_exec sh -c '
     umask 077
     printf "%s\n" "$1" > "$2/upgrade-backup-name"
@@ -491,6 +501,9 @@ print(manifest["app"]["version"])
     printf "%s\n" "$6" > "$2/upgrade-backup-root"
   ' sh "$BACKUP_NAME" "$SAVE" "$BACKUP_VERSION" "$UPGRADE_IMAGE_REF" \
     "$PROXY_CONFIG_SOURCE" "$CONFIGURED_BACKUP_ROOT"
+  # checksum 清單由 child shell 執行；
+  # 保留單引號避免 parent 展開。
+  # shellcheck disable=SC2016
   save_exec sh -c 'set -eu
     cd "$1"
     {

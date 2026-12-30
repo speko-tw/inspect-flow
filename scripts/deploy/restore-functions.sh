@@ -1,3 +1,4 @@
+# shellcheck shell=bash
 saved_read() {
   if [ -r "$1" ]; then sed -n '1p' "$1"; else sudo sed -n '1p' "$1"; fi
 }
@@ -22,7 +23,9 @@ saved_original() {
     return 1
   }
   while IFS="$(printf '\t')" read -r original_path saved_path; do
-    [ -n "$original_path" ] && [ -n "$saved_path" ] || continue
+    if [ -z "$original_path" ] || [ -z "$saved_path" ]; then
+      continue
+    fi
     if ! save_run "$SAVE/$saved_path" test -f "$SAVE/$saved_path"; then
       rm -f "$saved_env"
       return 1
@@ -91,6 +94,9 @@ recovery_mark_migration_started() {
     echo '找不到可驗證的原站復原狀態，停止 migration' >&2
     return 1
   fi
+  # 此檔是本工具序列化的執行期狀態，
+  # 不是可追蹤的程式庫來源。
+  # shellcheck source=/dev/null
   . "$state_path" || return 1
   [ "${RECOVERY_PROJECT:-}" = "$PWD" ] || {
     echo '原站復原狀態的部署目錄不符，停止 migration' >&2
@@ -204,6 +210,8 @@ set_env_key() {
 }
 persist_compose_files() {
   local saved_compose_files compose_file_value overlay
+  # awk 程式必須維持字面內容，不能由 Bash 展開。
+  # shellcheck disable=SC2016
   saved_compose_files="$(save_run "$SAVE/upgrade-compose-files" \
     awk -F '\t' '{ if (NR > 1) printf ":"; printf "%s", $1 }' \
     "$SAVE/upgrade-compose-files")" || return 1
@@ -247,7 +255,9 @@ restore_saved_deployment_files() {
   save_run "$SAVE/proxy.conf" test -f "$SAVE/proxy.conf" || return 1
   save_run "$SAVE/proxy.conf" test -n "$saved_proxy_path" || return 1
   while IFS="$(printf '\t')" read -r original_path saved_path; do
-    [ -n "$original_path" ] && [ -n "$saved_path" ] || continue
+    if [ -z "$original_path" ] || [ -z "$saved_path" ]; then
+      continue
+    fi
     save_run "$SAVE/$saved_path" test -f "$SAVE/$saved_path" || {
       echo 'SAVE Compose 副本不存在，未還原部署檔' >&2
       return 1
@@ -261,7 +271,9 @@ restore_saved_deployment_files() {
   fi
   operator_copy "$SAVE/config" ./config || return 1
   while IFS="$(printf '\t')" read -r original_path saved_path; do
-    [ -n "$original_path" ] && [ -n "$saved_path" ] || continue
+    if [ -z "$original_path" ] || [ -z "$saved_path" ]; then
+      continue
+    fi
     operator_install "$SAVE/$saved_path" "$original_path" || return 1
   done <<< "$saved_map"
   operator_install "$SAVE/.env" .env || return 1
@@ -399,13 +411,16 @@ restore_state_write() {
   return 0
 }
 restore_state_load() {
-  local state_path="${1:-$(restore_state_path)}"
+  local state_path="${1:-$(restore_state_path "$PWD")}"
   local state_save state_image state_name state_version state_created
   if [ ! -f "$state_path" ] || [ -L "$state_path" ] || \
     [ ! -r "$state_path" ]; then
     echo '固定名稱的還原狀態不存在或不可讀，停止' >&2
     return 1
   fi
+  # 此檔是本工具序列化的執行期狀態，
+  # 不是可追蹤的程式庫來源。
+  # shellcheck source=/dev/null
   if ! . "$state_path"; then
     echo '還原狀態無法載入，停止' >&2
     return 1

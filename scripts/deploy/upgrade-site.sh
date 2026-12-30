@@ -33,6 +33,7 @@ done
 set -- "${COMMAND_ARGS[@]}"
 cd "$PROJECT_DIR"
 PROJECT_DIR="$PWD"
+# shellcheck source=scripts/deploy/restore-functions.sh
 source "$SCRIPT_DIR/restore-functions.sh"
 ROLLBACK_STAGE=
 
@@ -241,11 +242,11 @@ prepare_copy() {
   export INSPECTFLOW_RESTORE_TARGET INSPECTFLOW_RESTORE_BACKUPS
   export INSPECTFLOW_RESTORE_TEMP INSPECTFLOW_RESTORE_TOOL_IMAGE
   export INSPECTFLOW_SELINUX RESTORE_ALLOW
-  [ "$RESTORE_PURPOSE" = upgrade-copy ] && \
-    [ "$RESTORE_STAGE" = complete ] || {
+  if [ "$RESTORE_PURPOSE" != upgrade-copy ] || \
+    [ "$RESTORE_STAGE" != complete ]; then
       echo '請先完成 upgrade-copy 的選擇、檢查與還原' >&2
       return 2
-    }
+  fi
   [ -s "$PROJECT_DIR/baseline.json" ] || {
     echo '缺少停機前 baseline.json；先完成 4.2 與 SAVE baseline' >&2
     return 2
@@ -381,11 +382,11 @@ upgrade_site() {
 activate_target() {
   local allow_reset="${1:-0}" image_ref override
   restore_state_load "$(restore_state_path "$PROJECT_DIR")"
-  [ "$RESTORE_PURPOSE" = other ] && \
-    [ "$RESTORE_STAGE" = complete ] || {
+  if [ "$RESTORE_PURPOSE" != other ] || \
+    [ "$RESTORE_STAGE" != complete ]; then
       echo '請先完成 other 備份還原' >&2
       return 2
-    }
+  fi
   image_ref="$INSPECTFLOW_RESTORE_TOOL_IMAGE"
   if version_needs_new_tool "$BACKUP_VERSION" && \
     [ "$allow_reset" != 1 ]; then
@@ -475,6 +476,8 @@ assert response.status == 200
   normal exec -T app python -m app.cli.integrity_report --json \
     > "$INSPECTFLOW_RESTORE_TEMP/back.json"
   compare_baseline "$INSPECTFLOW_RESTORE_TEMP/back.json"
+  # 狀態由另一個已載入的 library 函式序列化到 state file。
+  # shellcheck disable=SC2034
   RESTORE_ACTIVE=1
   restore_state_write "$(restore_state_path "$PROJECT_DIR")"
 }
@@ -498,10 +501,10 @@ case "$COMMAND" in
     capture_baseline
     ;;
   prepare-copy)
-    [ "$#" -ge 1 ] && [ "$#" -le 2 ] || {
+    if [ "$#" -lt 1 ] || [ "$#" -gt 2 ]; then
       echo 'prepare-copy 需要完整 image digest 與可選 reset 同意' >&2
       exit 2
-    }
+    fi
     allow_reset=0
     if [ "$#" -eq 2 ]; then
       [ "$2" = --allow-domain-reset ] || {

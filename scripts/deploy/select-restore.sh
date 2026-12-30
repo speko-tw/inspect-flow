@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=scripts/deploy/restore-functions.sh
 source "$SCRIPT_DIR/restore-functions.sh"
 
 PROJECT_DIR="$PWD"
@@ -92,21 +93,31 @@ write_restore_layout() {
     printf '%s\n' \
       '# compose.restore-layout.yaml: persistent data and upload target' \
       'services:' '  migrate:' '    volumes:'
+    # YAML 插值必須留給 Compose，而不是由這個 shell 展開。
+    # shellcheck disable=SC2016
     printf '      - "%s%s"\n' \
       '${INSPECTFLOW_RESTORE_TARGET:?設定新target}/data:/data' \
       '${INSPECTFLOW_SELINUX:-}'
     printf '%s\n' '  initialize:' '    volumes:'
+    # YAML 插值必須留給 Compose，而不是由這個 shell 展開。
+    # shellcheck disable=SC2016
     printf '      - "%s%s"\n' \
       '${INSPECTFLOW_RESTORE_TARGET:?設定新target}/data:/data' \
       '${INSPECTFLOW_SELINUX:-}'
     printf '%s\n' '  app:' '    volumes:'
+    # YAML 插值必須留給 Compose，而不是由這個 shell 展開。
+    # shellcheck disable=SC2016
     printf '      - "%s%s"\n' \
       '${INSPECTFLOW_RESTORE_TARGET:?設定新target}/data:/data' \
       '${INSPECTFLOW_SELINUX:-}'
+    # YAML 插值必須留給 Compose，而不是由這個 shell 展開。
+    # shellcheck disable=SC2016
     printf '      - "%s%s"\n' \
       '${INSPECTFLOW_RESTORE_TARGET:?設定新target}/uploads:/uploads' \
       '${INSPECTFLOW_SELINUX:-}'
   )"
+  # Compose YAML 保留 interpolation，由 Compose 在執行時解析。
+  # shellcheck disable=SC2016
   maintenance_yaml='# offline restore container only
 services:
   app:
@@ -158,7 +169,8 @@ restore_selected() {
   fi
   if [ "$RESTORE_STAGE" = selected ]; then
     restore_state_require_empty_target
-    marker_state="$(restore_marker_state)"
+    marker_state="$(restore_marker_state \
+      "$INSPECTFLOW_RESTORE_TARGET/data" '.restore-in-progress.json')"
     [ "$marker_state" = absent ] || {
       echo 'target 有未完成的還原標記；停止並保留 target' >&2
       return 1
@@ -251,7 +263,8 @@ try:
 finally:
     os.close(parent)
 PY
-    marker_state="$(restore_marker_state)"
+    marker_state="$(restore_marker_state \
+      "$INSPECTFLOW_RESTORE_TARGET/data" '.restore-in-progress.json')"
     [ "$marker_state" = absent ] || {
       echo 'target 有未完成的還原標記；停止並保留 target' >&2
       return 1
@@ -273,9 +286,18 @@ if [ "$MODE" = reuse ]; then
 fi
 
 select_new() {
-  export INSPECTFLOW_RESTORE_TARGET="$(mktemp -d \
-    "$PWD/restore-target.XXXXXXXX")"
-  export INSPECTFLOW_RESTORE_TEMP="$(mktemp -d "$PWD/restore-tmp.XXXXXXXX")"
+  INSPECTFLOW_RESTORE_TARGET="$(mktemp -d \
+    "$PWD/restore-target.XXXXXXXX")" || {
+    echo '無法建立新的還原 target，停止' >&2
+    return 1
+  }
+  export INSPECTFLOW_RESTORE_TARGET
+  INSPECTFLOW_RESTORE_TEMP="$(mktemp -d "$PWD/restore-tmp.XXXXXXXX")" || {
+    rmdir "$INSPECTFLOW_RESTORE_TARGET" 2>/dev/null || true
+    echo '無法建立還原暫存目錄，停止' >&2
+    return 1
+  }
+  export INSPECTFLOW_RESTORE_TEMP
 : "${INSPECTFLOW_RESTORE_BACKUPS:?先設定實際線上備份根目錄}"
 printf '可用備份（含 -keep；逐筆顯示時間與版本）：\n'
 BACKUP_CANDIDATES="$(backup_run find "$INSPECTFLOW_RESTORE_BACKUPS" \
@@ -287,9 +309,13 @@ while IFS= read -r candidate; do
     '^inspectflow-backup-[0-9]{8}T[0-9]{6}Z(-keep)?$' && \
     backup_run test -f "$candidate/manifest.json" && \
     backup_run test ! -L "$candidate/manifest.json"; then
+    # jq filter 是程式文字，必須保留單引號供 jq 解析。
+    # shellcheck disable=SC2016
     candidate_version="$(backup_run jq -er --arg name "$candidate_name" \
       'select(.name == $name) | .app.version | strings' \
       "$candidate/manifest.json")"
+    # jq filter 是程式文字，必須保留單引號供 jq 解析。
+    # shellcheck disable=SC2016
     candidate_created_at="$(backup_run jq -er --arg name "$candidate_name" \
       'select(.name == $name) | .created_at | strings' \
       "$candidate/manifest.json")"
@@ -351,9 +377,13 @@ if ! backup_run test ! -L "$BACKUP_DIR/manifest.json"; then
   echo 'manifest.json 是符號連結，停止還原' >&2
   exit 1
 fi
+# jq filter 由 jq 解析；Bash 不得展開其中的變數。
+# shellcheck disable=SC2016
 BACKUP_VERSION="$(backup_run jq -er --arg name "$NAME" \
   'select(.name == $name) | .app.version | strings' \
   "$BACKUP_DIR/manifest.json")"
+# jq filter 由 jq 解析，必須保留為字面參數。
+# shellcheck disable=SC2016
 BACKUP_CREATED_AT="$(backup_run jq -er --arg name "$NAME" \
   'select(.name == $name) | .created_at | strings' \
   "$BACKUP_DIR/manifest.json")"
@@ -363,9 +393,13 @@ printf '%s\n' "$BACKUP_VERSION" | \
   grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || {
     echo '備份版本格式無效，停止還原' >&2; exit 1;
   }
+# jq filter 由 jq 解析；Bash 不得展開其中的變數。
+# shellcheck disable=SC2016
 BACKUP_IMAGE_NAME="$(backup_run jq -er --arg name "$NAME" \
   'select(.name == $name) | .image.name | strings' \
   "$BACKUP_DIR/manifest.json")"
+# jq filter 由 jq 解析，必須保留為字面參數。
+# shellcheck disable=SC2016
 BACKUP_IMAGE_DIGEST="$(backup_run jq -er --arg name "$NAME" \
   'select(.name == $name) | .image.digest | strings' \
   "$BACKUP_DIR/manifest.json")"
@@ -373,7 +407,6 @@ printf '%s\n' "$BACKUP_IMAGE_DIGEST" | \
   grep -Eq '^sha256:[0-9a-f]{64}$' || {
     echo 'manifest image digest 格式無效，停止還原' >&2; exit 1;
   }
-BACKUP_IMAGE_REF="$BACKUP_IMAGE_NAME@$BACKUP_IMAGE_DIGEST"
 if [ "$RESTORE_PURPOSE" != 'other' ] && \
   [ "$BACKUP_VERSION" != "$SAVED_BACKUP_VERSION" ]; then
   echo '備份版本與升級前記錄不符，停止還原' >&2
@@ -431,6 +464,8 @@ elif [ "$RESTORE_PURPOSE" = 'upgrade-return' ]; then
     fi
     RESTORE_ALLOW=--allow-upgrade
   else
+    # jq filter is parsed by jq; its field references must stay literal.
+    # shellcheck disable=SC2016
     INSPECTFLOW_RESTORE_TOOL_IMAGE="$(backup_run jq -er --arg name "$NAME" \
       'select(.name == $name) | .image.name + "@" + .image.digest' \
       "$BACKUP_DIR/manifest.json")"
