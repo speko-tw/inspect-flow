@@ -65,7 +65,7 @@ jobs:
       - run: make setup-backend
       - run: >-
           make check-env check-version check-doc-links
-          check-licenses check-backend-static
+          check-licenses check-backend-static check-deploy-scripts
 
   backend-sqlite:
     runs-on: ubuntu-latest

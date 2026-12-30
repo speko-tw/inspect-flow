@@ -66,7 +66,7 @@
    fi
    ```
    印出「fetch 失敗或 main 已變動」時不會建 tag 或 Release：fetch 失敗就排除網路或權限問題後重跑；`main` 已變動（第 5 步之後又有合併）就回到第 5 步。建 tag 之後任一行失敗也會停在該行；不要整段重跑，先用 `git rev-parse v0.X.Y^{commit}` 確認 tag 指向第 5 步的 commit，再從中斷的那行（push 或 `gh release create`）接著執行。tag 指向別的 commit 就停下，找負責人處理。
-   推 tag 後 `Publish Docker image` workflow 會自動產生 `release.json` 並附到這個 Release（見下方〈release.json〉）；不需要手動操作。
+   推 tag 後 `Publish Docker image` workflow 會自動產生 `release.json` 與部署腳本壓縮檔、校驗檔，並附到這個 Release（見下方〈部署腳本與 release.json〉）；不需要手動操作。
 8. **收尾**：關閉 Release 追蹤 issue，留言附 Release 連結。
    - Milestone `0.X.x` 保持開啟，之後的 PATCH（例：`v0.2.1`）照樣放在同一個 Milestone；確定這個系列不用再修 bug，或確認沒問題要進入下一個階段後才關閉。
 
@@ -113,6 +113,24 @@ v0.8.0 的 Release Notes 與部署說明必須寫清楚下列事項，內容以�
 - **保留資料與編號**：帳號、公司、專案、位置與成員、專案設定、檢查表／範本、報告樣板與版本租約、稽核紀錄、郵件與認證資料會保留。報告編號高水位會在清除前依可辨認的既有編號合併或補建；自動配號避免重用已辨認的流水號，但可能跳號，不能承諾所有自訂編號都會被推斷。
 - **不能降版**：不支援以 migration 降回舊版；從更早版本直接升級時，前序資料庫變更可能已經生效。重新部署舊程式不會復原已清除資料；若要退回，必須還原升級前的資料庫與照片備份。
 
+
+## 部署腳本與 release.json
+
+穩定版 Release 會附上 `release.json`、`deploy-scripts.tar.gz` 與
+`deploy-scripts.tar.gz.sha256`。部署腳本壓縮檔只包含該版本
+`scripts/deploy/` 下的五個發版腳本，路徑保留為
+`scripts/deploy/<檔名>`。`publish-image.yml` 的 `release-metadata` job
+從同一個 tag 的 checkout 呼叫 `scripts/build-deploy-bundle.py`；該腳本
+產生壓縮檔，並以壓縮檔的實際 SHA-256 值產生校驗檔。job 會先執行
+`sha256sum -c deploy-scripts.tar.gz.sha256`，之後等負責人建立 Release，
+再把三個檔案一起上傳。這不會自動建立 Release。
+
+部署時，`compose.yaml` 從選定版本的 Git tag 取得，例如以
+`git show v0.X.Y:compose.yaml` 讀取；壓縮檔與校驗檔則從同一個版本的
+GitHub Release「Assets」下載。確認檔名與 tag 相符後，在 Linux 上用
+`sha256sum -c deploy-scripts.tar.gz.sha256` 驗證。不可把不同版本的
+`compose.yaml`、部署腳本或校驗檔混用。較早建立且沒有這些資產的 Release
+不會自動補上；不可用 `main` 或其他版本的檔案替代。
 
 ## release.json
 

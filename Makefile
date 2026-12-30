@@ -3,7 +3,7 @@
 	check-doc-links \
 	check-backend-static check-backend-lint check-backend-types \
 	check-backend-compile check-sqlite-shard check-postgres-shard \
-	check-postgres check-frontend \
+	check-postgres check-frontend check-deploy-scripts \
 	migrate init reset-admin-password run-backend run-frontend \
 	dev-cert run-frontend-https version
 
@@ -192,6 +192,33 @@ check-backend-static:
 	$(MAKE) --no-print-directory check-backend-lint
 	$(MAKE) --no-print-directory check-backend-types
 	$(MAKE) --no-print-directory check-backend-compile
+
+# 避免發版封存不可解析的腳本或不符的校驗檔。
+check-deploy-scripts:
+	@set -eu; \
+	  for script in scripts/deploy/restore-functions.sh \
+	    scripts/deploy/backup-before-upgrade.sh \
+	    scripts/deploy/select-restore.sh \
+	    scripts/deploy/return-to-old-site.sh \
+	    scripts/deploy/upgrade-site.sh; do \
+	    bash -n "$$script"; \
+	  done
+	shellcheck scripts/deploy/restore-functions.sh \
+	  scripts/deploy/backup-before-upgrade.sh \
+	  scripts/deploy/select-restore.sh \
+	  scripts/deploy/return-to-old-site.sh \
+	  scripts/deploy/upgrade-site.sh
+	@set -eu; \
+	  output_dir="$$(mktemp -d)"; \
+	  trap 'rm -rf "$$output_dir"' EXIT; \
+	  (cd backend && uv run --locked python \
+	    ../scripts/build-deploy-bundle.py --output-dir "$$output_dir"); \
+	  if command -v sha256sum >/dev/null 2>&1; then \
+	    (cd "$$output_dir" && sha256sum -c deploy-scripts.tar.gz.sha256); \
+	  else \
+	    (cd "$$output_dir" && shasum -a 256 -c \
+	      deploy-scripts.tar.gz.sha256); \
+	  fi
 
 check-backend-lint:
 	cd backend && uv run --locked ruff format --check \

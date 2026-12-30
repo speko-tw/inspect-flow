@@ -1,21 +1,129 @@
-( set -euo pipefail
-  SAVE_RECORD_PATH="${INSPECTFLOW_UPGRADE_SAVE_PATH_FILE:-$HOME/.inspectflow-upgrade-save-path}"
+#!/usr/bin/env bash
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+PROJECT_DIR="$PWD"
+ACK_NO_SESSION=0
+RESUME=0
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --project-dir)
+      [ "$#" -ge 2 ] || { echo '缺少部署目錄' >&2; exit 2; }
+      PROJECT_DIR="$2"
+      shift 2
+      ;;
+    --ack-no-session) ACK_NO_SESSION=1; shift ;;
+    --resume) RESUME=1; shift ;;
+    --help)
+      printf '用法：bash %s [--project-dir DIR] [--ack-no-session]\n' \
+        "${0##*/}"
+      printf '      [--resume]\n'
+      exit 0
+      ;;
+    *) echo '參數無效' >&2; exit 2 ;;
+  esac
+done
+cd "$PROJECT_DIR"
+PROJECT_DIR="$PWD"
+source "$SCRIPT_DIR/restore-functions.sh"
+
+RECOVERY_STATE="$PROJECT_DIR/.inspectflow-upgrade-recovery.env"
+if [ "$RESUME" -eq 1 ]; then
+  if [ ! -r "$RECOVERY_STATE" ] || [ -L "$RECOVERY_STATE" ]; then
+    echo '沒有可重入的復原狀態；先查 docker compose ps -a。' >&2
+    docker compose ps -a >&2 || true
+    exit 2
+  fi
+  . "$RECOVERY_STATE"
+  [ "$RECOVERY_PROJECT" = "$PROJECT_DIR" ] || {
+    echo '復原狀態的部署目錄不符，停止' >&2; exit 2;
+  }
+  case "${RECOVERY_MIGRATION_STARTED:-0}" in
+    0) ;;
+    1)
+      echo 'migration 已開始；不得用舊 image 重開原資料。' >&2
+      echo '請改執行 rollback。' >&2
+      printf 'bash %q rollback --project-dir %q\n' \
+        "$SCRIPT_DIR/upgrade-site.sh" "$PROJECT_DIR" >&2
+      exit 2
+      ;;
+    *) echo 'migration 狀態無效，停止恢復' >&2; exit 2 ;;
+  esac
+  [ -r "$RECOVERY_OVERRIDE" ] || {
+    echo '原 image override 不存在；先查 docker compose ps -a。' >&2
+    docker compose ps -a >&2 || true
+    exit 2
+  }
+  IFS=: read -r -a RECOVERY_FILES <<< "$RECOVERY_COMPOSE_FILES"
+  RESUME_ARGS=()
+  CLEAN_COMPOSE_ENV=()
+  while IFS= read -r env_name; do
+    case "$env_name" in
+      COMPOSE_*|INSPECTFLOW_*) CLEAN_COMPOSE_ENV+=(-u "$env_name") ;;
+    esac
+  done < <(compgen -e)
+  for compose_file in "${RECOVERY_FILES[@]}"; do
+    [ -r "$compose_file" ] || {
+      echo '原 Compose 檔案不可讀；先查 docker compose ps -a。' >&2
+      docker compose ps -a >&2 || true
+      exit 2
+    }
+    RESUME_ARGS+=(-f "$compose_file")
+  done
+  resume_compose() {
+    env "${CLEAN_COMPOSE_ENV[@]}" docker compose \
+      --project-directory "$PROJECT_DIR" --env-file "$PROJECT_DIR/.env" \
+      "${RESUME_ARGS[@]}" -f "$RECOVERY_OVERRIDE" "$@"
+  }
+  RESUME_IMAGES="$(resume_compose config --images | sort -u)"
+  [ "$RESUME_IMAGES" = "$RECOVERY_IMAGE_REF" ] || {
+    echo '復原 Compose 未鎖定原 image；先查 docker compose ps -a。' >&2
+    docker compose ps -a >&2 || true
+    exit 2
+  }
+  RESUME_SHA="$(sha256sum "$RECOVERY_OVERRIDE" | awk '{print $1}')"
+  [ "$RESUME_SHA" = "$RECOVERY_OVERRIDE_SHA" ] || {
+    echo '原 image override 雜湊不符；先查 docker compose ps -a。' >&2
+    docker compose ps -a >&2 || true
+    exit 2
+  }
+  resume_compose up -d --wait --wait-timeout 120
+  resume_compose exec -T app python -c '
+from urllib.request import urlopen
+response = urlopen("http://127.0.0.1:8000/api/v1/version", timeout=10)
+assert response.status == 200
+'
+  rm -f "$RECOVERY_STATE"
+  rm -rf "$(dirname "$RECOVERY_OVERRIDE")"
+  echo '原 image 已恢復並通過 API 檢查。'
+  exit 0
+fi
+
+if [ -z "${TMUX:-}${STY:-}" ] && [ "$ACK_NO_SESSION" -ne 1 ]; then
+  printf '沒有 tmux/screen 保護。輸入 continue 確認 SSH 中斷風險：'
+  IFS= read -r SESSION_ACK
+  [ "$SESSION_ACK" = continue ] || {
+    echo '未確認；尚未停止服務。' >&2; exit 2;
+  }
+fi
+
+set -euo pipefail
+  SAVE_RECORD_PATH="${INSPECTFLOW_UPGRADE_SAVE_PATH_FILE:-}"
+  if [ -z "$SAVE_RECORD_PATH" ]; then
+    SAVE_RECORD_PATH="$HOME/.inspectflow-upgrade-save-path"
+  fi
   case "$SAVE_RECORD_PATH" in
     /*) ;;
     *) echo 'SAVE 指標路徑必須是絕對路徑，停止' >&2; exit 1 ;;
   esac
+  [ ! -L "$SAVE_RECORD_PATH" ] || {
+    echo 'SAVE 指標不得是符號連結，停止備份' >&2; exit 1;
+  }
   SAVE_RECORD_PARENT="$(dirname "$SAVE_RECORD_PATH")"
   test -d "$SAVE_RECORD_PARENT" && test -w "$SAVE_RECORD_PARENT" || {
     echo 'SAVE 指標所在目錄不存在或不可寫，停止備份' >&2; exit 1;
   }
-  if [ -e "$SAVE_RECORD_PATH" ] || [ -L "$SAVE_RECORD_PATH" ]; then
-    OLD_RECORD="$(mktemp "${SAVE_RECORD_PATH}.previous.$(date -u +%Y%m%dT%H%M%SZ).XXXXXX")"
-    if ! mv -f "$SAVE_RECORD_PATH" "$OLD_RECORD"; then
-      rm -f "$OLD_RECORD"
-      echo '無法保留舊 SAVE 指標，停止備份' >&2
-      exit 1
-    fi
-  fi
+  OLD_RECORD=
   test -r .env && test -r compose.yaml || {
     echo '找不到 .env 或 compose.yaml，停止備份' >&2; exit 1;
   }
@@ -26,7 +134,10 @@
     echo 'config/ 有無法讀取的路徑，停止備份' >&2
     exit 1
   fi
-  SAVE_ROOT="${INSPECTFLOW_UPGRADE_SAVE_ROOT:-/var/lib/inspectflow/config-backups}"
+  SAVE_ROOT="${INSPECTFLOW_UPGRADE_SAVE_ROOT:-}"
+  if [ -z "$SAVE_ROOT" ]; then
+    SAVE_ROOT=/var/lib/inspectflow/config-backups
+  fi
   case "$SAVE_ROOT" in
     /*) ;;
     *) echo 'SAVE 根目錄必須是絕對路徑，停止' >&2; exit 1 ;;
@@ -44,10 +155,18 @@
       echo '沒有權限寫入 SAVE 根目錄，停止備份' >&2; exit 1;
     }
   fi
-  PROXY_CONFIG_SOURCE="${INSPECTFLOW_NGINX_CONFIG_PATH:-/etc/nginx/conf.d/inspectflow.conf}"
+  PROXY_CONFIG_SOURCE="${INSPECTFLOW_NGINX_CONFIG_PATH:-}"
+  if [ -z "$PROXY_CONFIG_SOURCE" ]; then
+    PROXY_CONFIG_SOURCE=/etc/nginx/conf.d/inspectflow.conf
+  fi
   if [ ! -r "$PROXY_CONFIG_SOURCE" ]; then
     sudo test -r "$PROXY_CONFIG_SOURCE" || {
       echo '找不到 Nginx 設定檔，先確認實際 include 路徑' >&2; exit 1;
+    }
+  fi
+  if [ ! -w "$SAVE_ROOT" ] || [ ! -r "$PROXY_CONFIG_SOURCE" ]; then
+    sudo -n true || {
+      echo '停機前無法確認非互動 sudo；停止備份' >&2; exit 1;
     }
   fi
   PROXY_CONTAINER="${INSPECTFLOW_NGINX_CONTAINER:-}"
@@ -108,8 +227,10 @@
       {
         app_data: [.services.app.volumes[]? | select(.target == "/data")
           | {type, source}],
-        migrate_data: [.services.migrate.volumes[]? | select(.target == "/data")
-          | {type, source}],
+        migrate_data: [
+          .services.migrate.volumes[]?
+          | select(.target == "/data") | {type, source}
+        ],
         initialize_data: [.services.initialize.volumes[]?
           | select(.target == "/data") | {type, source}],
         app_uploads: [.services.app.volumes[]?
@@ -142,11 +263,18 @@
            (if ($config.volumes[$mount.source].external // false)
              then $mount.source else ($config.name + "_" + $mount.source)
             end)) end)}] | sort_by(.target)')"
+  DOCKER_HOST_MOUNT_PREFIX="$(docker_desktop_bind_prefix)" || {
+    echo '無法確認 Docker Desktop bind 路徑格式，停止備份' >&2
+    exit 1
+  }
   RUNNING_APP_MOUNTS="$(docker inspect "$RUNNING_APP_CONTAINER" \
     --format '{{json .Mounts}}' | jq -cerS \
+    --arg prefix "$DOCKER_HOST_MOUNT_PREFIX" \
     '[.[] | {type: .Type, target: .Destination,
-      source: (if .Type == "bind" then .Source else .Name end)}]
-      | sort_by(.target)')"
+      source: (if .Type == "bind" then
+        (if ($prefix != "" and (.Source | startswith($prefix + "/")))
+         then (.Source | ltrimstr($prefix)) else .Source end)
+        else .Name end)}] | sort_by(.target)')"
   CONFIGURED_BACKUP_ROOT="$(compose_base config --format json | jq -er '
     [.services.app.volumes[]?
       | select(.target == "/backups" and .type == "bind") | .source]
@@ -173,6 +301,9 @@
     }
   SERVICE_MAY_BE_STOPPED=0
   SAVE_POINTER_TMP=
+  SAVE=
+  SAVE_NEEDS_SUDO=0
+  SAVE_COMPLETE=0
   RECOVERY_DIR=
   RECOVERY_KEEP=0
   restore_before_upgrade_exit() {
@@ -185,32 +316,40 @@
       printf '4.2 失敗（exit %s）：站台目前停機，資料未改；以原 digest 嘗試恢復。\n' \
         "$EXIT_STATUS" >&2
       if recovery_compose up -d --wait --wait-timeout 120 && \
-        recovery_compose exec -T app python -c \
-          'from urllib.request import urlopen; r=urlopen("http://127.0.0.1:8000/api/v1/version", timeout=10); assert r.status == 200'; then
+        recovery_compose exec -T app python -c '
+from urllib.request import urlopen
+response = urlopen("http://127.0.0.1:8000/api/v1/version", timeout=10)
+assert response.status == 200
+'; then
         echo '原 image 的 app/migrate/initialize 已鎖定；health 與 API 檢查通過。' >&2
       else
-        echo '站台仍未確認健康；保留原 digest override。依序執行：' >&2
-        printf 'docker compose' >&2
-        for compose_file in "${COMPOSE_FILES[@]}"; do
-          printf ' -f %q' "$compose_file" >&2
-        done
-        printf ' -f %q up -d --wait --wait-timeout 120\n' \
-          "$RECOVERY_OVERRIDE" >&2
-        printf 'docker compose' >&2
-        for compose_file in "${COMPOSE_FILES[@]}"; do
-          printf ' -f %q' "$compose_file" >&2
-        done
-        printf ' -f %q exec -T app python -c %q\n' \
-          "$RECOVERY_OVERRIDE" \
-          'from urllib.request import urlopen; r=urlopen("http://127.0.0.1:8000/api/v1/version", timeout=10); assert r.status == 200' >&2
+        echo '站台健康未確認；保留復原狀態與原 digest override。' >&2
+        printf '重新連線後執行：bash %q --project-dir %q --resume\n' \
+          "$SCRIPT_DIR/backup-before-upgrade.sh" "$PROJECT_DIR" >&2
         RECOVERY_KEEP=1
       fi
+    fi
+    if [ "$SAVE_COMPLETE" -ne 1 ] && [ -n "${SAVE:-}" ]; then
+      if [ "$SAVE_NEEDS_SUDO" -eq 1 ]; then
+        sudo -n rm -rf "$SAVE" || true
+      else
+        rm -rf "$SAVE" || true
+      fi
+    fi
+    if [ "$EXIT_STATUS" -ne 0 ] && [ "$RECOVERY_KEEP" -eq 0 ]; then
+      rm -f "$RECOVERY_STATE"
+    fi
+    if [ "$EXIT_STATUS" -eq 0 ] && [ "$SAVE_COMPLETE" -eq 1 ]; then
+      RECOVERY_KEEP=1
     fi
     if [ -n "${RECOVERY_DIR:-}" ] && [ "$RECOVERY_KEEP" -eq 0 ]; then
       rm -rf "$RECOVERY_DIR"
     fi
     exit "$EXIT_STATUS"
   }
+  trap 'exit 129' HUP
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
   trap restore_before_upgrade_exit EXIT
   RECOVERY_BASE="$SAVE_ROOT"
   if [ ! -w "$RECOVERY_BASE" ]; then
@@ -243,6 +382,86 @@
   test "$RECOVERY_CONFIGURED_REF" = "$UPGRADE_IMAGE_REF" || {
     echo '恢復 override 未把三個服務都鎖到原 digest，停止備份' >&2; exit 1;
   }
+
+  SAVE_STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
+  if [ -w "$SAVE_ROOT" ]; then
+    SAVE="$(mktemp -d "$SAVE_ROOT/inspectflow-$SAVE_STAMP.XXXXXXXX")"
+    SAVE_NEEDS_SUDO=0
+    install -m 600 .env "$SAVE/.env"
+    install -m 600 compose.yaml "$SAVE/compose.yaml"
+    cp -a config "$SAVE/config"
+    if [ -r "$PROXY_CONFIG_SOURCE" ]; then
+      install -m 600 "$PROXY_CONFIG_SOURCE" "$SAVE/proxy.conf"
+    else
+      sudo -n cat "$PROXY_CONFIG_SOURCE" > "$SAVE/proxy.conf"
+      chmod 600 "$SAVE/proxy.conf"
+    fi
+  else
+    SAVE="$(sudo -n mktemp -d \
+      "$SAVE_ROOT/inspectflow-$SAVE_STAMP.XXXXXXXX")"
+    SAVE_NEEDS_SUDO=1
+    sudo -n chmod 700 "$SAVE"
+    sudo -n install -m 600 .env "$SAVE/.env"
+    sudo -n install -m 600 compose.yaml "$SAVE/compose.yaml"
+    sudo -n cp -a config "$SAVE/config"
+    sudo -n install -m 600 "$PROXY_CONFIG_SOURCE" "$SAVE/proxy.conf"
+  fi
+  save_exec() {
+    if [ "$SAVE_NEEDS_SUDO" -eq 1 ]; then
+      sudo -n "$@"
+    else
+      "$@"
+    fi
+  }
+  DEPLOY_SCRIPTS=(
+    restore-functions.sh
+    backup-before-upgrade.sh
+    select-restore.sh
+    return-to-old-site.sh
+    upgrade-site.sh
+  )
+  save_exec install -d -m 700 "$SAVE/scripts/deploy"
+  for deploy_script in "${DEPLOY_SCRIPTS[@]}"; do
+    source_script="$SCRIPT_DIR/$deploy_script"
+    saved_script="$SAVE/scripts/deploy/$deploy_script"
+    if [ ! -f "$source_script" ] || [ -L "$source_script" ] || \
+      [ ! -r "$source_script" ]; then
+      echo "deploy script 不是可讀的一般檔案：$deploy_script" >&2
+      exit 1
+    fi
+    save_exec install -m 600 "$source_script" "$saved_script"
+    if ! save_run "$saved_script" cmp -s "$source_script" "$saved_script"; then
+      echo "SAVE deploy script 內容核對失敗：$deploy_script" >&2
+      exit 1
+    fi
+  done
+  save_exec install -d -m 700 "$SAVE/compose-files"
+  COMPOSE_FILE_MAP_TMP="$RECOVERY_DIR/compose-files.list"
+  : > "$COMPOSE_FILE_MAP_TMP"
+  COMPOSE_INDEX=0
+  for compose_file in "${COMPOSE_FILES[@]}"; do
+    COMPOSE_COPY_NAME="$(printf '%03d.yaml' "$COMPOSE_INDEX")"
+    save_exec cp -p "$compose_file" "$SAVE/compose-files/$COMPOSE_COPY_NAME"
+    printf '%s\t%s\n' "$compose_file" "compose-files/$COMPOSE_COPY_NAME" \
+      >> "$COMPOSE_FILE_MAP_TMP"
+    COMPOSE_INDEX=$((COMPOSE_INDEX + 1))
+  done
+  save_exec install -m 600 "$COMPOSE_FILE_MAP_TMP" \
+    "$SAVE/upgrade-compose-files"
+
+  RECOVERY_STATE_TMP="$(mktemp "$RECOVERY_STATE.tmp.XXXXXXXX")"
+  ( umask 077
+    printf 'RECOVERY_PROJECT=%q\n' "$PROJECT_DIR"
+    printf 'RECOVERY_OVERRIDE=%q\n' "$RECOVERY_OVERRIDE"
+    printf 'RECOVERY_IMAGE_REF=%q\n' "$UPGRADE_IMAGE_REF"
+    printf 'RECOVERY_OVERRIDE_SHA=%q\n' \
+      "$(sha256sum "$RECOVERY_OVERRIDE" | awk '{print $1}')"
+    printf 'RECOVERY_COMPOSE_FILES=%q\n' \
+      "$(IFS=:; printf '%s' "${COMPOSE_FILES[*]}")"
+    printf 'RECOVERY_MIGRATION_STARTED=0\n'
+  ) > "$RECOVERY_STATE_TMP"
+  chmod 600 "$RECOVERY_STATE_TMP"
+  mv -f "$RECOVERY_STATE_TMP" "$RECOVERY_STATE"
   REF="$UPGRADE_IMAGE_REF"
   SERVICE_MAY_BE_STOPPED=1
   recovery_compose down
@@ -263,39 +482,6 @@ print(manifest["app"]["version"])
   esac
   test -n "$BACKUP_VERSION"
 
-  SAVE_STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
-  if [ -w "$SAVE_ROOT" ]; then
-    SAVE="$(mktemp -d "$SAVE_ROOT/inspectflow-$SAVE_STAMP.XXXXXXXX")"
-    SAVE_NEEDS_SUDO=0
-    install -m 600 .env "$SAVE/.env"
-    install -m 600 compose.yaml "$SAVE/compose.yaml"
-    cp -a config "$SAVE/config"
-    install -m 600 "$PROXY_CONFIG_SOURCE" "$SAVE/proxy.conf"
-  else
-    SAVE="$(sudo mktemp -d "$SAVE_ROOT/inspectflow-$SAVE_STAMP.XXXXXXXX")"
-    SAVE_NEEDS_SUDO=1
-    sudo chmod 700 "$SAVE"
-    sudo install -m 600 .env "$SAVE/.env"
-    sudo install -m 600 compose.yaml "$SAVE/compose.yaml"
-    sudo cp -a config "$SAVE/config"
-    sudo install -m 600 "$PROXY_CONFIG_SOURCE" "$SAVE/proxy.conf"
-  fi
-  save_exec() {
-    if [ "$SAVE_NEEDS_SUDO" -eq 1 ]; then sudo "$@"; else "$@"; fi
-  }
-  save_exec install -d -m 700 "$SAVE/compose-files"
-  COMPOSE_FILE_MAP_TMP="$RECOVERY_DIR/compose-files.list"
-  : > "$COMPOSE_FILE_MAP_TMP"
-  COMPOSE_INDEX=0
-  for compose_file in "${COMPOSE_FILES[@]}"; do
-    COMPOSE_COPY_NAME="$(printf '%03d.yaml' "$COMPOSE_INDEX")"
-    save_exec cp -p "$compose_file" "$SAVE/compose-files/$COMPOSE_COPY_NAME"
-    printf '%s\t%s\n' "$compose_file" "compose-files/$COMPOSE_COPY_NAME" \
-      >> "$COMPOSE_FILE_MAP_TMP"
-    COMPOSE_INDEX=$((COMPOSE_INDEX + 1))
-  done
-  save_exec install -m 600 "$COMPOSE_FILE_MAP_TMP" \
-    "$SAVE/upgrade-compose-files"
   save_exec sh -c '
     umask 077
     printf "%s\n" "$1" > "$2/upgrade-backup-name"
@@ -305,17 +491,44 @@ print(manifest["app"]["version"])
     printf "%s\n" "$6" > "$2/upgrade-backup-root"
   ' sh "$BACKUP_NAME" "$SAVE" "$BACKUP_VERSION" "$UPGRADE_IMAGE_REF" \
     "$PROXY_CONFIG_SOURCE" "$CONFIGURED_BACKUP_ROOT"
-  save_exec sh -c 'cd "$1" && {
-    sha256sum .env compose.yaml proxy.conf upgrade-backup-name \
-      upgrade-backup-version upgrade-image-ref upgrade-proxy-config-path \
-      upgrade-backup-root upgrade-compose-files
-    find config compose-files -type f -print0 | sort -z | xargs -0 sha256sum
-  } > SHA256SUMS' sh "$SAVE"
+  save_exec sh -c 'set -eu
+    cd "$1"
+    {
+      sha256sum .env compose.yaml proxy.conf upgrade-backup-name \
+        upgrade-backup-version upgrade-image-ref upgrade-proxy-config-path \
+        upgrade-backup-root upgrade-compose-files \
+        scripts/deploy/restore-functions.sh \
+        scripts/deploy/backup-before-upgrade.sh \
+        scripts/deploy/select-restore.sh \
+        scripts/deploy/return-to-old-site.sh scripts/deploy/upgrade-site.sh
+      find config compose-files -type f -print0 | sort -z | xargs -0 sha256sum
+    } > SHA256SUMS
+  ' sh "$SAVE"
   save_exec chmod 600 "$SAVE/SHA256SUMS"
   SAVE_POINTER_TMP="$(mktemp "${SAVE_RECORD_PATH}.tmp.XXXXXX")"
   ( umask 077; printf '%s\n' "$SAVE" > "$SAVE_POINTER_TMP" )
-  mv -f "$SAVE_POINTER_TMP" "$SAVE_RECORD_PATH"
+  chmod 600 "$SAVE_POINTER_TMP"
+  if [ -e "$SAVE_RECORD_PATH" ]; then
+    OLD_RECORD="$(mktemp \
+      "${SAVE_RECORD_PATH}.previous.$(date -u +%Y%m%dT%H%M%SZ).XXXXXX")"
+    rm -f "$OLD_RECORD"
+    if ! mv "$SAVE_RECORD_PATH" "$OLD_RECORD"; then
+      echo '無法封存舊 SAVE 指標；原指標未更動' >&2
+      exit 1
+    fi
+  fi
+  if ! mv "$SAVE_POINTER_TMP" "$SAVE_RECORD_PATH"; then
+    if [ -n "$OLD_RECORD" ]; then
+      mv "$OLD_RECORD" "$SAVE_RECORD_PATH" || true
+    fi
+    echo '無法原子更新 SAVE 指標；已嘗試還原原指標' >&2
+    exit 1
+  fi
   SAVE_POINTER_TMP=
+  SAVE_COMPLETE=1
   printf '升級前備份已保留：%s（v%s）\n' \
     "$BACKUP_NAME" "$BACKUP_VERSION"
-)
+  printf '站台維持停機；下一步：bash %q --project-dir %q --new\n' \
+    "$SCRIPT_DIR/select-restore.sh" "$PROJECT_DIR"
+  printf '取消升級可恢復原站：bash %q --project-dir %q --resume\n' \
+    "$SCRIPT_DIR/backup-before-upgrade.sh" "$PROJECT_DIR"

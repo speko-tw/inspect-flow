@@ -77,22 +77,72 @@ save_verify() {
     sudo sh -c 'cd "$1" && sha256sum -c SHA256SUMS' sh "$1"
   fi
 }
+docker_desktop_bind_prefix() {
+  local daemon_os
+  [ "$(uname -s)" = Darwin ] || return 0
+  daemon_os="$(docker info --format '{{.OperatingSystem}}')" || return 1
+  [ "$daemon_os" = 'Docker Desktop' ] || return 0
+  printf '/host_mnt'
+}
+recovery_mark_migration_started() {
+  local state_path="$1" state_tmp state_sha
+  if [ ! -f "$state_path" ] || [ -L "$state_path" ] || \
+    [ ! -r "$state_path" ]; then
+    echo '找不到可驗證的原站復原狀態，停止 migration' >&2
+    return 1
+  fi
+  . "$state_path" || return 1
+  [ "${RECOVERY_PROJECT:-}" = "$PWD" ] || {
+    echo '原站復原狀態的部署目錄不符，停止 migration' >&2
+    return 1
+  }
+  [ -r "${RECOVERY_OVERRIDE:-}" ] || {
+    echo '原站復原 image override 不存在，停止 migration' >&2
+    return 1
+  }
+  state_sha="$(sha256sum "$RECOVERY_OVERRIDE" | awk '{print $1}')" || \
+    return 1
+  [ "$state_sha" = "${RECOVERY_OVERRIDE_SHA:-}" ] || {
+    echo '原站復原 image override 雜湊不符，停止 migration' >&2
+    return 1
+  }
+  state_tmp="$(mktemp "$state_path.tmp.XXXXXXXX")" || return 1
+  if ! ( umask 077
+    printf 'RECOVERY_PROJECT=%q\n' "$RECOVERY_PROJECT"
+    printf 'RECOVERY_OVERRIDE=%q\n' "$RECOVERY_OVERRIDE"
+    printf 'RECOVERY_IMAGE_REF=%q\n' "$RECOVERY_IMAGE_REF"
+    printf 'RECOVERY_OVERRIDE_SHA=%q\n' "$RECOVERY_OVERRIDE_SHA"
+    printf 'RECOVERY_COMPOSE_FILES=%q\n' "$RECOVERY_COMPOSE_FILES"
+    printf 'RECOVERY_MIGRATION_STARTED=1\n'
+  ) > "$state_tmp"; then
+    rm -f "$state_tmp"
+    return 1
+  fi
+  chmod 600 "$state_tmp" && mv -f "$state_tmp" "$state_path"
+}
 load_upgrade_save() {
-  local save_record_path="${INSPECTFLOW_UPGRADE_SAVE_PATH_FILE:-$HOME/.inspectflow-upgrade-save-path}"
+  local save_record_path="${INSPECTFLOW_UPGRADE_SAVE_PATH_FILE:-}"
+  if [ -z "$save_record_path" ]; then
+    save_record_path="$HOME/.inspectflow-upgrade-save-path"
+  fi
+  INSPECTFLOW_UPGRADE_SAVE_PATH_FILE="$save_record_path"
+  export INSPECTFLOW_UPGRADE_SAVE_PATH_FILE
   if [ ! -r "$save_record_path" ]; then
     echo '找不到 4.2 SAVE 記錄，停止' >&2
     return 1
   fi
-  SAVE="$(sed -n '1p' "$save_record_path")"
+  SAVE="$(sed -n '1p' "$save_record_path")" || return 1
   if [ -z "$SAVE" ]; then
     echo '4.2 SAVE 記錄是空的，停止' >&2
     return 1
   fi
   save_verify "$SAVE" || { echo '4.2 SAVE checksum 驗證失敗' >&2; return 1; }
-  SAVED_BACKUP_NAME="$(saved_read "$SAVE/upgrade-backup-name")"
-  SAVED_BACKUP_VERSION="$(saved_read "$SAVE/upgrade-backup-version")"
-  SAVED_IMAGE_REF="$(saved_read "$SAVE/upgrade-image-ref")"
-  SAVED_BACKUP_ROOT="$(saved_read "$SAVE/upgrade-backup-root")"
+  SAVED_BACKUP_NAME="$(saved_read "$SAVE/upgrade-backup-name")" || return 1
+  SAVED_BACKUP_VERSION="$(saved_read "$SAVE/upgrade-backup-version")" || \
+    return 1
+  SAVED_IMAGE_REF="$(saved_read "$SAVE/upgrade-image-ref")" || return 1
+  SAVED_BACKUP_ROOT="$(saved_read "$SAVE/upgrade-backup-root")" || \
+    return 1
   case "$SAVED_BACKUP_ROOT" in
     /*) ;;
     *) echo '4.2 SAVE 備份根目錄無效，停止' >&2; return 1 ;;
@@ -134,8 +184,25 @@ load_upgrade_save() {
     echo 'SAVE 記錄與升級前備份 manifest 不符，停止還原' >&2
     return 1
   fi
+  return 0
 }
-persist_restore_compose_files() {
+set_env_key() {
+  local key="$1" value="$2"
+  if operator_run .env grep -q "^${key}=" .env; then
+    case "$(uname -s)" in
+      Darwin)
+        operator_run .env sed -i '' "s|^${key}=.*|${key}=${value}|" .env
+        ;;
+      *)
+        operator_run .env sed -i "s|^${key}=.*|${key}=${value}|" .env
+        ;;
+    esac
+  else
+    printf '%s=%s\n' "$key" "$value" | \
+      operator_run .env tee -a .env >/dev/null
+  fi
+}
+persist_compose_files() {
   local saved_compose_files compose_file_value overlay
   saved_compose_files="$(save_run "$SAVE/upgrade-compose-files" \
     awk -F '\t' '{ if (NR > 1) printf ":"; printf "%s", $1 }' \
@@ -147,26 +214,13 @@ persist_restore_compose_files() {
       *) compose_file_value="$compose_file_value:$overlay" ;;
     esac
   done
-  set_env_key() {
-    local key="$1" value="$2"
-    if operator_run .env grep -q "^${key}=" .env; then
-      case "$(uname -s)" in
-        Darwin)
-          operator_run .env sed -i '' "s|^${key}=.*|${key}=${value}|" .env
-          ;;
-        *)
-          operator_run .env sed -i "s|^${key}=.*|${key}=${value}|" .env
-          ;;
-      esac
-    else
-      printf '%s=%s\n' "$key" "$value" | \
-        operator_run .env tee -a .env >/dev/null
-    fi
-  }
-  set_env_key INSPECTFLOW_RESTORE_TARGET "$INSPECTFLOW_RESTORE_TARGET"
   set_env_key COMPOSE_FILE "$compose_file_value"
   COMPOSE_FILE="$compose_file_value"
   export COMPOSE_FILE
+}
+persist_restore_compose_files() {
+  set_env_key INSPECTFLOW_RESTORE_TARGET "$INSPECTFLOW_RESTORE_TARGET"
+  persist_compose_files "$@"
 }
 write_saved_image_override() {
   local image_override="$1" service
@@ -215,12 +269,18 @@ restore_saved_deployment_files() {
 }
 sync_image_ref() {
   local image_ref_tmp old_image_ref
-  image_ref_tmp="$(mktemp "$PWD/image-ref.txt.tmp.XXXXXXXX")"
+  if ! printf '%s\n' "${SAVED_IMAGE_REF:-}" | \
+    grep -Eq '^.+@sha256:[0-9a-f]{64}$'; then
+    echo 'SAVE image digest 無效；不更新 image-ref.txt' >&2
+    return 1
+  fi
+  image_ref_tmp="$(mktemp "$PWD/image-ref.txt.tmp.XXXXXXXX")" || return 1
   ( umask 077; printf '%s\n' "$SAVED_IMAGE_REF" > "$image_ref_tmp" )
   chmod 600 "$image_ref_tmp"
   if [ -e image-ref.txt ] || [ -L image-ref.txt ]; then
     if [ -L image-ref.txt ] || ! cmp -s "$image_ref_tmp" image-ref.txt; then
-      old_image_ref="$(mktemp "$PWD/image-ref.txt.previous.$(date -u +%Y%m%dT%H%M%SZ).XXXXXXXX")"
+      old_image_ref="$(mktemp \
+        "$PWD/image-ref.txt.previous.$(date -u +%Y%m%dT%H%M%SZ).XXXXXXXX")"
       mv -f image-ref.txt "$old_image_ref"
     fi
   fi
@@ -255,10 +315,25 @@ compose_base() {
   docker compose "${args[@]}" "$@"
 }
 original() { compose_base "$@"; }
-normal() { compose_base -f compose.restore-layout.yaml "$@"; }
+normal() {
+  local file_list="${COMPOSE_FILE:-}"
+  if [ -z "$file_list" ] && [ -r .env ]; then
+    file_list="$(sed -n 's/^COMPOSE_FILE=//p' .env | tail -n 1)"
+  fi
+  case ":$file_list:" in
+    *:compose.restore-layout.yaml:*) compose_base "$@" ;;
+    *)
+      if [ -n "${INSPECTFLOW_RESTORE_TARGET:-}" ] && \
+        [ "${RESTORE_STAGE:-}" != complete ]; then
+        compose_base -f compose.restore-layout.yaml "$@"
+      else
+        compose_base "$@"
+      fi
+      ;;
+  esac
+}
 maintenance() {
-  compose_base -f compose.restore-layout.yaml \
-    -f compose.restore-maintenance.yaml "$@"
+  normal -f compose.restore-maintenance.yaml "$@"
 }
 restore_marker_state() {
   local marker_data="${1:-$INSPECTFLOW_RESTORE_TARGET/data}"
@@ -275,4 +350,183 @@ except FileNotFoundError:
     print("absent")
 else:
     print("present")' "$marker_relative"
+}
+
+restore_state_path() {
+  local project_dir="${1:-$PWD}"
+  printf '%s/.inspectflow-restore-state.env\n' "$project_dir"
+}
+restore_state_write() {
+  local state_path="$1" state_tmp
+  if [ -L "$state_path" ]; then
+    echo '固定還原狀態不得是符號連結' >&2
+    return 1
+  fi
+  state_tmp="$(mktemp "${state_path}.tmp.XXXXXXXX")" || return 1
+  if ! (
+    umask 077
+    printf 'RESTORE_SELECTION_FORMAT=%q\n' 1
+    printf 'RESTORE_PURPOSE=%q\n' "${RESTORE_PURPOSE:-}"
+    printf 'RESTORE_STAGE=%q\n' "${RESTORE_STAGE:-selected}"
+    printf 'RESTORE_ACTIVE=%q\n' "${RESTORE_ACTIVE:-0}"
+    printf 'INSPECTFLOW_RESTORE_TARGET=%q\n' \
+      "${INSPECTFLOW_RESTORE_TARGET:-}"
+    printf 'INSPECTFLOW_RESTORE_TEMP=%q\n' "${INSPECTFLOW_RESTORE_TEMP:-}"
+    printf 'INSPECTFLOW_RESTORE_BACKUPS=%q\n' \
+      "${INSPECTFLOW_RESTORE_BACKUPS:-}"
+    printf 'INSPECTFLOW_UPGRADE_SAVE_PATH_FILE=%q\n' \
+      "${INSPECTFLOW_UPGRADE_SAVE_PATH_FILE:-}"
+    printf 'INSPECTFLOW_UPGRADE_TARGET_IMAGE_REF=%q\n' \
+      "${INSPECTFLOW_UPGRADE_TARGET_IMAGE_REF:-}"
+    printf 'SAVE=%q\n' "${SAVE:-}"
+    printf 'SAVED_IMAGE_REF=%q\n' "${SAVED_IMAGE_REF:-}"
+    printf 'NAME=%q\n' "${NAME:-}"
+    printf 'BACKUP_DIR=%q\n' "${BACKUP_DIR:-}"
+    printf 'BACKUP_VERSION=%q\n' "${BACKUP_VERSION:-}"
+    printf 'BACKUP_CREATED_AT=%q\n' "${BACKUP_CREATED_AT:-}"
+    printf 'RESTORE_ALLOW=%q\n' "${RESTORE_ALLOW:-}"
+    printf 'INSPECTFLOW_RESTORE_TOOL_IMAGE=%q\n' \
+      "${INSPECTFLOW_RESTORE_TOOL_IMAGE:-}"
+  ) > "$state_tmp"; then
+    rm -f "$state_tmp"
+    return 1
+  fi
+  if ! chmod 600 "$state_tmp" || ! mv -f "$state_tmp" "$state_path"; then
+    rm -f "$state_tmp"
+    echo '無法原子保存還原選擇狀態' >&2
+    return 1
+  fi
+  return 0
+}
+restore_state_load() {
+  local state_path="${1:-$(restore_state_path)}"
+  local state_save state_image state_name state_version state_created
+  if [ ! -f "$state_path" ] || [ -L "$state_path" ] || \
+    [ ! -r "$state_path" ]; then
+    echo '固定名稱的還原狀態不存在或不可讀，停止' >&2
+    return 1
+  fi
+  if ! . "$state_path"; then
+    echo '還原狀態無法載入，停止' >&2
+    return 1
+  fi
+  if [ "${RESTORE_SELECTION_FORMAT:-}" != 1 ] || \
+    [ -z "${INSPECTFLOW_RESTORE_TARGET:-}" ] || \
+    [ -z "${INSPECTFLOW_RESTORE_TEMP:-}" ] || \
+    [ -z "${INSPECTFLOW_RESTORE_BACKUPS:-}" ] || \
+    [ -z "${NAME:-}" ] || [ -z "${BACKUP_DIR:-}" ] || \
+    [ -z "${INSPECTFLOW_RESTORE_TOOL_IMAGE:-}" ]; then
+    echo '還原狀態缺少必要欄位，停止' >&2
+    return 1
+  fi
+  case "${RESTORE_PURPOSE:-}" in
+    upgrade-return|upgrade-copy|other) ;;
+    *) echo '還原狀態的用途無效，停止' >&2; return 1 ;;
+  esac
+  case "${RESTORE_STAGE:-}" in
+    selected|down|confirming|complete) ;;
+    *) echo '還原狀態階段無效，停止' >&2; return 1 ;;
+  esac
+  case "${RESTORE_ACTIVE:-0}" in
+    0|1) ;;
+    *) echo '還原 target 啟用狀態無效，停止' >&2; return 1 ;;
+  esac
+  case "$INSPECTFLOW_RESTORE_TARGET" in
+    /*) ;;
+    *) echo '還原 target 不是絕對路徑，停止' >&2; return 1 ;;
+  esac
+  case "$INSPECTFLOW_RESTORE_TEMP:$INSPECTFLOW_RESTORE_BACKUPS" in
+    /*:/*) ;;
+    *) echo '還原 temp 或備份根目錄路徑無效，停止' >&2; return 1 ;;
+  esac
+  if [ -L "$INSPECTFLOW_RESTORE_TARGET" ] || \
+    [ -L "$INSPECTFLOW_RESTORE_TARGET/data" ] || \
+    [ -L "$INSPECTFLOW_RESTORE_TARGET/uploads" ] || \
+    [ ! -d "$INSPECTFLOW_RESTORE_TARGET/data" ] || \
+    [ ! -d "$INSPECTFLOW_RESTORE_TARGET/uploads" ] || \
+    [ -L "$INSPECTFLOW_RESTORE_TEMP" ] || \
+    [ ! -d "$INSPECTFLOW_RESTORE_TEMP" ]; then
+    echo '還原 target 或 temp 路徑不符合預期，停止' >&2
+    return 1
+  fi
+  if ! printf '%s\n' "$NAME" | \
+    grep -Eq '^inspectflow-backup-[0-9]{8}T[0-9]{6}Z(-keep)?$'; then
+    echo '還原狀態的備份名稱無效，停止' >&2
+    return 1
+  fi
+  if [ "$BACKUP_DIR" != "$INSPECTFLOW_RESTORE_BACKUPS/$NAME" ]; then
+    echo '還原狀態的備份路徑與名稱不符，停止' >&2
+    return 1
+  fi
+  if ! printf '%s\n' "$INSPECTFLOW_RESTORE_TOOL_IMAGE" | \
+    grep -Eq '^.+@sha256:[0-9a-f]{64}$'; then
+    echo '還原狀態的工具 image digest 無效，停止' >&2
+    return 1
+  fi
+  case "${RESTORE_ALLOW:-}" in
+    ''|--allow-upgrade) ;;
+    *) echo '還原狀態的升級許可旗標無效，停止' >&2; return 1 ;;
+  esac
+  if [ "$RESTORE_PURPOSE" != other ]; then
+    state_save="$SAVE"
+    state_image="$SAVED_IMAGE_REF"
+    state_name="$NAME"
+    state_version="$BACKUP_VERSION"
+    state_created="$BACKUP_CREATED_AT"
+    if ! load_upgrade_save; then
+      echo '無法驗證升級前 SAVE，停止' >&2
+      return 1
+    fi
+    if [ "$state_save" != "$SAVE" ] || \
+      [ "$state_name" != "$SAVED_BACKUP_NAME" ] || \
+      [ "$state_image" != "$SAVED_IMAGE_REF" ] || \
+      [ "$state_version" != "$SAVED_BACKUP_VERSION" ] || \
+      [ "$state_created" != "$SAVED_BACKUP_CREATED_AT" ]; then
+      echo '固定狀態與升級前 SAVE 不符，停止' >&2
+      return 1
+    fi
+    if [ "$RESTORE_PURPOSE" = upgrade-copy ] && \
+      [ "$INSPECTFLOW_UPGRADE_TARGET_IMAGE_REF" != \
+        "$INSPECTFLOW_RESTORE_TOOL_IMAGE" ]; then
+      echo 'upgrade-copy 目標與還原工具 image 不符，停止' >&2
+      return 1
+    fi
+  fi
+  return 0
+}
+restore_state_require_empty_target() {
+  # CHECK_ONLY 會在新資料目錄留下唯一的零位元活動鎖。
+  local path found marker allow_lock
+  for path in "$INSPECTFLOW_RESTORE_TARGET/data" \
+    "$INSPECTFLOW_RESTORE_TARGET/uploads"; do
+    allow_lock=no
+    if [ "$path" = "$INSPECTFLOW_RESTORE_TARGET/data" ]; then
+      allow_lock=yes
+    fi
+    marker="$path/.restore-active.lock"
+    if [ "$allow_lock" = yes ]; then
+      found="$(find "$path" -mindepth 1 -maxdepth 1 \
+        ! -name .restore-active.lock -print -quit)" || {
+        echo '無法檢查新 target 內容，停止' >&2
+        return 1
+      }
+    else
+      found="$(find "$path" -mindepth 1 -maxdepth 1 -print -quit)" || {
+        echo '無法檢查新 target 內容，停止' >&2
+        return 1
+      }
+    fi
+    if [ -n "$found" ]; then
+      echo 'target 已有內容；勿重複還原，保留舊 target 並明確選 new' >&2
+      return 1
+    fi
+    if [ "$allow_lock" = yes ] && \
+      { [ -e "$marker" ] || [ -L "$marker" ]; }; then
+      if [ ! -f "$marker" ] || [ -L "$marker" ] || [ -s "$marker" ]; then
+        echo 'target 的還原活動鎖不符合預期，停止' >&2
+        return 1
+      fi
+    fi
+  done
+  return 0
 }

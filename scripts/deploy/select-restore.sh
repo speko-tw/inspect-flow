@@ -1,8 +1,281 @@
+#!/usr/bin/env bash
 set -euo pipefail
-source ./restore-functions.sh
-# 兩個 mktemp 都建立全新目錄；target 底下再建空的 data、uploads。
-export INSPECTFLOW_RESTORE_TARGET="$(mktemp -d "$PWD/restore-target.XXXXXXXX")"
-export INSPECTFLOW_RESTORE_TEMP="$(mktemp -d "$PWD/restore-tmp.XXXXXXXX")"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+source "$SCRIPT_DIR/restore-functions.sh"
+
+PROJECT_DIR="$PWD"
+MODE=
+RESTORE_PURPOSE_DEFAULT=
+RESTORE_TOOL_IMAGE_OVERRIDE=
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --project-dir)
+      [ "$#" -ge 2 ] || { echo '缺少部署目錄' >&2; exit 2; }
+      PROJECT_DIR="$2"
+      shift 2
+      ;;
+    --new)
+      [ -z "$MODE" ] || { echo 'new/reuse 只能擇一' >&2; exit 2; }
+      MODE=new
+      shift
+      ;;
+    --reuse)
+      [ -z "$MODE" ] || { echo 'new/reuse 只能擇一' >&2; exit 2; }
+      MODE=reuse
+      shift
+      ;;
+    --upgrade-copy|--upgrade-return)
+      [ "$#" -ge 2 ] || { echo '缺少完整 image digest' >&2; exit 2; }
+      [ -z "$RESTORE_PURPOSE_DEFAULT" ] || {
+        echo '升級用途只能指定一種' >&2; exit 2;
+      }
+      RESTORE_PURPOSE_DEFAULT="${1#--}"
+      RESTORE_TOOL_IMAGE_OVERRIDE="$2"
+      shift 2
+      ;;
+    --help)
+      printf '用法：bash %s [--project-dir DIR] [--new|--reuse]\n' \
+        "${0##*/}"
+      printf '  --upgrade-copy FULL_REF | --upgrade-return FULL_REF\n'
+      exit 0
+      ;;
+    *) echo '參數無效' >&2; exit 2 ;;
+  esac
+done
+if [ -n "$RESTORE_PURPOSE_DEFAULT" ] && [ "$MODE" = reuse ]; then
+  echo '升級用途只能搭配 new' >&2
+  exit 2
+fi
+cd "$PROJECT_DIR"
+PROJECT_DIR="$PWD"
+STATE_PATH="$(restore_state_path "$PROJECT_DIR")"
+if [ -e "$STATE_PATH" ] || [ -L "$STATE_PATH" ]; then
+  if [ -z "$MODE" ]; then
+    printf '固定狀態已存在：沿用 reuse，或保留舊 target\n'
+    printf '並建立 new？[reuse/new] '
+    IFS= read -r MODE
+  fi
+else
+  [ "$MODE" != reuse ] || {
+    echo '沒有可沿用的固定狀態' >&2
+    exit 1
+  }
+  MODE=new
+fi
+case "$MODE" in
+  new|reuse) ;;
+  *) echo '請明確選 reuse 或 new' >&2; exit 2 ;;
+esac
+if [ -n "$RESTORE_PURPOSE_DEFAULT" ]; then
+  load_upgrade_save
+fi
+
+write_layout_file() {
+  local target="$1" content="$2" temp
+  temp="$(mktemp "$PROJECT_DIR/.restore-layout.XXXXXXXX")" || return 1
+  printf '%s\n' "$content" > "$temp" || { rm -f "$temp"; return 1; }
+  chmod 600 "$temp" || { rm -f "$temp"; return 1; }
+  if [ -e "$target" ] || [ -L "$target" ]; then
+    if [ -L "$target" ] || ! cmp -s "$temp" "$target"; then
+      rm -f "$temp"
+      echo "Compose 維護檔與腳本預期不同：$target" >&2
+      return 1
+    fi
+    rm -f "$temp"
+  else
+    mv -f "$temp" "$target" || { rm -f "$temp"; return 1; }
+  fi
+}
+write_restore_layout() {
+  local layout maintenance_yaml
+  layout="$(
+    printf '%s\n' \
+      '# compose.restore-layout.yaml: persistent data and upload target' \
+      'services:' '  migrate:' '    volumes:'
+    printf '      - "%s%s"\n' \
+      '${INSPECTFLOW_RESTORE_TARGET:?設定新target}/data:/data' \
+      '${INSPECTFLOW_SELINUX:-}'
+    printf '%s\n' '  initialize:' '    volumes:'
+    printf '      - "%s%s"\n' \
+      '${INSPECTFLOW_RESTORE_TARGET:?設定新target}/data:/data' \
+      '${INSPECTFLOW_SELINUX:-}'
+    printf '%s\n' '  app:' '    volumes:'
+    printf '      - "%s%s"\n' \
+      '${INSPECTFLOW_RESTORE_TARGET:?設定新target}/data:/data' \
+      '${INSPECTFLOW_SELINUX:-}'
+    printf '      - "%s%s"\n' \
+      '${INSPECTFLOW_RESTORE_TARGET:?設定新target}/uploads:/uploads' \
+      '${INSPECTFLOW_SELINUX:-}'
+  )"
+  maintenance_yaml='# offline restore container only
+services:
+  app:
+    image: "${INSPECTFLOW_RESTORE_TOOL_IMAGE:?設定工具image完整digest}"
+    user: "0:0"
+    pid: host
+    cap_add:
+      - SYS_PTRACE
+      - DAC_OVERRIDE
+      - CHOWN
+      - FOWNER
+    security_opt:
+      - apparmor=unconfined
+      - label=disable
+    environment:
+      TMPDIR: /restore-tmp
+    volumes:
+      - "${INSPECTFLOW_RESTORE_TARGET:?設定新target}:/restore-target"
+      - "${INSPECTFLOW_RESTORE_TEMP:?設定專用temp}:/restore-tmp"
+      - "${INSPECTFLOW_RESTORE_BACKUPS:?設定備份根目錄}:/backups:ro"'
+  write_layout_file "$PROJECT_DIR/compose.restore-layout.yaml" "$layout" || \
+    return 1
+  write_layout_file "$PROJECT_DIR/compose.restore-maintenance.yaml" \
+    "$maintenance_yaml"
+}
+restore_cli() {
+  local confirm="${1:-}"
+  local -a args=()
+  args=(--backup "/backups/$NAME"
+    --current-image-ref "$INSPECTFLOW_RESTORE_TOOL_IMAGE"
+    --database /restore-target/data/inspectflow.db
+    --uploads /restore-target/uploads
+    --runtime-owner 999:999 --record-dir /restore-tmp/records)
+  [ -z "$RESTORE_ALLOW" ] || args+=("$RESTORE_ALLOW")
+  [ "$confirm" != confirm ] || args+=(--confirm)
+  maintenance run --rm --no-deps -T app python -m app.cli.restore \
+    "${args[@]}"
+}
+restore_selected() {
+  local marker_state original_image_id original_image_ref
+  restore_state_load "$STATE_PATH"
+  export INSPECTFLOW_RESTORE_TARGET INSPECTFLOW_RESTORE_TEMP
+  export INSPECTFLOW_RESTORE_BACKUPS INSPECTFLOW_RESTORE_TOOL_IMAGE
+  export INSPECTFLOW_SELINUX RESTORE_ALLOW
+  write_restore_layout
+  if [ "$RESTORE_STAGE" = complete ]; then
+    echo '這份備份已完成還原；沿用既有 target，不重跑。'
+    return 0
+  fi
+  if [ "$RESTORE_STAGE" = selected ]; then
+    restore_state_require_empty_target
+    marker_state="$(restore_marker_state)"
+    [ "$marker_state" = absent ] || {
+      echo 'target 有未完成的還原標記；停止並保留 target' >&2
+      return 1
+    }
+    echo '執行唯讀檢查；通過後才開始還原。'
+    restore_cli
+    if [ "$RESTORE_PURPOSE" = other ]; then
+      original_image_id="$(original images -q app)"
+      if [ -n "$original_image_id" ]; then
+        original_image_ref="$(docker image inspect "$original_image_id" \
+          --format '{{index .RepoDigests 0}}')"
+        if printf '%s\n' "$original_image_ref" | \
+          grep -Eq '^.+@sha256:[0-9a-f]{64}$'; then
+          printf '%s\n' "$original_image_ref" \
+            > "$INSPECTFLOW_RESTORE_TEMP/original-image-ref.txt"
+          chmod 600 "$INSPECTFLOW_RESTORE_TEMP/original-image-ref.txt"
+        else
+          echo '目前 image 沒有 RepoDigest；other 無快速回退記錄。' >&2
+        fi
+      else
+        echo '沒有執行中的原 app；other 無原 image 回退記錄' >&2
+      fi
+    else
+      if [ -f image-ref.txt ]; then
+        if [ "$(cat image-ref.txt)" != "$SAVED_IMAGE_REF" ]; then
+          echo 'image-ref.txt 與升級前 SAVE 不符，停止' >&2
+          return 1
+        fi
+        cp image-ref.txt "$INSPECTFLOW_RESTORE_TEMP/original-image-ref.txt"
+      else
+        printf '%s\n' "$SAVED_IMAGE_REF" \
+          > "$INSPECTFLOW_RESTORE_TEMP/original-image-ref.txt"
+      fi
+      chmod 600 "$INSPECTFLOW_RESTORE_TEMP/original-image-ref.txt"
+    fi
+    original down
+    RESTORE_STAGE=down
+    restore_state_write "$STATE_PATH"
+  fi
+  if [ "$RESTORE_STAGE" = down ]; then
+    maintenance run --rm --no-deps -T app python - <<'PY'
+import os
+import stat
+
+
+# CHECK_ONLY 會留下活動鎖；只允許此檔，其他內容仍視為非空目錄。
+def require_empty_or_check_lock(directory_fd, allow_check_lock):
+    entries = os.listdir(directory_fd)
+    if not entries:
+        return
+    lock_name = '.restore-active.lock'
+    if not allow_check_lock or entries != [lock_name]:
+        raise SystemExit('target非新空目錄，停止；不得chown既有data')
+    try:
+        lock_fd = os.open(
+            lock_name,
+            os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK,
+            dir_fd=directory_fd,
+        )
+    except OSError as exc:
+        raise SystemExit(
+            'target 的還原活動鎖不符合預期，停止'
+        ) from exc
+    try:
+        info = os.fstat(lock_fd)
+        if (
+            not stat.S_ISREG(info.st_mode)
+            or info.st_nlink != 1
+            or info.st_size != 0
+        ):
+            raise SystemExit(
+                'target 的還原活動鎖不符合預期，停止'
+            )
+    finally:
+        os.close(lock_fd)
+
+parent = os.open(
+    '/restore-target', os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+)
+try:
+    for name in ('data', 'uploads'):
+        fd = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW,
+                     dir_fd=parent)
+        try:
+            require_empty_or_check_lock(fd, name == 'data')
+            os.fchmod(fd, 0o700)
+            os.fchown(fd, 999, 999)
+        finally:
+            os.close(fd)
+finally:
+    os.close(parent)
+PY
+    marker_state="$(restore_marker_state)"
+    [ "$marker_state" = absent ] || {
+      echo 'target 有未完成的還原標記；停止並保留 target' >&2
+      return 1
+    }
+    RESTORE_STAGE=confirming
+    restore_state_write "$STATE_PATH"
+  fi
+  echo '執行確認還原；中斷後以 --reuse 重入同一 state。'
+  restore_cli confirm
+  RESTORE_STAGE=complete
+  restore_state_write "$STATE_PATH"
+  printf '還原完成；target 保留在 %s。\n' \
+    "$INSPECTFLOW_RESTORE_TARGET"
+}
+if [ "$MODE" = reuse ]; then
+  restore_state_load "$STATE_PATH"
+  restore_selected
+  exit $?
+fi
+
+select_new() {
+  export INSPECTFLOW_RESTORE_TARGET="$(mktemp -d \
+    "$PWD/restore-target.XXXXXXXX")"
+  export INSPECTFLOW_RESTORE_TEMP="$(mktemp -d "$PWD/restore-tmp.XXXXXXXX")"
 : "${INSPECTFLOW_RESTORE_BACKUPS:?先設定實際線上備份根目錄}"
 printf '可用備份（含 -keep；逐筆顯示時間與版本）：\n'
 BACKUP_CANDIDATES="$(backup_run find "$INSPECTFLOW_RESTORE_BACKUPS" \
@@ -27,19 +300,25 @@ done <<EOF
 $BACKUP_CANDIDATES
 EOF
 # 正式複本切換沿用原 Compose 專案識別，不改名。
-# 另資料夾演練只在該資料夾的 .env 設唯一 COMPOSE_PROJECT_NAME，所有函式沿用同值。
-# -p 不會隔離固定名稱的 named volume；啟動前載入 restore-layout 並確認
+# 另資料夾演練只在該資料夾設唯一 COMPOSE_PROJECT_NAME。
+# -p 不會隔離固定 named volume；啟動前載入 layout 並確認
 # config 的 /data 與 /uploads 都指向新 target，否則停止。
 mkdir "$INSPECTFLOW_RESTORE_TARGET/data" "$INSPECTFLOW_RESTORE_TARGET/uploads"
 # 三個用途互斥；只有兩種升級用途會讀 SAVE。
-printf '還原用途（upgrade-return / upgrade-copy / other）：'
-IFS= read -r RESTORE_PURPOSE
+if [ -n "$RESTORE_PURPOSE_DEFAULT" ]; then
+  RESTORE_PURPOSE="$RESTORE_PURPOSE_DEFAULT"
+else
+  printf '還原用途（upgrade-return / upgrade-copy / other）：'
+  IFS= read -r RESTORE_PURPOSE
+fi
 case "$RESTORE_PURPOSE" in
   upgrade-return|upgrade-copy)
     load_upgrade_save
     NAME="$SAVED_BACKUP_NAME"
-    printf '升級前備份：%s\n備份時間（UTC）：%s\n備份版本：v%s\n' \
-      "$NAME" "$SAVED_BACKUP_CREATED_AT" "$SAVED_BACKUP_VERSION"
+    printf '升級前備份：%s\n備份時間（UTC）：%s\n' \
+      "$NAME" "$SAVED_BACKUP_CREATED_AT"
+    printf '備份版本：v%s\n' \
+      "$SAVED_BACKUP_VERSION"
     printf '請再次輸入完整 NAME：'
     IFS= read -r CONFIRM_NAME
     if [ "$CONFIRM_NAME" != "$NAME" ]; then
@@ -48,7 +327,7 @@ case "$RESTORE_PURPOSE" in
     fi
     ;;
   other)
-    printf '請從上表手動輸入要還原的完整 NAME（不會自動選最新）：'
+    printf '請從上表手動輸入完整 NAME（不自動選最新）：'
     IFS= read -r NAME
     ;;
   *) echo '還原用途無效，停止' >&2; exit 1 ;;
@@ -126,6 +405,9 @@ if [ "$RESTORE_PURPOSE" = 'other' ]; then
     docker pull "$INSPECTFLOW_RESTORE_TOOL_IMAGE"
   fi
 elif [ "$RESTORE_PURPOSE" = 'upgrade-copy' ]; then
+  if [ -n "$RESTORE_TOOL_IMAGE_OVERRIDE" ]; then
+    INSPECTFLOW_UPGRADE_TARGET_IMAGE_REF="$RESTORE_TOOL_IMAGE_OVERRIDE"
+  fi
   INSPECTFLOW_RESTORE_TOOL_IMAGE="${INSPECTFLOW_UPGRADE_TARGET_IMAGE_REF:-}"
   if ! printf '%s\n' "$INSPECTFLOW_RESTORE_TOOL_IMAGE" | \
     grep -Eq '^.+@sha256:[0-9a-f]{64}$'; then
@@ -137,8 +419,11 @@ elif [ "$RESTORE_PURPOSE" = 'upgrade-copy' ]; then
   fi
 elif [ "$RESTORE_PURPOSE" = 'upgrade-return' ]; then
   if version_needs_new_tool "$BACKUP_VERSION"; then
-    printf '請輸入可用的新版本還原工具 image 完整 digest：'
-    IFS= read -r INSPECTFLOW_RESTORE_TOOL_IMAGE
+    INSPECTFLOW_RESTORE_TOOL_IMAGE="$RESTORE_TOOL_IMAGE_OVERRIDE"
+    if [ -z "$INSPECTFLOW_RESTORE_TOOL_IMAGE" ]; then
+      printf '請輸入可用的新版本還原工具 image 完整 digest：'
+      IFS= read -r INSPECTFLOW_RESTORE_TOOL_IMAGE
+    fi
     if ! printf '%s\n' "$INSPECTFLOW_RESTORE_TOOL_IMAGE" | \
       grep -Eq '^.+@sha256:[0-9a-f]{64}$'; then
       echo '工具 image 必須使用完整 sha256 digest reference，停止' >&2
@@ -178,26 +463,10 @@ if ! docker image inspect "$INSPECTFLOW_RESTORE_TOOL_IMAGE" \
   docker pull "$INSPECTFLOW_RESTORE_TOOL_IMAGE"
 fi
 export INSPECTFLOW_RESTORE_TOOL_IMAGE RESTORE_ALLOW
-RESTORE_STATE="$INSPECTFLOW_RESTORE_TEMP/restore-selection.env"
-{
-  printf 'export INSPECTFLOW_RESTORE_TARGET=%q\n' "$INSPECTFLOW_RESTORE_TARGET"
-  printf 'export INSPECTFLOW_RESTORE_TEMP=%q\n' "$INSPECTFLOW_RESTORE_TEMP"
-  printf 'export INSPECTFLOW_RESTORE_BACKUPS=%q\n' "$INSPECTFLOW_RESTORE_BACKUPS"
-  printf 'export SAVE=%q\n' "${SAVE:-}"
-  printf 'export SAVE_RECORD_PATH=%q\n' "${SAVE_RECORD_PATH:-}"
-  printf 'export SAVED_IMAGE_REF=%q\n' "${SAVED_IMAGE_REF:-}"
-  printf 'export NAME=%q\n' "$NAME"
-  printf 'export BACKUP_DIR=%q\n' "$BACKUP_DIR"
-  printf 'export BACKUP_VERSION=%q\n' "$BACKUP_VERSION"
-  printf 'export BACKUP_CREATED_AT=%q\n' "$BACKUP_CREATED_AT"
-  printf 'export RESTORE_PURPOSE=%q\n' "$RESTORE_PURPOSE"
-  printf 'export RESTORE_ALLOW=%q\n' "$RESTORE_ALLOW"
-  printf 'export INSPECTFLOW_RESTORE_TOOL_IMAGE=%q\n' \
-    "$INSPECTFLOW_RESTORE_TOOL_IMAGE"
-  if [ "$RESTORE_PURPOSE" = 'upgrade-copy' ]; then
-    printf 'export INSPECTFLOW_UPGRADE_TARGET_IMAGE_REF=%q\n' \
-      "$INSPECTFLOW_RESTORE_TOOL_IMAGE"
-  fi
-} > "$RESTORE_STATE"
-chmod 600 "$RESTORE_STATE"
-printf '選擇已保存；在原維護 shell 執行：source %q\n' "$RESTORE_STATE"
+RESTORE_STAGE=selected
+  RESTORE_STATE_PATH="$STATE_PATH"
+  restore_state_write "$RESTORE_STATE_PATH"
+  printf '選擇已保存：%s\n' "$RESTORE_STATE_PATH"
+}
+select_new
+restore_selected
