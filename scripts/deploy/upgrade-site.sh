@@ -117,7 +117,8 @@ verify_original_layout() {
     echo '升級 override 改變原部署的資料 mount，停止' >&2
     return 1
   }
-  configured_image="$(compose_base -f "$overlay" config --format json | jq -er \
+  configured_image="$(
+    compose_base -f "$overlay" config --format json | jq -er \
       '[.services.app.image, .services.migrate.image,
        .services.initialize.image] | unique |
        if length == 1 then .[0] else error("服務 image 不一致") end')"

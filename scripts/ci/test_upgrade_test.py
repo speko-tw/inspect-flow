@@ -2,6 +2,7 @@
 
 import contextlib
 import copy
+import hashlib
 import io
 import json
 import runpy
@@ -12,6 +13,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from upgrade_test import (
+    DEPLOY_SCRIPT_NAMES,
     GATED_REVISION,
     STARTUP_ROW_TABLE,
     Runner,
@@ -22,6 +24,7 @@ from upgrade_test import (
     needs_gate,
     previous_tag,
     require_baseline,
+    verify_saved_deploy_scripts,
 )
 
 
@@ -130,6 +133,149 @@ class UpgradeTests(unittest.TestCase):
             ):
                 with self.assertRaisesRegex(RuntimeError, "image 不符"):
                     runner.verify_running_image(config)
+            with contextlib.redirect_stdout(io.StringIO()):
+                runner.finish("PASS")
+
+    def make_saved_deploy_fixture(self, directory: Path):
+        source = directory / "source"
+        save = directory / "save"
+        scripts = save / "scripts/deploy"
+        source.mkdir()
+        scripts.mkdir(parents=True)
+        entries = []
+        for name in DEPLOY_SCRIPT_NAMES:
+            content = f"synthetic {name}\n".encode()
+            (source / name).write_bytes(content)
+            saved = scripts / name
+            saved.write_bytes(content)
+            saved.chmod(0o600)
+            entries.append(
+                f"{hashlib.sha256(content).hexdigest()}  scripts/deploy/{name}"
+            )
+        (save / "SHA256SUMS").write_text("\n".join(entries) + "\n")
+        return source, save, entries
+
+    def test_saved_deploy_scripts_require_one_manifest_entry_each(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source, save, entries = self.make_saved_deploy_fixture(
+                Path(directory)
+            )
+            verify_saved_deploy_scripts(save, source)
+            (save / "SHA256SUMS").write_text("\n".join(entries[:-1]) + "\n")
+            with self.assertRaisesRegex(RuntimeError, "恰有一筆"):
+                verify_saved_deploy_scripts(save, source)
+
+    def test_saved_deploy_scripts_reject_duplicate_manifest_entry(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source, save, entries = self.make_saved_deploy_fixture(
+                Path(directory)
+            )
+            entries.append(entries[0])
+            (save / "SHA256SUMS").write_text("\n".join(entries) + "\n")
+            with self.assertRaisesRegex(RuntimeError, "恰有一筆"):
+                verify_saved_deploy_scripts(save, source)
+
+    def test_saved_deploy_scripts_match_source_bytes(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source, save, _ = self.make_saved_deploy_fixture(Path(directory))
+            saved = save / "scripts/deploy" / DEPLOY_SCRIPT_NAMES[0]
+            saved.write_text("changed but manifest will match")
+            saved.chmod(0o600)
+            digest = hashlib.sha256(saved.read_bytes()).hexdigest()
+            manifest = save / "SHA256SUMS"
+            lines = manifest.read_text().splitlines()
+            lines[0] = f"{digest}  scripts/deploy/{saved.name}"
+            manifest.write_text("\n".join(lines) + "\n")
+            with self.assertRaisesRegex(RuntimeError, "來源 bytes 不同"):
+                verify_saved_deploy_scripts(save, source)
+
+    def test_aux_container_registers_id_only_after_run_succeeds(self):
+        with tempfile.TemporaryDirectory() as directory:
+            runner = Runner(Path(directory))
+            container_id = "a" * 64
+
+            def create_container(args, **kwargs):
+                if args[1] == "run":
+                    cidfile = Path(args[args.index("--cidfile") + 1])
+                    cidfile.write_text(container_id + "\n")
+                    return subprocess.CompletedProcess(args, 0, "", "")
+                return subprocess.CompletedProcess(
+                    args, 0, "/synthetic-owned|synthetic-prefix\n", ""
+                )
+
+            runner.project = "synthetic-prefix"
+            with patch.object(runner, "run", side_effect=create_container):
+                runner.start_aux_container("synthetic-owned", ["image"])
+            self.assertEqual(runner.aux_containers, [container_id])
+            with (
+                patch.object(runner, "run") as execute,
+                contextlib.redirect_stdout(io.StringIO()),
+            ):
+                runner.finish("PASS")
+            execute.assert_called_once_with(
+                ["docker", "rm", "--force", container_id]
+            )
+
+    def test_aux_container_name_collision_never_registers_name_for_cleanup(
+        self,
+    ):
+        with tempfile.TemporaryDirectory() as directory:
+            runner = Runner(Path(directory))
+            with (
+                patch.object(
+                    runner, "run", side_effect=RuntimeError("name collision")
+                ),
+                self.assertRaisesRegex(RuntimeError, "name collision"),
+            ):
+                runner.start_aux_container("other-owner", ["image"])
+            self.assertEqual(runner.aux_containers, [])
+
+    def test_partial_aux_create_registers_only_verified_cid(self):
+        with tempfile.TemporaryDirectory() as directory:
+            runner = Runner(Path(directory))
+            runner.project = "synthetic-prefix"
+            container_id = "b" * 64
+
+            def create_then_fail(args, **kwargs):
+                if args[1] == "run":
+                    cidfile = Path(args[args.index("--cidfile") + 1])
+                    cidfile.write_text(container_id + "\n")
+                    raise RuntimeError("synthetic post-create failure")
+                return subprocess.CompletedProcess(
+                    args, 0, "/synthetic-owned|synthetic-prefix\n", ""
+                )
+
+            with (
+                patch.object(runner, "run", side_effect=create_then_fail),
+                self.assertRaisesRegex(
+                    RuntimeError, "synthetic post-create failure"
+                ),
+            ):
+                runner.start_aux_container("synthetic-owned", ["image"])
+            self.assertEqual(runner.aux_containers, [container_id])
+            with (
+                patch.object(runner, "run") as execute,
+                contextlib.redirect_stdout(io.StringIO()),
+            ):
+                runner.finish("PASS")
+            execute.assert_called_once_with(
+                ["docker", "rm", "--force", container_id]
+            )
+
+    def test_partial_aux_create_ignores_unverified_cid(self):
+        with tempfile.TemporaryDirectory() as directory:
+            runner = Runner(Path(directory))
+            cidfile = runner.temp / "unowned.cid"
+            cidfile.write_text("c" * 64 + "\n")
+            with patch.object(
+                runner,
+                "run",
+                return_value=subprocess.CompletedProcess(
+                    [], 0, "/other-container|other-project\n", ""
+                ),
+            ):
+                runner.register_partial_aux_container("ours", cidfile)
+            self.assertEqual(runner.aux_containers, [])
             with contextlib.redirect_stdout(io.StringIO()):
                 runner.finish("PASS")
 
@@ -607,10 +753,22 @@ class UpgradeTests(unittest.TestCase):
                     patch("upgrade_test.subprocess.run") as execute,
                 ):
                     execute.return_value = subprocess.CompletedProcess(
-                        [], 0, '{"volumes":{},"services":{}}', ""
+                        [],
+                        0,
+                        '{"volumes":{},"services":{"app":{"volumes":[]}}}',
+                        "",
                     )
-                    runner.config(Path(directory), "DEMO", "DEMO")
+                    config_path = runner.config(
+                        Path(directory), "DEMO", "DEMO"
+                    )
                     self.assertEqual(execute.call_args.kwargs["timeout"], 2)
+                    config = json.loads(config_path.read_text())
+                    backups = [
+                        mount
+                        for mount in config["services"]["app"]["volumes"]
+                        if mount["target"] == "/backups"
+                    ]
+                    self.assertEqual(len(backups), 1)
                     response = contextlib.nullcontext(
                         io.StringIO('{"version":"DEMO","commit":"abc1234"}')
                     )
@@ -625,6 +783,110 @@ class UpgradeTests(unittest.TestCase):
             finally:
                 with contextlib.redirect_stdout(io.StringIO()):
                     runner.finish("PASS")
+
+    def test_host_ready_waits_for_published_port_health(self):
+        with tempfile.TemporaryDirectory() as directory:
+            runner = Runner(Path(directory), host_port=18445)
+            response = type("Response", (), {"status": 200})()
+            with (
+                patch("upgrade_test.time.sleep"),
+                patch(
+                    "upgrade_test.urllib.request.urlopen",
+                    side_effect=[
+                        ConnectionRefusedError(),
+                        contextlib.nullcontext(response),
+                    ],
+                ) as request,
+            ):
+                base_url = "http://127.0.0.1:18445"
+                runner.wait_host_ready(base_url)
+            self.assertEqual(request.call_count, 2)
+            self.assertEqual(
+                [call.args[0] for call in request.call_args_list],
+                [f"{base_url}/health", f"{base_url}/health"],
+            )
+            self.assertIn("HTTP 200", runner.summary[-1])
+            with contextlib.redirect_stdout(io.StringIO()):
+                runner.finish("PASS")
+
+    def test_host_ready_deadline_reports_unreachable_endpoint(self):
+        with tempfile.TemporaryDirectory() as directory:
+            runner = Runner(Path(directory), host_port=18446)
+            runner.HOST_READY_TIMEOUT = 0.25
+            runner.HOST_READY_POLL_INTERVAL = 0.1
+            clock = [0.0]
+
+            def advance(seconds):
+                clock[0] += seconds
+
+            with (
+                patch(
+                    "upgrade_test.time.monotonic",
+                    side_effect=lambda: clock[0],
+                ),
+                patch("upgrade_test.time.sleep", side_effect=advance),
+                patch(
+                    "upgrade_test.urllib.request.urlopen",
+                    side_effect=ConnectionRefusedError(),
+                ) as request,
+            ):
+                with self.assertRaisesRegex(
+                    RuntimeError,
+                    r"127\.0\.0\.1:18446/health",
+                ):
+                    runner.wait_host_ready("http://127.0.0.1:18446")
+            self.assertGreater(request.call_count, 0)
+            self.assertLess(request.call_count, 5)
+            with contextlib.redirect_stdout(io.StringIO()):
+                runner.finish("PASS")
+
+    def test_deploy_script_uses_public_bash_entry_and_keeps_stdin_private(
+        self,
+    ):
+        with tempfile.TemporaryDirectory() as directory:
+            runner = Runner(Path(directory))
+            runner.deploy_dir = Path(directory) / "deployment"
+            input_text = "synthetic-save-name\nsynthetic-save-name\n"
+            with patch("upgrade_test.subprocess.run") as execute:
+                execute.return_value = subprocess.CompletedProcess(
+                    [], 0, "selected\n", ""
+                )
+                result = runner.deploy_script(
+                    "select-restore.sh",
+                    "--new",
+                    "--project-dir",
+                    str(runner.deploy_dir),
+                    input_text=input_text,
+                )
+            self.assertEqual(result.returncode, 0)
+            command = execute.call_args.args[0]
+            self.assertEqual(command[0], "bash")
+            self.assertEqual(Path(command[1]).name, "select-restore.sh")
+            self.assertEqual(execute.call_args.kwargs["input"], input_text)
+            log = (Path(directory) / "commands.log").read_text()
+            self.assertNotIn("synthetic-save-name", log)
+
+    def test_deploy_environment_drops_inherited_project_overrides(self):
+        with tempfile.TemporaryDirectory() as directory:
+            runner = Runner(Path(directory))
+            runner.deploy_dir = Path(directory) / "deployment"
+            with patch.dict(
+                "os.environ",
+                {
+                    "INSPECTFLOW_UPGRADE_SAVE_ROOT": "/host/save",
+                    "COMPOSE_PROJECT_NAME": "host-project",
+                },
+                clear=True,
+            ):
+                environment = runner.deploy_environment()
+            self.assertNotIn("COMPOSE_PROJECT_NAME", environment)
+            self.assertNotEqual(
+                environment["INSPECTFLOW_UPGRADE_SAVE_ROOT"], "/host/save"
+            )
+            self.assertEqual(
+                environment["INSPECTFLOW_NGINX_CONTAINER"],
+                runner.proxy_container,
+            )
 
     def test_failed_migrate_keeps_before_and_logs(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -655,6 +917,214 @@ class UpgradeTests(unittest.TestCase):
             self.assertTrue(
                 (runner.output / "summary.md").read_text().startswith("FAIL")
             )
+
+    def test_failure_snapshot_precedes_cleanup_and_cleanup_continues(self):
+        with tempfile.TemporaryDirectory() as directory:
+            runner = Runner(Path(directory))
+            runner.owned = True
+            runner.configs = [Path(directory) / "old-compose.json"]
+            calls = []
+
+            def failed_snapshot():
+                calls.append("snapshot")
+                raise OSError("fixture capture failure")
+
+            def cleanup(*args, **kwargs):
+                calls.append("cleanup")
+                return subprocess.CompletedProcess(args, 0, "", "")
+
+            runner.capture_failure_runtime_state = failed_snapshot
+            runner.compose = cleanup
+            temp_path = runner.temp
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(runner.finish("FAIL"), "FAIL")
+            self.assertEqual(calls, ["snapshot", "cleanup"])
+            self.assertFalse(temp_path.exists())
+            summary = (Path(directory) / "summary.md").read_text()
+            self.assertTrue(summary.startswith("FAIL"))
+            self.assertIn("OSError", summary)
+
+    def test_failure_logs_keep_initialize_code_private(self):
+        with tempfile.TemporaryDirectory() as directory:
+            runner = Runner(Path(directory) / "output")
+            runner.owned = True
+            container_id = "a" * 64
+            private_marker = "TEST-ONLY-" + "INITIALIZE-CODE"
+            inspect_output = (
+                "initialize\t"
+                + container_id
+                + "\tsha256:image\timage@sha256:config\texited\t1"
+                + "\tfalse\t0\tnone\t0\t0\t{}\n"
+            ).encode()
+            responses = iter(
+                [
+                    subprocess.CompletedProcess(
+                        [], 0, f"{container_id}\n".encode(), b""
+                    ),
+                    subprocess.CompletedProcess([], 0, inspect_output, b""),
+                    subprocess.CompletedProcess(
+                        [],
+                        0,
+                        f"First-login code: {private_marker}\n".encode(),
+                        b"",
+                    ),
+                ]
+            )
+            with (
+                patch(
+                    "upgrade_test.subprocess.run", side_effect=responses
+                ) as docker_run,
+                contextlib.redirect_stdout(io.StringIO()),
+            ):
+                self.assertEqual(runner.finish("FAIL"), "FAIL")
+            self.assertIn("--no-trunc", docker_run.call_args_list[0].args[0])
+            capture_dirs = list(
+                runner.private_output.glob("runtime-failure-*")
+            )
+            self.assertEqual(len(capture_dirs), 1)
+            self.assertEqual(capture_dirs[0].stat().st_mode & 0o777, 0o700)
+            log = next(capture_dirs[0].glob("initialize.*.stdout.raw"))
+            self.assertEqual(log.stat().st_mode & 0o777, 0o600)
+            self.assertIn(private_marker, log.read_text())
+            summary = (runner.output / "summary.md").read_text()
+            self.assertNotIn(private_marker, summary)
+            self.assertFalse((runner.output / "commands.log").exists())
+            self.assertFalse(capture_dirs[0].is_relative_to(runner.output))
+            public_manifest = next(
+                runner.output.glob("runtime-failure-*.json")
+            )
+            self.assertNotIn(private_marker, public_manifest.read_text())
+
+    def test_capture_keeps_created_and_inspect_failure_logs(self):
+        with tempfile.TemporaryDirectory() as directory:
+            runner = Runner(Path(directory) / "output")
+            runner.project = "doc9-capture-unit"
+            runner.owned = True
+            app_id = "a" * 64
+            init_id = "b" * 64
+            migrate_id = "c" * 64
+            shape_id = "d" * 64
+            private_marker = "TEST-ONLY-" + "INITIALIZE-CODE"
+            created = (
+                "app\t"
+                + app_id
+                + "\tsha256:app\timage@app\tcreated\t0\tfalse\t0"
+                + "\tnone\t0\t0\t{}\n"
+            ).encode()
+            migrated = (
+                "migrate\t"
+                + migrate_id
+                + "\tsha256:migrate\timage@migrate\texited\t1"
+                + "\tfalse\t0\tnone\t0\t0\t{}\n"
+            ).encode()
+            responses = iter(
+                [
+                    subprocess.CompletedProcess(
+                        [],
+                        0,
+                        (
+                            f"{app_id}\n{init_id}\n{migrate_id}\n"
+                            f"{shape_id}\nshort-id\n"
+                        ).encode(),
+                        b"",
+                    ),
+                    subprocess.CompletedProcess([], 0, created, b""),
+                    subprocess.CompletedProcess([], 0, b"app-log\n", b""),
+                    subprocess.CompletedProcess(
+                        [], 1, b"", b"inspect unavailable"
+                    ),
+                    subprocess.CompletedProcess(
+                        [],
+                        0,
+                        f"First-login code: {private_marker}\n".encode(),
+                        b"",
+                    ),
+                    subprocess.CompletedProcess([], 0, migrated, b""),
+                    subprocess.CompletedProcess([], 0, b"migrate-log\n", b""),
+                    subprocess.CompletedProcess(
+                        [], 0, b"invalid inspect shape\n", b""
+                    ),
+                    subprocess.CompletedProcess([], 0, b"shape-log\n", b""),
+                ]
+            )
+            with (
+                patch(
+                    "upgrade_test.subprocess.run", side_effect=responses
+                ) as docker_run,
+                contextlib.redirect_stdout(io.StringIO()),
+            ):
+                self.assertEqual(runner.finish("FAIL"), "FAIL")
+            capture_dir = next(runner.private_output.glob("runtime-failure-*"))
+            manifest = json.loads((capture_dir / "manifest.json").read_text())
+            self.assertEqual(manifest["container_count"], 4)
+            self.assertEqual(manifest["invalid_container_id_count"], 1)
+            self.assertEqual(manifest["capture_errors"], 3)
+            services = {entry.get("service") for entry in manifest["services"]}
+            self.assertEqual(services, {"app", "migrate", None})
+            app = next(
+                entry
+                for entry in manifest["services"]
+                if entry.get("service") == "app"
+            )
+            self.assertEqual(app["state"], "created")
+            self.assertEqual(app["health"], "none")
+            self.assertIn("--no-trunc", docker_run.call_args_list[0].args[0])
+            raw_logs = [
+                capture_dir / f"app.{app_id[:12]}.stdout.raw",
+                capture_dir / f"container.{init_id[:12]}.stdout.raw",
+                capture_dir / f"migrate.{migrate_id[:12]}.stdout.raw",
+                capture_dir / f"container.{shape_id[:12]}.stdout.raw",
+            ]
+            for path in capture_dir.glob("*.raw"):
+                self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+            self.assertEqual(
+                len([path for path in raw_logs if path.is_file()]), 4
+            )
+            initialize_log = next(
+                capture_dir.glob(f"container.{init_id[:12]}.stdout.raw")
+            )
+            self.assertIn(private_marker, initialize_log.read_text())
+            summary = (runner.output / "summary.md").read_text()
+            self.assertNotIn(private_marker, summary)
+            self.assertFalse((runner.output / "commands.log").exists())
+            self.assertFalse(capture_dir.is_relative_to(runner.output))
+            public_manifest = next(
+                runner.output.glob("runtime-failure-*.json")
+            )
+            self.assertEqual(public_manifest.stat().st_mode & 0o777, 0o600)
+            self.assertNotIn(private_marker, public_manifest.read_text())
+
+    def test_copy_image_check_restores_existing_expectation(self):
+        with tempfile.TemporaryDirectory() as directory:
+            runner = Runner(Path(directory))
+            config = Path(directory) / "new.json"
+            original_ref = "registry.example/app@sha256:" + "a" * 64
+            target_ref = "registry.example/app@sha256:" + "b" * 64
+            runner.expected_images[config] = original_ref
+            observed = []
+
+            def verify(config_path):
+                observed.append(runner.expected_images[config_path])
+
+            with patch.object(
+                runner, "verify_running_image", side_effect=verify
+            ):
+                runner.verify_copy_image(config, target_ref)
+
+            self.assertEqual(observed, [target_ref])
+            self.assertEqual(runner.expected_images[config], original_ref)
+            with (
+                patch.object(
+                    runner,
+                    "verify_running_image",
+                    side_effect=RuntimeError("synthetic image mismatch"),
+                ),
+                self.assertRaisesRegex(
+                    RuntimeError, "synthetic image mismatch"
+                ),
+            ):
+                runner.verify_copy_image(config, target_ref)
+            self.assertEqual(runner.expected_images[config], original_ref)
 
 
 if __name__ == "__main__":
