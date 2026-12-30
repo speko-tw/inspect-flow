@@ -2177,9 +2177,11 @@ it('確認框具名核對日期、檢查人、照片與不符合數，並可就�
     .spyOn(sheetsApi, 'complete')
     .mockResolvedValue({} as never)
   mount('/sheets/sheet-1/review')
-  fireEvent.change(await screen.findByLabelText(/實際檢查日/), {
-    target: { value: '2026-12-25' },
-  })
+  const dateInput = await screen.findByLabelText(/實際檢查日/)
+  // 完成前預檢是非同步的：按鈕在預檢回來前就能按，但那時會走補項流程、
+  // 不開確認框。要等預檢結果顯示（符合 2）才算「預檢完成」再按。
+  await screen.findByText('符合 2')
+  fireEvent.change(dateInput, { target: { value: '2026-12-25' } })
   fireEvent.click(
     screen.getByRole('button', { name: '完成查驗（還剩 0 項）' }),
   )
@@ -2198,6 +2200,415 @@ it('確認框具名核對日期、檢查人、照片與不符合數，並可就�
       proxy_entry: false,
     }),
   )
+})
+
+describe('預檢未回來就按完成', () => {
+  beforeEach(() => {
+    vi.mocked(resultsApi.completionCheck).mockClear()
+  })
+  const READY = {
+    ready: true,
+    problems: [],
+    summary: {
+      point_count: 2,
+      answered_count: 2,
+      pass_count: 2,
+      fail_count: 0,
+      na_count: 0,
+    },
+  }
+  function gateCheck() {
+    let release!: (value: unknown) => void
+    const gate = new Promise((resolve) => {
+      release = resolve
+    })
+    vi.mocked(resultsApi.completionCheck).mockImplementation(
+      () => gate as never,
+    )
+    return release
+  }
+  function fillAll() {
+    snapshot.points.forEach((p) => {
+      p.result = { ...resultFor('10'), point_id: p.point_id }
+      p.photo_count = 1
+    })
+    snapshot.progress.complete_count = 2
+  }
+  /** 頁面自己的預檢在畫面出現後才發出；先等它，才是「等待中」再按。 */
+  const pagePrecheckSent = () =>
+    waitFor(() => expect(resultsApi.completionCheck).toHaveBeenCalled())
+  const finishButton = () =>
+    screen.getByRole('button', { name: '完成查驗（還剩 0 項）' })
+
+  it('重新預檢通過後直接開確認框，等待中按鈕進行中且不重複送出', async () => {
+    fillAll()
+    const release = gateCheck()
+    mount('/sheets/sheet-1/review')
+    await pagePrecheckSent()
+    await screen.findByLabelText(/實際檢查日/)
+    fireEvent.click(finishButton())
+    expect(screen.queryByRole('dialog')).toBeNull()
+    await waitFor(() => expect(finishButton()).toBeDisabled())
+    expect(screen.getByText('正在確認可否完成…')).toBeInTheDocument()
+    const calls = vi.mocked(resultsApi.completionCheck).mock.calls.length
+    fireEvent.click(finishButton())
+    expect(vi.mocked(resultsApi.completionCheck).mock.calls).toHaveLength(
+      calls,
+    )
+    release(READY)
+    // 不必再按一次。
+    expect(
+      await screen.findByRole('dialog', { name: '確認完成這張查驗單？' }),
+    ).toBeVisible()
+    expect(screen.queryByText('正在確認可否完成…')).toBeNull()
+  })
+
+  it('預檢未通過仍走補項流程，不開確認框', async () => {
+    fillAll()
+    const release = gateCheck()
+    const router = mount('/sheets/sheet-1/review')
+    await pagePrecheckSent()
+    await screen.findByLabelText(/實際檢查日/)
+    fireEvent.click(finishButton())
+    release({
+      ready: false,
+      problems: [
+        { kind: 'result_missing', item_id: 'item-1', point_id: 'point-1' },
+      ],
+      summary: { ...READY.summary, answered_count: 1, pass_count: 1 },
+    })
+    await waitFor(() =>
+      expect(router.state.location.pathname).toBe(
+        '/sheets/sheet-1/fill/point-1',
+      ),
+    )
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('等待期間離開檢視頁，舊回應不得開確認框', async () => {
+    fillAll()
+    const release = gateCheck()
+    const router = mount('/sheets/sheet-1/review')
+    await pagePrecheckSent()
+    await screen.findByLabelText(/實際檢查日/)
+    fireEvent.click(finishButton())
+    await act(() => router.navigate('/sheets/sheet-1/fill/point-1'))
+    release(READY)
+    await act(async () => {
+      await Promise.resolve()
+    })
+    expect(screen.queryByRole('dialog')).toBeNull()
+    // 回到檢視頁後也不會被舊回應補開。
+    await act(() => router.navigate('/sheets/sheet-1/review'))
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  /** 依呼叫順序各自控制回應的預檢：第 n 次呼叫由第 n 個 release 放行。 */
+  function sequencedChecks() {
+    const releases: ((value: unknown) => void)[] = []
+    vi.mocked(resultsApi.completionCheck).mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          releases.push(resolve)
+        }) as never,
+    )
+    return releases
+  }
+
+  it('交錯回應：新的不通過先到、舊的通過後到，不得開框也不得蓋掉新結果', async () => {
+    fillAll()
+    const releases = sequencedChecks()
+    const router = mount('/sheets/sheet-1/review')
+    await pagePrecheckSent()
+    await screen.findByLabelText(/實際檢查日/)
+    fireEvent.click(finishButton())
+    // 已有進行中的預檢，早按不另外發請求。
+    expect(releases).toHaveLength(1)
+    // 使用者另按「重新載入完成前檢視」＝較新的請求。
+    fireEvent.click(screen.getByRole('button', { name: '重新載入完成前檢視' }))
+    await waitFor(() => expect(releases).toHaveLength(2))
+    const notReady = {
+      ready: false,
+      problems: [
+        { kind: 'result_missing', item_id: 'item-1', point_id: 'point-1' },
+      ],
+      summary: { ...READY.summary, answered_count: 1, pass_count: 1 },
+    }
+    releases[1](notReady)
+    // 不通過的結果走補項流程，會再發一次預檢；一併以不通過放行。
+    await waitFor(() => expect(releases).toHaveLength(3))
+    releases[2](notReady)
+    await waitFor(() =>
+      expect(router.state.location.pathname).toBe(
+        '/sheets/sheet-1/fill/point-1',
+      ),
+    )
+    releases[0](READY)
+    await act(async () => {
+      await Promise.resolve()
+    })
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('較舊的預檢回應晚到：不蓋掉較新的不通過結果', async () => {
+    fillAll()
+    const releases = sequencedChecks()
+    const router = mount('/sheets/sheet-1/review')
+    await pagePrecheckSent()
+    await screen.findByLabelText(/實際檢查日/)
+    fireEvent.click(screen.getByRole('button', { name: '重新載入完成前檢視' }))
+    await waitFor(() => expect(releases).toHaveLength(2))
+    const notReady = {
+      ready: false,
+      problems: [
+        { kind: 'result_missing', item_id: 'item-1', point_id: 'point-1' },
+      ],
+      summary: { ...READY.summary, answered_count: 1, pass_count: 1 },
+    }
+    releases[1](notReady)
+    await screen.findByText('符合 2')
+    releases[0](READY)
+    await act(async () => {
+      await Promise.resolve()
+    })
+    // 目前有效的結果仍是不通過：按完成走補項流程，不直接開確認框。
+    fireEvent.click(finishButton())
+    await waitFor(() => expect(releases.length).toBeGreaterThan(2))
+    releases[releases.length - 1](notReady)
+    await waitFor(() =>
+      expect(router.state.location.pathname).toBe(
+        '/sheets/sheet-1/fill/point-1',
+      ),
+    )
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('較舊的不通過晚到：不關掉較新結果已開啟的確認框', async () => {
+    fillAll()
+    const releases = sequencedChecks()
+    mount('/sheets/sheet-1/review')
+    await pagePrecheckSent()
+    await screen.findByLabelText(/實際檢查日/)
+    fireEvent.click(finishButton())
+    fireEvent.click(screen.getByRole('button', { name: '重新載入完成前檢視' }))
+    await waitFor(() => expect(releases.length).toBeGreaterThan(1))
+    // 重新載入可能連帶多發一次；只放行最新的，載入時那次留到最後。
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    })
+    releases[releases.length - 1](READY)
+    await screen.findByRole('dialog', { name: '確認完成這張查驗單？' })
+    releases[0]({
+      ready: false,
+      problems: [
+        { kind: 'result_missing', item_id: 'item-1', point_id: 'point-1' },
+      ],
+      summary: { ...READY.summary, answered_count: 1, pass_count: 1 },
+    })
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    })
+    expect(
+      screen.getByRole('dialog', { name: '確認完成這張查驗單？' }),
+    ).toBeVisible()
+  })
+
+  it('等待中改了完成日期，用目前輸入驗證；有效就直接開框並帶新日期', async () => {
+    fillAll()
+    const release = gateCheck()
+    mount('/sheets/sheet-1/review')
+    await pagePrecheckSent()
+    const date = await screen.findByLabelText(/實際檢查日/)
+    fireEvent.click(finishButton())
+    fireEvent.change(date, { target: { value: '2026-12-24' } })
+    release(READY)
+    const dialog = await screen.findByRole('dialog', {
+      name: '確認完成這張查驗單？',
+    })
+    expect(within(dialog).getByLabelText(/實際檢查日/)).toHaveValue(
+      '2026-12-24',
+    )
+  })
+
+  it('等待中把日期改成無效值：回應後不開框，顯示欄位錯誤', async () => {
+    fillAll()
+    const release = gateCheck()
+    mount('/sheets/sheet-1/review')
+    await pagePrecheckSent()
+    const date = await screen.findByLabelText(/實際檢查日/)
+    fireEvent.click(finishButton())
+    fireEvent.change(date, { target: { value: '2999-01-01' } })
+    release(READY)
+    await screen.findByText('符合 2')
+    await waitFor(() => expect(finishButton()).toBeEnabled())
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('等待中勾代登、選外部人員並填姓名：預檢通過直接開框且帶新姓名', async () => {
+    fillAll()
+    const release = gateCheck()
+    mount('/sheets/sheet-1/review')
+    await pagePrecheckSent()
+    await screen.findByLabelText(/實際檢查日/)
+    fireEvent.click(finishButton())
+    fireEvent.click(screen.getByLabelText(/我替別人登錄/))
+    fireEvent.change(screen.getByLabelText(/實際檢查人/), {
+      target: { value: '__external__' },
+    })
+    fireEvent.change(await screen.findByLabelText(/外部人員姓名/), {
+      target: { value: '王小明' },
+    })
+    release(READY)
+    const dialog = await screen.findByRole('dialog', {
+      name: '確認完成這張查驗單？',
+    })
+    expect(within(dialog).getByLabelText(/外部人員姓名/)).toHaveValue('王小明')
+  })
+
+  it('等待中勾代登但沒選人：預檢通過也不開框，顯示欄位錯誤', async () => {
+    fillAll()
+    const release = gateCheck()
+    mount('/sheets/sheet-1/review')
+    await pagePrecheckSent()
+    await screen.findByLabelText(/實際檢查日/)
+    fireEvent.click(finishButton())
+    fireEvent.click(screen.getByLabelText(/我替別人登錄/))
+    release(READY)
+    await screen.findByText('符合 2')
+    await waitFor(() =>
+      expect(
+        document.getElementById('/actual_inspector_project_member_id-error'),
+      ).not.toBeNull(),
+    )
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(finishButton()).toBeEnabled()
+  })
+
+  it('等待中登入逾時：回應後不開框', async () => {
+    fillAll()
+    const release = gateCheck()
+    mount('/sheets/sheet-1/review')
+    await pagePrecheckSent()
+    await screen.findByLabelText(/實際檢查日/)
+    fireEvent.click(finishButton())
+    act(() => {
+      window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT))
+    })
+    release(READY)
+    await screen.findByText('符合 2')
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('等待中重讀後單據變成唯讀（失去填寫權限）：回應後不開框', async () => {
+    fillAll()
+    const release = gateCheck()
+    mount('/sheets/sheet-1/review')
+    await pagePrecheckSent()
+    await screen.findByLabelText(/實際檢查日/)
+    fireEvent.click(finishButton())
+    snapshot.allowed_actions = snapshot.allowed_actions.filter(
+      (action) => action !== 'fill',
+    )
+    fireEvent.click(screen.getByRole('button', { name: '模擬照片傳完' }))
+    // 照片傳完會在 100ms 後合併重讀；等重讀完成再放行預檢。
+    await waitFor(() =>
+      expect(vi.mocked(fieldApi.get).mock.calls.length).toBeGreaterThan(1),
+    )
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 50))
+    })
+    release(READY)
+    await act(async () => {
+      await Promise.resolve()
+    })
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('進行中的預檢不是自己發的（頁面載入時那次）失敗：立刻恢復並請再按，不等逾時', async () => {
+    fillAll()
+    const rejects: ((reason: unknown) => void)[] = []
+    vi.mocked(resultsApi.completionCheck).mockImplementation(
+      () =>
+        new Promise((_resolve, reject) => {
+          rejects.push(reject)
+        }) as never,
+    )
+    mount('/sheets/sheet-1/review')
+    await pagePrecheckSent()
+    await screen.findByLabelText(/實際檢查日/)
+    fireEvent.click(finishButton())
+    expect(rejects).toHaveLength(1)
+    await waitFor(() => expect(finishButton()).toBeDisabled())
+    rejects[0](new Error('network'))
+    expect(
+      await screen.findByText(/無法確認可否完成，請再按一次/),
+    ).toBeInTheDocument()
+    await waitFor(() => expect(finishButton()).toBeEnabled())
+    expect(screen.queryByText('正在確認可否完成…')).toBeNull()
+  })
+
+  it('等待中「暫存離開」仍可按，只有「完成」停用', async () => {
+    fillAll()
+    gateCheck()
+    const router = mount('/sheets/sheet-1/review')
+    await pagePrecheckSent()
+    await screen.findByLabelText(/實際檢查日/)
+    fireEvent.click(finishButton())
+    await waitFor(() => expect(finishButton()).toBeDisabled())
+    const save = screen.getByRole('button', { name: '暫存離開' })
+    expect(save).toBeEnabled()
+    fireEvent.click(save)
+    await waitFor(() => expect(router.state.location.pathname).toBe('/sheets'))
+  })
+
+  it('預檢逾時：恢復按鈕、顯示白話錯誤，可再按一次', async () => {
+    fillAll()
+    const releases = sequencedChecks()
+    // shouldAdvanceTime 讓 findBy／waitFor 仍能運作，逾時則手動推進。
+    vi.useFakeTimers({
+      shouldAdvanceTime: true,
+      toFake: ['setTimeout', 'clearTimeout'],
+    })
+    try {
+      mount('/sheets/sheet-1/review')
+      await pagePrecheckSent()
+      await screen.findByLabelText(/實際檢查日/)
+      fireEvent.click(finishButton())
+      await act(async () => {
+        vi.advanceTimersByTime(30_000)
+      })
+      expect(
+        await screen.findByText(/無法確認可否完成，請再按一次/),
+      ).toBeInTheDocument()
+      await waitFor(() => expect(finishButton()).toBeEnabled())
+      expect(screen.queryByText('正在確認可否完成…')).toBeNull()
+      fireEvent.click(finishButton())
+      await waitFor(() => expect(releases.length).toBeGreaterThan(1))
+      releases[releases.length - 1](READY)
+      expect(
+        await screen.findByRole('dialog', { name: '確認完成這張查驗單？' }),
+      ).toBeVisible()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('離開後再回到檢視頁，新的一次按下仍可正常開框', async () => {
+    fillAll()
+    const release = gateCheck()
+    const router = mount('/sheets/sheet-1/review')
+    await pagePrecheckSent()
+    await screen.findByLabelText(/實際檢查日/)
+    fireEvent.click(finishButton())
+    await act(() => router.navigate('/sheets/sheet-1/fill/point-1'))
+    await act(() => router.navigate('/sheets/sheet-1/review'))
+    release(READY)
+    await screen.findByText('符合 2')
+    fireEvent.click(finishButton())
+    expect(
+      await screen.findByRole('dialog', { name: '確認完成這張查驗單？' }),
+    ).toBeVisible()
+  })
 })
 
 it('臺灣跨午夜時確認框日期不變，送出仍採用已確認的前一天', async () => {

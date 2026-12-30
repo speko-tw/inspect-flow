@@ -2,8 +2,13 @@
 
 from copy import deepcopy
 from io import BytesIO
+from typing import cast
+from zipfile import ZipFile
 
 from docx import Document
+from docx.oxml.ns import qn
+from docx.oxml.parser import parse_xml
+from docx.styles.style import ParagraphStyle
 
 from app.services.report_docx import render_report_docx
 from tests.services.test_report_docx import world as world
@@ -51,6 +56,109 @@ def model_v2(world):
         }
     ]
     return model, photos
+
+
+def test_print_v2_uses_word_font_and_report_date(world):
+    model, photos = model_v2(world)
+    raw = render_report_docx(model, photo_bytes=photos)
+    document = Document(BytesIO(raw))
+    text = _text(document)
+
+    normal = cast(ParagraphStyle, document.styles["Normal"])
+    assert normal.font.name == "Microsoft JhengHei"
+    assert "報告日期：2026/12/27" in text
+    assert "列印日期：" not in text
+    runs = [
+        run
+        for paragraph in document.paragraphs
+        for run in paragraph.runs
+        if run.text
+    ]
+    runs.extend(
+        run
+        for table in document.tables
+        for row in table.rows
+        for cell in row.cells
+        for paragraph in cell.paragraphs
+        for run in paragraph.runs
+        if run.text
+    )
+    assert runs
+    assert all(run.font.name == "Microsoft JhengHei" for run in runs)
+    with ZipFile(BytesIO(raw)) as archive:
+        root = parse_xml(archive.read("word/fontTable.xml"))
+        fonts = [
+            font
+            for font in root.findall(qn("w:font"))
+            if font.get(qn("w:name")) == "Microsoft JhengHei"
+        ]
+        assert len(fonts) == 1
+        font = fonts[0]
+        assert font.find(qn("w:altName")).get(qn("w:val")) == "PingFang TC"
+        assert font.find(qn("w:family")).get(qn("w:val")) == "swiss"
+        assert list(font).index(font.find(qn("w:altName"))) < list(font).index(
+            font.find(qn("w:family"))
+        )
+        headers = [
+            archive.read(name)
+            for name in archive.namelist()
+            if name.startswith("word/header") and name.endswith(".xml")
+        ]
+        assert len(headers) == 3
+        for header in headers:
+            header_root = parse_xml(header)
+            watermark_styles = [
+                node.get("style")
+                for node in header_root.iter(
+                    "{urn:schemas-microsoft-com:vml}textpath"
+                )
+                if node.get("style")
+            ]
+            assert watermark_styles == [
+                'font-family:"Microsoft JhengHei";font-size:1pt'
+            ]
+
+
+def test_print_v2_all_optional_pages_use_word_font(world):
+    model, photos = model_v2(world)
+    model["report"]["optional_pages"] = ["cover", "application", "owner_form"]
+    raw = render_report_docx(model, photo_bytes=photos)
+    document = Document(BytesIO(raw))
+    runs = [
+        run
+        for paragraph in document.paragraphs
+        for run in paragraph.runs
+        if run.text
+    ]
+    runs.extend(
+        run
+        for table in document.tables
+        for row in table.rows
+        for cell in row.cells
+        for paragraph in cell.paragraphs
+        for run in paragraph.runs
+        if run.text
+    )
+
+    assert runs
+    assert all(run.font.name == "Microsoft JhengHei" for run in runs)
+
+
+def test_print_v2_photo_captions_include_linked_titles_and_omit_blank_location(
+    world,
+):
+    model, photos = model_v2(world)
+    item = model["inspection_items"][0]
+    item["sheet"]["location"] = {"text": "", "zone_name": "", "floor": ""}
+    detail = next(photo for photo in item["photos"] if photo["id"] == "detail")
+    detail["point_ids"] = ["point-1", "point-2"]
+    text = _text(
+        Document(BytesIO(render_report_docx(model, photo_bytes=photos)))
+    )
+
+    assert "涵蓋檢查項目：1 表面、2 角度" in text
+    assert "涵蓋檢查項目：總覽" in text
+    assert "位置：" not in text
 
 
 def _text(document):

@@ -32,6 +32,7 @@ export {
 export { SegmentedFilter } from './SegmentedFilter'
 export { EmptyState } from './EmptyState'
 export { BottomBar } from './BottomBar'
+export { PhotoImage } from './PhotoImage'
 export { Thumb } from './Thumb'
 
 // v0.8.0 殼層與清單共用元件（T2）

@@ -9,6 +9,7 @@ import { createPortal } from 'react-dom'
 import { FormField } from '../components'
 import type { DeficiencyOut, FollowUpOut, InspectionType } from '../sheets'
 import { ConfirmBox } from '../ui/ConfirmBox'
+import { RequiredMark } from '../ui/Form'
 import { Notice } from '../ui/Notice'
 import { useModalInert } from '../ui/useModalInert'
 import { METHODS, METHOD_LABELS } from './copy'
@@ -179,7 +180,11 @@ export function FollowUpDialog({
             validated && !draft.state ? resultErrorId : undefined
           }
         >
-          <legend>結果（必填）</legend>
+          {/* 必填標記沿用全站慣例：紅色 *，輔助科技仍讀到「必填」（#1000）。 */}
+          <legend>
+            結果
+            <RequiredMark announce />
+          </legend>
           <label>
             <input
               type="radio"

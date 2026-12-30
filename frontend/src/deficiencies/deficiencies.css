@@ -5,7 +5,7 @@
 }
 
 .deficiencies-heading,
-.deficiency-card-header,
+.deficiency-card-heading,
 .deficiency-history-heading,
 .deficiency-badges {
   display: flex;
@@ -20,14 +20,15 @@
 }
 
 .deficiencies-heading h2,
-.deficiency-card-header h3 {
+.deficiency-card-heading h3 {
   margin: 0;
   min-width: 0;
   overflow-wrap: anywhere;
 }
 
-.deficiency-card-header h3 {
-  flex: 1 1 18rem;
+.deficiency-card-heading h3 {
+  /* 不撐滿：標籤緊接在標題後面；標題長到放不下時整段換行，標籤落到下一行。 */
+  flex: 0 1 auto;
   font-size: var(--font-size-name);
   line-height: 1.6;
 }
@@ -40,16 +41,121 @@
 .deficiency-card {
   min-width: 0;
   padding: var(--space-5);
+  /* 依卡片自己的寬度換版面，不看視窗寬度：同一張卡放在現場頁或內業頁、
+     有沒有側欄，都會得到同樣的判斷（#1305）。 */
+  container-type: inline-size;
+}
+
+/* 版面只用 gap 排間距，卡片內元素不留外距，四邊留白才會一致。 */
+.deficiency-card-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-areas: 'heading' 'summary' 'action' 'body';
+  gap: var(--space-3);
+}
+
+.deficiency-card-heading {
+  grid-area: heading;
+  min-width: 0;
+}
+
+.deficiency-card-summary {
+  grid-area: summary;
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.deficiency-card-action {
+  grid-area: action;
+}
+
+.deficiency-card-action > button {
+  width: 100%;
+}
+
+.deficiency-card-body {
+  grid-area: body;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: var(--space-5);
+  /* 與上方標題、說明之間多留一點，內容才不黏在說明上。 */
+  margin-block-start: var(--space-2);
+}
+
+.deficiency-card-body > section {
+  /* 全域 section 帶有下外距，會讓卡片底部比其他三邊多一截。 */
+  margin: 0;
+  min-width: 0;
 }
 
 .deficiency-card h4 {
-  margin: var(--space-5) 0 var(--space-2);
+  margin: 0 0 var(--space-2);
   font-size: var(--font-size-body);
 }
 
 .deficiency-card p {
-  margin-block: var(--space-2);
+  margin-block: 0;
   overflow-wrap: anywhere;
+}
+
+/* 卡片裡最後一個元素不帶外距，底部留白才與其他三邊相同。 */
+.deficiency-card .deficiency-photos {
+  margin-block: var(--space-2) 0;
+}
+
+.deficiency-card .deficiency-photo-large {
+  margin-block-start: var(--space-3);
+}
+
+.deficiency-card .deficiency-history > li:first-child {
+  margin-block-start: 0;
+}
+
+.deficiency-card .deficiency-history > li {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.deficiency-card .deficiency-history > li .deficiency-photos {
+  margin-block: 0;
+}
+
+/*
+ * 卡片寬度 ≥ 30rem（480px）：按鈕移到標題列右側，與標題垂直置中。
+ * 理由：右側按鈕約 9rem，標題與兩個標籤至少還有 20rem 以上可用，
+ * 一般標題不必換行；再窄就維持手機的「標題、說明、整排按鈕」順序。
+ */
+@container (min-width: 30rem) {
+  .deficiency-card-layout {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: 'heading action' 'summary summary' 'body body';
+    column-gap: var(--space-5);
+    align-items: center;
+  }
+
+  /* 沒有權限處理（沒有按鈕）時，標題列不留空欄。 */
+  .deficiency-card-layout:not([data-actionable]) {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: 'heading' 'summary' 'body';
+  }
+
+  .deficiency-card-action > button {
+    width: auto;
+  }
+}
+
+/*
+ * 卡片寬度 ≥ 44rem（704px）：初查照片與歷次改善紀錄左右並排、頂端對齊。
+ * 理由：每欄至少要約 20rem，改善紀錄的「時間、姓名、狀態標籤」才排得進
+ * 一行；窄於此時並排只會讓兩欄都擠，所以改回單欄由上而下。
+ */
+@container (min-width: 44rem) {
+  .deficiency-card-body {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: var(--space-6);
+  }
 }
 
 .deficiency-location,
@@ -118,12 +224,6 @@
   white-space: nowrap;
 }
 
-.deficiency-card-action {
-  display: flex;
-  justify-content: flex-end;
-  margin-block: var(--space-2);
-}
-
 .deficiency-modal {
   position: fixed;
   inset: 0;
@@ -153,7 +253,9 @@
   line-height: 1.6;
 }
 
-/* 長說明只捲動主內容，操作列不覆蓋欄位與提示（SHT-R96）。 */
+/* 長說明只捲動主內容，操作列不覆蓋欄位與提示（SHT-R96）。
+   padding 留給欄位的焦點環（捲動容器會裁掉超出的部分）；負的左右外距
+   把它補回來，欄位、標題與按鈕的左右緣才會切齊（#1305）。 */
 .deficiency-modal .confirm-box-body {
   flex: 1 1 auto;
   display: grid;
@@ -162,6 +264,7 @@
   min-height: 0;
   overflow-y: auto;
   padding: var(--space-1);
+  margin-inline: calc(var(--space-1) * -1);
 }
 
 .deficiency-modal :is(select, textarea) {
@@ -183,6 +286,35 @@
   padding: 0;
   margin-block-end: var(--space-2);
   font-weight: 600;
+}
+
+/* legend 裡的必填標記與欄位標籤同色同形，只補字距。 */
+.deficiency-modal legend .required-mark {
+  margin-inline-start: var(--space-1);
+}
+
+/* 選項列為了觸控高度有 44px，文字上下各多出約一半的空白；
+   把多出的部分從下方欄位間距扣回來，和其他欄位的間距看起來一樣。 */
+.deficiency-modal .deficiency-result-options {
+  margin-block-end: calc(var(--space-3) * -1);
+}
+
+.deficiency-photo-picker {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.deficiency-photo-picker p {
+  margin: 0;
+}
+
+/* 沒有照片時整個容器不佔位，也不留上下外距。 */
+.deficiency-modal .deficiency-photos {
+  margin-block: 0;
+}
+
+.deficiency-modal .deficiency-photos:empty {
+  display: none;
 }
 
 .deficiency-modal .deficiency-result-options label {
@@ -213,17 +345,13 @@
   position: static;
   background: var(--color-bg-surface);
   padding-block: var(--space-3);
-  margin-block-start: var(--space-4);
+  margin-block-start: 0;
   margin-block-end: calc(-1 * var(--space-3));
 }
 
 @media (max-width: 640px) {
   .deficiency-card {
     padding: var(--space-4);
-  }
-
-  .deficiency-card-action > button {
-    width: 100%;
   }
 
   .deficiency-modal {

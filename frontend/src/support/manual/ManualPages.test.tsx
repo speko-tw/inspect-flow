@@ -9,7 +9,7 @@ import {
   waitFor,
   within,
 } from '@testing-library/react'
-import { MemoryRouter } from 'react-router'
+import { createMemoryRouter, MemoryRouter, RouterProvider } from 'react-router'
 import {
   afterEach,
   beforeAll,
@@ -774,5 +774,284 @@ describe('本頁目錄目前段落（SUP-R45）', () => {
     fireEvent.click(link)
     await waitForFocus(target)
     expect(scroll).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('本頁目錄點擊鎖定（SUP-R45）', () => {
+  const slug = 'basics-overview'
+  const headingIds = () =>
+    getContent()
+      .manual.find((page) => page.slug === slug)!
+      .blocks.flatMap((block) => (block.t === 'h2' ? [block.id] : []))
+
+  async function renderEntries(
+    initialEntries: { hash?: string; pathname: string }[],
+    initialIndex?: number,
+  ) {
+    const router = createMemoryRouter([{ path: '*', element: <App /> }], {
+      initialEntries,
+      initialIndex,
+    })
+    await act(async () => {
+      render(<RouterProvider router={router} />)
+    })
+    return router
+  }
+
+  /** observer 在目錄顯示後的 effect 才建立，必須在 render 前先 stub。 */
+  function stubObserver() {
+    let notify: IntersectionObserverCallback | undefined
+    vi.stubGlobal(
+      'IntersectionObserver',
+      vi.fn(function (callback: IntersectionObserverCallback) {
+        notify = callback
+        return { observe: vi.fn(), disconnect: vi.fn() }
+      }),
+    )
+    return () => act(() => notify?.([], {} as IntersectionObserver))
+  }
+
+  /** 頁面已在最底：最後兩節都在視窗內，閱讀線規則會一直標最後一節。 */
+  function stubBottom(ids: string[]) {
+    vi.stubGlobal('innerHeight', 667)
+    vi.stubGlobal('scrollY', 1333)
+    vi.spyOn(document.documentElement, 'scrollHeight', 'get').mockReturnValue(
+      2000,
+    )
+    const tops = new Map(ids.map((id) => [id, -1000]))
+    tops.set(ids[ids.length - 2], 300)
+    tops.set(ids[ids.length - 1], 400)
+    for (const id of ids) {
+      vi.spyOn(
+        document.getElementById(id)!,
+        'getBoundingClientRect',
+      ).mockImplementation(
+        () => ({ top: tops.get(id), bottom: tops.get(id)! + 30 }) as DOMRect,
+      )
+    }
+  }
+
+  const current = (toc: HTMLElement) =>
+    toc.querySelectorAll('[aria-current="location"]')
+
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.restoreAllMocks()
+  })
+
+  it('已在底部時點倒數第二節，標示移到該項並維持，重複點仍有效', async () => {
+    const update = stubObserver()
+    await renderAt(`/support/manual/${slug}`)
+    const toc = await screen.findByRole('navigation', { name: '本頁目錄' })
+    const links = within(toc).getAllByRole('link')
+    const ids = headingIds()
+    expect(links).toHaveLength(ids.length)
+    stubBottom(ids)
+    const second = links.length - 2
+    update()
+    expect(links.at(-1)).toHaveAttribute('aria-current', 'location')
+
+    fireEvent.click(links[second])
+    await waitFor(() =>
+      expect(links[second]).toHaveAttribute('aria-current', 'location'),
+    )
+    expect(current(toc)).toHaveLength(1)
+    // 閱讀線或到底規則的通知不得把標示改回最後一節。
+    update()
+    expect(links[second]).toHaveAttribute('aria-current', 'location')
+    const heading = document.getElementById(ids[second])!
+    await waitForFocus(heading)
+    expect(heading).toHaveClass('manual-anchor-hit')
+
+    // 同一項重複點：標示仍在、標題重新提示並再次取得焦點。
+    ;(links[0] as HTMLElement).focus()
+    heading.classList.remove('manual-anchor-hit')
+    fireEvent.click(links[second])
+    await waitForFocus(heading)
+    await waitFor(() => expect(heading).toHaveClass('manual-anchor-hit'))
+    update()
+    expect(links[second]).toHaveAttribute('aria-current', 'location')
+
+    // 改點別項，標示跟著移動。
+    fireEvent.click(links[0])
+    await waitFor(() =>
+      expect(links[0]).toHaveAttribute('aria-current', 'location'),
+    )
+    expect(current(toc)).toHaveLength(1)
+  })
+
+  it('程式捲動期間的 scroll 不解除，使用者自己再捲動才回到到底規則', async () => {
+    const update = stubObserver()
+    await renderAt(`/support/manual/${slug}`)
+    const toc = await screen.findByRole('navigation', { name: '本頁目錄' })
+    const links = within(toc).getAllByRole('link')
+    stubBottom(headingIds())
+    const second = links.length - 2
+    vi.useFakeTimers()
+    fireEvent.click(links[second])
+    // 錨點捲動造成的 scroll 事件（含延後的平滑捲動）都不算使用者。
+    for (let i = 0; i < 4; i++) {
+      fireEvent.scroll(window)
+      act(() => vi.advanceTimersByTime(100))
+    }
+    update()
+    expect(links[second]).toHaveAttribute('aria-current', 'location')
+    // 捲動停止後，使用者的第一次捲動解除鎖定，改回原規則。
+    act(() => vi.advanceTimersByTime(200))
+    fireEvent.scroll(window)
+    act(() => vi.advanceTimersByTime(100))
+    expect(links.at(-1)).toHaveAttribute('aria-current', 'location')
+    expect(current(toc)).toHaveLength(1)
+  })
+
+  it.each([
+    ['滑鼠滾輪', () => fireEvent.wheel(window)],
+    ['觸控滑動', () => fireEvent.touchMove(window)],
+    ['捲動鍵', () => fireEvent.keyDown(window, { key: 'PageDown' })],
+    ['拖曳捲軸', () => fireEvent.pointerDown(document.documentElement)],
+  ])(
+    '點擊後 40ms 內立刻自行操作（%s）：解除鎖定，不必等程式捲動停止',
+    async (_name, act1) => {
+      const update = stubObserver()
+      await renderAt(`/support/manual/${slug}`)
+      const toc = await screen.findByRole('navigation', { name: '本頁目錄' })
+      const links = within(toc).getAllByRole('link')
+      stubBottom(headingIds())
+      vi.useFakeTimers()
+      fireEvent.click(links[links.length - 2])
+      fireEvent.scroll(window)
+      act(() => vi.advanceTimersByTime(40))
+      act1()
+      // 緊接著的捲動（使用者造成）要結束後回到到底規則。
+      fireEvent.scroll(window)
+      act(() => vi.advanceTimersByTime(100))
+      update()
+      expect(links.at(-1)).toHaveAttribute('aria-current', 'location')
+      expect(current(toc)).toHaveLength(1)
+    },
+  )
+
+  it('點擊的導覽還沒落地就先有使用者操作：不被稍後落地的鎖定吞掉', async () => {
+    const update = stubObserver()
+    await renderAt(`/support/manual/${slug}`)
+    const toc = await screen.findByRole('navigation', { name: '本頁目錄' })
+    const links = within(toc).getAllByRole('link')
+    stubBottom(headingIds())
+    // 不包 act：路由更新還沒提交，就先收到捲動鍵。
+    links[links.length - 2].dispatchEvent(
+      new MouseEvent('click', { bubbles: true, button: 0, cancelable: true }),
+    )
+    fireEvent.keyDown(window, { key: 'PageUp' })
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 50))
+    })
+    fireEvent.scroll(window)
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 150))
+    })
+    update()
+    await waitFor(() => {
+      expect(links.at(-1)).toHaveAttribute('aria-current', 'location')
+      expect(current(toc)).toHaveLength(1)
+    })
+  })
+
+  it('點目錄連結本身的滑鼠按下與 Enter 不算使用者捲動', async () => {
+    const update = stubObserver()
+    await renderAt(`/support/manual/${slug}`)
+    const toc = await screen.findByRole('navigation', { name: '本頁目錄' })
+    const links = within(toc).getAllByRole('link')
+    stubBottom(headingIds())
+    vi.useFakeTimers()
+    fireEvent.pointerDown(links[links.length - 2])
+    fireEvent.keyDown(links[links.length - 2], { key: 'Enter' })
+    fireEvent.click(links[links.length - 2])
+    act(() => vi.advanceTimersByTime(500))
+    update()
+    expect(links.at(-2)).toHaveAttribute('aria-current', 'location')
+  })
+
+  it('點擊後沒有任何捲動（已在底部）時，之後的第一次捲動即解除', async () => {
+    const update = stubObserver()
+    await renderAt(`/support/manual/${slug}`)
+    const toc = await screen.findByRole('navigation', { name: '本頁目錄' })
+    const links = within(toc).getAllByRole('link')
+    stubBottom(headingIds())
+    vi.useFakeTimers()
+    fireEvent.click(links[links.length - 2])
+    act(() => vi.advanceTimersByTime(1000))
+    update()
+    expect(links.at(-2)).toHaveAttribute('aria-current', 'location')
+    fireEvent.scroll(window)
+    act(() => vi.advanceTimersByTime(100))
+    expect(links.at(-1)).toHaveAttribute('aria-current', 'location')
+  })
+
+  it('直接開網址帶錨點時標示該節，沒有錨點則維持原規則', async () => {
+    const ids = headingIds()
+    await renderEntries([
+      { hash: `#${ids[1]}`, pathname: `/support/manual/${slug}` },
+    ])
+    const toc = await screen.findByRole('navigation', { name: '本頁目錄' })
+    const links = within(toc).getAllByRole('link')
+    await waitFor(() =>
+      expect(links[1]).toHaveAttribute('aria-current', 'location'),
+    )
+    expect(current(toc)).toHaveLength(1)
+    await waitForFocus(document.getElementById(ids[1])!)
+  })
+
+  it('上一頁、下一頁依各自的錨點重新標示，回到無錨點即解除', async () => {
+    const ids = headingIds()
+    // 沒有錨點時用閱讀線規則：第一節已經過、其餘還在下方。
+    stubObserver()
+    const entries = [
+      { pathname: `/support/manual/${slug}` },
+      { hash: `#${ids[1]}`, pathname: `/support/manual/${slug}` },
+      { hash: `#${ids[2]}`, pathname: `/support/manual/${slug}` },
+    ]
+    const router = await renderEntries(entries, 2)
+    const toc = await screen.findByRole('navigation', { name: '本頁目錄' })
+    const links = within(toc).getAllByRole('link')
+    await waitFor(() =>
+      expect(links[2]).toHaveAttribute('aria-current', 'location'),
+    )
+    await act(() => router.navigate(-1))
+    await waitFor(() =>
+      expect(links[1]).toHaveAttribute('aria-current', 'location'),
+    )
+    await act(() => router.navigate(1))
+    await waitFor(() =>
+      expect(links[2]).toHaveAttribute('aria-current', 'location'),
+    )
+    // 無錨點：解除鎖定並立即依閱讀線重算。
+    ids.forEach((id, index) =>
+      vi
+        .spyOn(document.getElementById(id)!, 'getBoundingClientRect')
+        .mockReturnValue({ top: index === 0 ? -5 : 900 } as DOMRect),
+    )
+    await act(() => router.navigate(-2))
+    await waitFor(() =>
+      expect(links[0]).toHaveAttribute('aria-current', 'location'),
+    )
+    expect(current(toc)).toHaveLength(1)
+  })
+
+  it('Q&A 文章共用同一套鎖定行為', async () => {
+    const item = getContent().faq.find(
+      (faq) => faq.blocks.filter((block) => block.t === 'h2').length > 1,
+    )
+    expect(item).toBeDefined()
+    const ids = item!.blocks.flatMap((b) => (b.t === 'h2' ? [b.id] : []))
+    await renderAt(`/support/faq/${item!.id}`)
+    const toc = await screen.findByRole('navigation', { name: '本頁目錄' })
+    const links = within(toc).getAllByRole('link')
+    fireEvent.click(links[ids.length - 1])
+    await waitFor(() =>
+      expect(links[ids.length - 1]).toHaveAttribute(
+        'aria-current',
+        'location',
+      ),
+    )
   })
 })

@@ -639,7 +639,10 @@ it('R2 儲存後重取候選期間不閃「找不到符合的公司」', async (
   expect(screen.queryByText(/目前沒有可新增的公司/)).toBeNull()
   release(Response.json({ items: [company], next_cursor: null }))
   await screen.findByText('專案相關公司已儲存。')
-  expect(screen.queryByText('正在更新公司選項…')).toBeNull()
+  // 「已儲存」在重取候選之前就會出現，要等重取結束才能檢查提示消失。
+  await waitFor(() =>
+    expect(screen.queryByText('正在更新公司選項…')).toBeNull(),
+  )
   expect(screen.queryByText(/找不到符合的公司/)).toBeNull()
   expect(
     screen.getByLabelText('承包商').querySelectorAll('option'),

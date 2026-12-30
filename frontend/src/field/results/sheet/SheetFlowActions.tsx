@@ -12,6 +12,7 @@ export function SheetFlowActions({
   notice,
   saveLeave,
   finish,
+  finishWaiting = false,
   currentReady = false,
   next,
 }: {
@@ -24,6 +25,8 @@ export function SheetFlowActions({
   notice: string
   saveLeave: () => void
   finish: () => void
+  /** 正在等預檢結果：只停用「完成」，「暫存離開」仍可按。 */
+  finishWaiting?: boolean
   currentReady?: boolean
   next?: () => void
 }) {
@@ -42,7 +45,8 @@ export function SheetFlowActions({
   )
   const complete = (
     <Button
-      disabled={disabled || (review && pending > 0)}
+      aria-busy={finishWaiting || undefined}
+      disabled={disabled || (review && pending > 0) || finishWaiting}
       variant={currentReady || !incomplete ? 'primary' : 'secondary'}
       aria-label={label}
       onClick={advance || finish}

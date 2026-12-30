@@ -177,6 +177,8 @@ export function highestRoleLabel(
  */
 export const BUTTON_COPY = {
   handleDeficiency: '處理缺失',
+  /** 缺失已是「已改善」時，卡片上的入口：不再叫「處理」，避免像沒處理完。 */
+  registerAgain: '再登記一次',
   viewDeficiency: '看缺失',
   saveAndLeave: '暫存離開',
   nextItem: '下一項',
