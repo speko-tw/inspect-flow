@@ -341,6 +341,7 @@ export function ReportDeliverySection({
           )
         }
         canRevise={detail.can_revise}
+        managers={detail.managers}
         onRetryPaperReturnNote={() => {
           setPaperReturnNoteErrorState(null)
           setReturnNoteRetry((value) => value + 1)

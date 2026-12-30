@@ -28,6 +28,7 @@ export function ReportDeliveryPanel({
   allowPrintBeforeSend = false,
   showManagerGuidance = false,
   canRevise,
+  managers,
   onRetryPaperReturnNote,
 }: {
   printPanel?: PrintPanelRenderer
@@ -38,6 +39,7 @@ export function ReportDeliveryPanel({
   allowPrintBeforeSend?: boolean
   showManagerGuidance?: boolean
   canRevise?: boolean
+  managers?: string[]
   onRetryPaperReturnNote?: () => void
   report: DeliveryReport
   canManage: boolean
@@ -49,6 +51,15 @@ export function ReportDeliveryPanel({
     null,
   )
   const [message, setMessage] = useState('')
+  const managerNames = managers
+    ?.map((name) => name.trim())
+    .filter(Boolean)
+    .join('、')
+  const managerActions =
+    canRevise === false ? '登記送出、業主回覆與更正' : '登記送出與業主回覆'
+  const managerGuidance = managerNames
+    ? `${managerActions}，請找專案經理：${managerNames}。`
+    : '請找專案經理。'
   useEffect(() => {
     if (!message) return
     const timer = setTimeout(() => setMessage(''), 5000)
@@ -164,13 +175,7 @@ export function ReportDeliveryPanel({
             )}
           </>
         )}
-        {showManagerGuidance && (
-          <p>
-            {canRevise === false
-              ? '登記送出、業主回覆與更正請聯絡專案經理。'
-              : '登記送出與業主回覆請聯絡專案經理。'}
-          </p>
-        )}
+        {showManagerGuidance && <p>{managerGuidance}</p>}
         {report.sent_on && report.owner_response && (
           <p>業主接受只代表同意到場查驗，不代表查驗合格。</p>
         )}

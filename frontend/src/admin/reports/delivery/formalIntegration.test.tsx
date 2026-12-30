@@ -214,9 +214,47 @@ it('結果不明時移除可先通知行政列印的引導', async () => {
   expect(screen.queryByRole('button', { name: '通知行政列印' })).toBeNull()
 })
 
-it.each(['engineer', 'inspector', 'viewer'] as const)(
-  '已核發現行版的非經理角色%s看得到正確聯絡說明',
-  (role) => {
+it.each([
+  {
+    role: 'inspector',
+    canRevise: false,
+    managers: ['DEMO 經理'],
+    expected: '登記送出、業主回覆與更正，請找專案經理：DEMO 經理。',
+  },
+  {
+    role: 'engineer',
+    canRevise: false,
+    managers: ['DEMO 經理一', 'DEMO 經理二'],
+    expected:
+      '登記送出、業主回覆與更正，請找專案經理：DEMO 經理一、DEMO 經理二。',
+  },
+  {
+    role: 'viewer',
+    canRevise: true,
+    managers: ['DEMO 經理'],
+    expected: '登記送出與業主回覆，請找專案經理：DEMO 經理。',
+  },
+  {
+    role: 'engineer',
+    canRevise: false,
+    managers: [],
+    expected: '請找專案經理。',
+  },
+  {
+    role: 'inspector',
+    canRevise: true,
+    managers: undefined,
+    expected: '請找專案經理。',
+  },
+  {
+    role: 'viewer',
+    canRevise: false,
+    managers: [' ', ''],
+    expected: '請找專案經理。',
+  },
+] as const)(
+  '已核發現行版顯示姓名與能力相符的聯絡說明：$expected',
+  ({ role, canRevise, managers, expected }) => {
     route(
       <ReportDeliverySection
         detail={{
@@ -224,7 +262,8 @@ it.each(['engineer', 'inspector', 'viewer'] as const)(
           viewer_project_role: role,
           status: 'ISSUED',
           lifecycle: 'CURRENT',
-          can_revise: false,
+          can_revise: canRevise,
+          managers: managers ? [...managers] : undefined,
           sent_on: null,
           owner_response: null,
         }}
@@ -233,9 +272,7 @@ it.each(['engineer', 'inspector', 'viewer'] as const)(
         onChanged={vi.fn()}
       />,
     )
-    expect(
-      screen.getByText('登記送出、業主回覆與更正請聯絡專案經理。'),
-    ).toBeVisible()
+    expect(screen.getByText(expected)).toBeVisible()
     expect(screen.queryByText(/在這裡登記/)).toBeNull()
     expect(screen.queryByRole('button', { name: '登記送出' })).toBeNull()
     expect(screen.queryByRole('button', { name: '登記業主回覆' })).toBeNull()
@@ -259,7 +296,7 @@ it('非經理可更正時不把更正責任也交給專案經理', () => {
       onChanged={vi.fn()}
     />,
   )
-  expect(screen.getByText('登記送出與業主回覆請聯絡專案經理。')).toBeVisible()
+  expect(screen.getByText('請找專案經理。')).toBeVisible()
   expect(screen.queryByText(/更正.*請聯絡專案經理/)).toBeNull()
 })
 
@@ -272,6 +309,7 @@ it('整頁只由送出區說明非經理的送出與回覆責任', () => {
     can_issue: false,
     can_revise: true,
     can_read_history: false,
+    managers: ['DEMO 經理'],
     sent_on: null,
     owner_response: null,
   } as api.ReportDetail
@@ -303,7 +341,9 @@ it('整頁只由送出區說明非經理的送出與回覆責任', () => {
       onOpen={vi.fn()}
     />,
   )
-  expect(screen.getByText('登記送出與業主回覆請聯絡專案經理。')).toBeVisible()
+  expect(
+    screen.getByText('登記送出與業主回覆，請找專案經理：DEMO 經理。'),
+  ).toBeVisible()
   expect(screen.getAllByText(/登記送出與業主回覆/)).toHaveLength(1)
   expect(screen.queryByText(/核發後內容不能修改/)).toBeNull()
 })
