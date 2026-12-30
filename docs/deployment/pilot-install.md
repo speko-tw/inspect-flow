@@ -1497,12 +1497,12 @@ done
   for service in app migrate initialize; do
     DATA_SOURCE="$(printf '%s\n' "$CONFIG_JSON" | jq -er \
       --arg service "$service" \
-      '.services[$service].volumes[]? | \
+      '.services[$service].volumes[]? |
        select(.target == "/data") | .source')"
     test "$DATA_SOURCE" = "$INSPECTFLOW_RESTORE_TARGET/data"
   done
   UPLOAD_SOURCE="$(printf '%s\n' "$CONFIG_JSON" | jq -er \
-    '.services.app.volumes[]? | \
+    '.services.app.volumes[]? |
      select(.target == "/uploads") | .source')"
   test "$UPLOAD_SOURCE" = "$INSPECTFLOW_RESTORE_TARGET/uploads"
   normal up -d --wait --wait-timeout 120
