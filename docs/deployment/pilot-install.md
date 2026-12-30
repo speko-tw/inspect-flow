@@ -429,6 +429,8 @@ docker compose exec -T app python -m app.cli.integrity_report --backup /backups/
 
 **執行**：先確認備份根目錄對目前維護帳號可讀。升級用途會從 SAVE 讀取備份 NAME；`other` 會列出所有有效備份（含 `-keep`），由操作者輸入完整 NAME，並再次確認清單顯示的建立時間與版本。不得只憑排序選最新項目。工具 image 一律使用完整 `@sha256:` digest；較舊備份若沒有還原 CLI，須用含還原 CLI 的較新工具 image。selector 會依用途、備份版本與工具 image 決定是否讓容器內還原 CLI 讀舊格式；操作者不手動提供 `--allow-upgrade`。資料仍是舊版，後續 migration 必須依各中間版本的 `release.json` 順序執行。
 
+若 SAVE 或備份檔案／目錄需要管理員權限，腳本只用 `sudo -n` 讀取，不會等待密碼輸入。開始維護前先執行 `sudo -v`；若命令仍失敗，核對 SAVE 記錄的備份路徑與檔案是否存在，保留原檔停止，不要刪改 SAVE。
+
 在部署目錄執行以下單行命令建立新 target 並開始互動選擇：
 
 ```sh

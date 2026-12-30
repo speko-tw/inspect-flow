@@ -5,8 +5,10 @@ import copy
 import hashlib
 import io
 import json
+import os
 import runpy
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -887,6 +889,215 @@ class UpgradeTests(unittest.TestCase):
                 environment["INSPECTFLOW_NGINX_CONTAINER"],
                 runner.proxy_container,
             )
+
+    def test_selector_metadata_is_whitelisted_and_read_only(self):
+        with tempfile.TemporaryDirectory() as directory:
+            runner = Runner(Path(directory) / "output")
+            backup_root = runner.temp / "backups"
+            save_name = "inspectflow-backup-20261230T120000Z-keep"
+            save_dir = backup_root / save_name
+            save_dir.mkdir(parents=True)
+            manifest_path = save_dir / "manifest.json"
+            manifest_path.write_text(
+                json.dumps(
+                    {
+                        "name": save_name,
+                        "created_at": "2026-12-30T12:00:00Z",
+                        "app": {"version": "0.7.7"},
+                        "image": {
+                            "name": "inspect-flow",
+                            "digest": "sha256:" + "a" * 64,
+                        },
+                        "unlisted": "private-test-marker",
+                    }
+                )
+            )
+            old_config = runner.temp / "old.json"
+            old_config.write_text(
+                json.dumps(
+                    {
+                        "services": {
+                            "app": {
+                                "volumes": [
+                                    {
+                                        "type": "bind",
+                                        "source": str(backup_root),
+                                        "target": "/backups",
+                                    }
+                                ]
+                            }
+                        }
+                    }
+                )
+            )
+            candidate = (
+                "127.0.0.1:18447/inspect-flow@sha256:" + "b" * 64
+            )
+            safe_manifest = {
+                "name": save_name,
+                "created_at": "2026-12-30T12:00:00Z",
+                "version": "0.7.7",
+                "image_name": "inspect-flow",
+                "image_digest": "sha256:" + "a" * 64,
+            }
+            with patch.object(
+                runner,
+                "run",
+                return_value=subprocess.CompletedProcess(
+                    [], 0, json.dumps(safe_manifest), ""
+                ),
+            ) as execute:
+                runner.capture_selector_save_metadata(
+                    old_config, save_dir, save_name, candidate
+                )
+            metadata_path = runner.output / "selector-save-metadata.json"
+            self.assertEqual(metadata_path.stat().st_mode & 0o777, 0o600)
+            saved = json.loads(metadata_path.read_text())
+            self.assertTrue(saved["save_parent_matches_bind"])
+            self.assertEqual(
+                saved["readonly_container_manifest"]["image_digest"],
+                "sha256:" + "a" * 64,
+            )
+            self.assertNotIn(
+                "unlisted", saved["readonly_container_manifest"]
+            )
+            args = execute.call_args.args[0]
+            self.assertIn("readonly", args[args.index("--mount") + 1])
+            self.assertEqual(args[args.index("--user") + 1], "0:0")
+
+    def test_selector_metadata_marks_nonobject_manifest(self):
+        with tempfile.TemporaryDirectory() as directory:
+            runner = Runner(Path(directory) / "output")
+            backup_root = runner.temp / "backups"
+            save_name = "inspectflow-backup-20261230T120001Z-keep"
+            save_dir = backup_root / save_name
+            save_dir.mkdir(parents=True)
+            old_config = runner.temp / "old.json"
+            old_config.write_text(
+                json.dumps(
+                    {
+                        "services": {
+                            "app": {
+                                "volumes": [
+                                    {
+                                        "source": str(backup_root),
+                                        "target": "/backups",
+                                    }
+                                ]
+                            }
+                        }
+                    }
+                )
+            )
+            def execute_projection(command, **kwargs):
+                projection = command[command.index("-c") + 1]
+                manifest = Path(directory) / "nonobject-manifest.json"
+                manifest.write_text("[]\n")
+                result = subprocess.run(
+                    [sys.executable, "-c", projection, str(manifest)],
+                    text=True,
+                    capture_output=True,
+                    check=False,
+                )
+                return subprocess.CompletedProcess(
+                    command, result.returncode, result.stdout, result.stderr
+                )
+
+            with patch.object(runner, "run", side_effect=execute_projection):
+                runner.capture_selector_save_metadata(
+                    old_config,
+                    save_dir,
+                    save_name,
+                    "127.0.0.1:18447/inspect-flow@sha256:" + "c" * 64,
+                )
+            saved = json.loads(
+                (runner.output / "selector-save-metadata.json").read_text()
+            )
+            self.assertEqual(
+                saved["readonly_container_manifest"]["manifest_type"], "list"
+            )
+            self.assertEqual(
+                saved["readonly_container_manifest"]["read_error_type"],
+                "ManifestNotObject",
+            )
+
+    def test_backup_reader_uses_exact_operand_access(self):
+        if os.geteuid() == 0:
+            self.skipTest("此回歸需以非 root 呼叫者驗證權限路由")
+        library = (
+            Path(__file__).resolve().parents[2]
+            / "scripts/deploy/restore-functions.sh"
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            public = root / "public"
+            public.mkdir(mode=0o755)
+            readable = public / "manifest.json"
+            readable.write_text("{}\n")
+            readable.chmod(0o600)
+            protected = root / "protected"
+            protected.mkdir(mode=0o700)
+            private_manifest = protected / "manifest.json"
+            private_manifest.write_text("{}\n")
+            private_manifest.chmod(0o600)
+            protected.chmod(0o000)
+            marker = root / "sudo-called"
+            self.assertTrue(os.access(public, os.R_OK | os.X_OK))
+            self.assertFalse(os.access(protected, os.X_OK))
+
+            def run_check(access_path: Path, operand: Path, check: str):
+                script = (
+                    'source "$1"\n'
+                    'sudo() {\n'
+                    '  [ "$1" = -n ] || return 90\n'
+                    '  printf "called\\n" >> "$BACKUP_SUDO_MARKER"\n'
+                    '  return 0\n'
+                    '}\n'
+                    f'backup_run "$2" test {check} "$3"\n'
+                )
+                return subprocess.run(
+                    [
+                        "bash",
+                        "-c",
+                        script,
+                        "backup-reader-test",
+                        str(library),
+                        str(access_path),
+                        str(operand),
+                    ],
+                    text=True,
+                    capture_output=True,
+                    env={
+                        **os.environ,
+                        "BACKUP_SUDO_MARKER": str(marker),
+                    },
+                    check=False,
+                )
+
+            direct = run_check(readable, readable, "-f")
+            self.assertEqual(direct.returncode, 0)
+            self.assertFalse(marker.exists())
+
+            try:
+                privileged = run_check(
+                    private_manifest, private_manifest, "-f"
+                )
+                self.assertEqual(privileged.returncode, 0)
+                self.assertEqual(marker.read_text(), "called\n")
+            finally:
+                protected.chmod(0o700)
+            marker.unlink()
+
+            missing = public / "missing.json"
+            rejected_missing = run_check(missing, missing, "-f")
+            self.assertNotEqual(rejected_missing.returncode, 0)
+            self.assertFalse(marker.exists())
+
+            symlink = public / "manifest-link.json"
+            symlink.symlink_to(readable)
+            rejected_symlink = run_check(symlink, symlink, "! -L")
+            self.assertNotEqual(rejected_symlink.returncode, 0)
+            self.assertFalse(marker.exists())
 
     def test_failed_migrate_keeps_before_and_logs(self):
         with tempfile.TemporaryDirectory() as directory:

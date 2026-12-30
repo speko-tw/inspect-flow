@@ -70,8 +70,34 @@ operator_install() {
     sudo install -m 600 -o "$(id -u)" -g "$(id -g)" "$source" "$target"
   fi
 }
+backup_path_accessible() {
+  # 用實際 operand 判斷讀取與目錄搜尋權限，避免只檢查備份根目錄。
+  local path="$1" parent
+  case "$path" in
+    */*)
+      parent="${path%/*}"
+      [ -n "$parent" ] || parent=/
+      ;;
+    *) parent=. ;;
+  esac
+  if [ -d "$path" ]; then
+    [ -r "$path" ] && [ -x "$path" ]
+  elif [ -e "$path" ] || [ -L "$path" ]; then
+    [ -r "$path" ] && [ -x "$parent" ]
+  else
+    # 父目錄可搜尋時，直接檢查不存在的 operand 已足夠。
+    [ -x "$parent" ]
+  fi
+}
 backup_run() {
-  if [ -r "$INSPECTFLOW_RESTORE_BACKUPS" ]; then "$@"; else sudo "$@"; fi
+  local access_path="$1"
+  shift
+  # 備份根目錄可讀不代表實際子項可讀，提權判斷必須用 operand。
+  if backup_path_accessible "$access_path"; then
+    "$@"
+  else
+    sudo -n "$@"
+  fi
 }
 save_verify() {
   if [ -r "$1/SHA256SUMS" ]; then
@@ -165,21 +191,28 @@ load_upgrade_save() {
     *) echo '4.2 SAVE 備份名稱無效，停止' >&2; return 1 ;;
   esac
   SAVED_BACKUP_DIR="$INSPECTFLOW_RESTORE_BACKUPS/$SAVED_BACKUP_NAME"
-  if ! backup_run test -d "$SAVED_BACKUP_DIR" || \
-    ! backup_run test -f "$SAVED_BACKUP_DIR/manifest.json" || \
-    ! backup_run test ! -L "$SAVED_BACKUP_DIR/manifest.json"; then
-    echo 'SAVE 指向的升級前備份或 manifest 不存在，停止還原' >&2
+  if ! backup_run "$SAVED_BACKUP_DIR" test -d "$SAVED_BACKUP_DIR" || \
+    ! backup_run "$SAVED_BACKUP_DIR/manifest.json" \
+      test -f "$SAVED_BACKUP_DIR/manifest.json" || \
+    ! backup_run "$SAVED_BACKUP_DIR/manifest.json" \
+      test ! -L "$SAVED_BACKUP_DIR/manifest.json"; then
+    echo 'SAVE 指向的備份或 manifest 不存在或無法讀取／驗證，停止還原' >&2
     return 1
   fi
-  SAVED_BACKUP_CREATED_AT="$(backup_run jq -er \
+  SAVED_BACKUP_CREATED_AT="$(backup_run "$SAVED_BACKUP_DIR/manifest.json" \
+    jq -er \
     '.created_at | strings' "$SAVED_BACKUP_DIR/manifest.json")"
-  SAVED_MANIFEST_NAME="$(backup_run jq -er \
+  SAVED_MANIFEST_NAME="$(backup_run "$SAVED_BACKUP_DIR/manifest.json" jq -er \
     '.name | strings' "$SAVED_BACKUP_DIR/manifest.json")"
-  SAVED_MANIFEST_VERSION="$(backup_run jq -er \
+  SAVED_MANIFEST_VERSION="$(backup_run "$SAVED_BACKUP_DIR/manifest.json" \
+    jq -er \
     '.app.version | strings' "$SAVED_BACKUP_DIR/manifest.json")"
-  SAVED_MANIFEST_IMAGE_NAME="$(backup_run jq -er \
+  SAVED_MANIFEST_IMAGE_NAME="$(backup_run "$SAVED_BACKUP_DIR/manifest.json" \
+    jq -er \
     '.image.name | strings' "$SAVED_BACKUP_DIR/manifest.json")"
-  SAVED_MANIFEST_IMAGE_DIGEST="$(backup_run jq -er \
+  SAVED_MANIFEST_IMAGE_DIGEST="$(backup_run \
+    "$SAVED_BACKUP_DIR/manifest.json" \
+    jq -er \
     '.image.digest | strings' "$SAVED_BACKUP_DIR/manifest.json")"
   if [ -z "$SAVED_BACKUP_CREATED_AT" ] || \
     [ -z "$SAVED_BACKUP_VERSION" ] || \

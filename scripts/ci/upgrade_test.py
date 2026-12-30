@@ -13,6 +13,7 @@ import select
 import shutil
 import signal
 import socket
+import stat
 import subprocess
 import sys
 import tempfile
@@ -950,6 +951,150 @@ class Runner:
             ],
         )
 
+    @staticmethod
+    def path_access_metadata(path: Path) -> dict[str, Any]:
+        """只記錄指定備份路徑的權限 metadata，不讀取檔案內容。"""
+        result: dict[str, Any] = {
+            "path": str(path),
+            "caller_readable": os.access(path, os.R_OK),
+            "caller_traversable": os.access(
+                path if path.is_dir() else path.parent, os.X_OK
+            ),
+        }
+        try:
+            info = path.lstat()
+        except OSError as error:
+            result["stat_error_type"] = type(error).__name__
+            return result
+        result.update(
+            {
+                "uid": info.st_uid,
+                "gid": info.st_gid,
+                "mode": format(info.st_mode & 0o7777, "04o"),
+                "is_directory": stat.S_ISDIR(info.st_mode),
+                "is_regular_file": stat.S_ISREG(info.st_mode),
+                "is_symlink": stat.S_ISLNK(info.st_mode),
+            }
+        )
+        return result
+
+    def capture_selector_save_metadata(
+        self,
+        old_config: Path,
+        save_dir: Path,
+        save_name: str,
+        candidate_ref: str,
+    ) -> None:
+        """選擇前保存 SAVE 與本次 /backups bind 的安全投影。"""
+        expected_root = (self.temp / "backups").resolve()
+        compose = json.loads(old_config.read_text())
+        mounts = [
+            item
+            for item in compose["services"]["app"].get("volumes", [])
+            if item.get("target") == "/backups"
+        ]
+        if len(mounts) != 1:
+            raise RuntimeError("選擇前診斷找不到唯一 /backups bind")
+        bind_source = Path(mounts[0]["source"]).resolve()
+        if bind_source != expected_root:
+            raise RuntimeError("選擇前診斷拒絕非本次 /backups bind")
+        if save_dir.parent != expected_root or save_dir.name != save_name:
+            raise RuntimeError("SAVE 名稱或根目錄不在本次 /backups bind")
+        if not re.fullmatch(
+            r"inspectflow-backup-[0-9]{8}T[0-9]{6}Z(-keep)?", save_name
+        ):
+            raise RuntimeError("選擇前診斷拒絕無效 SAVE 名稱")
+
+        manifest_path = save_dir / "manifest.json"
+        projection = r"""
+import json
+import os
+import stat
+import sys
+
+path = sys.argv[1]
+item = {"path": path}
+try:
+    info = os.lstat(path)
+    item.update({
+        "uid": info.st_uid,
+        "gid": info.st_gid,
+        "mode": format(stat.S_IMODE(info.st_mode), "04o"),
+        "is_regular_file": stat.S_ISREG(info.st_mode),
+        "is_symlink": stat.S_ISLNK(info.st_mode),
+        "readable": os.access(path, os.R_OK),
+        "parent_traversable": os.access(os.path.dirname(path), os.X_OK),
+    })
+    if item["is_regular_file"] and not item["is_symlink"]:
+        with open(path, encoding="utf-8") as stream:
+            manifest = json.load(stream)
+        if not isinstance(manifest, dict):
+            item["manifest_type"] = type(manifest).__name__
+            item["read_error_type"] = "ManifestNotObject"
+        else:
+            item["name"] = manifest.get("name")
+            item["created_at"] = manifest.get("created_at")
+            app = manifest.get("app")
+            image = manifest.get("image")
+            item["version"] = (
+                app.get("version") if isinstance(app, dict) else None
+            )
+            item["image_name"] = (
+                image.get("name") if isinstance(image, dict) else None
+            )
+            item["image_digest"] = (
+                image.get("digest") if isinstance(image, dict) else None
+            )
+except (OSError, UnicodeError, ValueError) as error:
+    item["read_error_type"] = type(error).__name__
+print(json.dumps(item, sort_keys=True))
+"""
+        container_result = self.run(
+            [
+                "docker",
+                "run",
+                "--rm",
+                "--pull=never",
+                "--network",
+                "none",
+                "--user",
+                "0:0",
+                "--mount",
+                f"type=bind,src={expected_root},dst=/backups,readonly",
+                "--entrypoint",
+                "python",
+                candidate_ref,
+                "-c",
+                projection,
+                f"/backups/{save_name}/manifest.json",
+            ],
+            timeout=30,
+        )
+        manifest = json.loads(container_result.stdout)
+        safe_metadata = {
+            "save_root": str(bind_source),
+            "save_directory": str(save_dir),
+            "save_name": save_name,
+            "backups_bind_source": str(bind_source),
+            "save_parent_matches_bind": save_dir.parent == bind_source,
+            "caller": {
+                "uid": os.getuid(),
+                "gid": os.getgid(),
+                "groups": os.getgroups(),
+            },
+            "host_paths": {
+                "backups_root": self.path_access_metadata(bind_source),
+                "save_directory": self.path_access_metadata(save_dir),
+                "manifest": self.path_access_metadata(manifest_path),
+            },
+            "readonly_container_manifest": manifest,
+        }
+        metadata_path = self.output / "selector-save-metadata.json"
+        metadata_path.write_text(
+            json.dumps(safe_metadata, ensure_ascii=False, indent=2) + "\n"
+        )
+        metadata_path.chmod(0o600)
+
     def start_registry_fixture(self) -> None:
         """以固定 digest 啟動只供本次 candidate push 使用的 registry。"""
         self.start_aux_container(
@@ -1525,6 +1670,9 @@ class Runner:
         old_image_ref = self.expected_images[old]
         if target_ref == old_image_ref:
             raise RuntimeError("candidate digest 與舊 digest 相同")
+        self.capture_selector_save_metadata(
+            old, save_dir, save_name, target_ref
+        )
         self.deploy_script(
             "select-restore.sh",
             "--new",

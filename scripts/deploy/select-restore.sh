@@ -300,23 +300,28 @@ select_new() {
   export INSPECTFLOW_RESTORE_TEMP
 : "${INSPECTFLOW_RESTORE_BACKUPS:?先設定實際線上備份根目錄}"
 printf '可用備份（含 -keep；逐筆顯示時間與版本）：\n'
-BACKUP_CANDIDATES="$(backup_run find "$INSPECTFLOW_RESTORE_BACKUPS" \
+BACKUP_CANDIDATES="$(backup_run "$INSPECTFLOW_RESTORE_BACKUPS" \
+  find "$INSPECTFLOW_RESTORE_BACKUPS" \
   -mindepth 1 -maxdepth 1 -type d -name 'inspectflow-backup-*' -print)"
 while IFS= read -r candidate; do
   [ -n "$candidate" ] || continue
   candidate_name="${candidate##*/}"
   if printf '%s\n' "$candidate_name" | grep -Eq \
     '^inspectflow-backup-[0-9]{8}T[0-9]{6}Z(-keep)?$' && \
-    backup_run test -f "$candidate/manifest.json" && \
-    backup_run test ! -L "$candidate/manifest.json"; then
+    backup_run "$candidate/manifest.json" \
+      test -f "$candidate/manifest.json" && \
+    backup_run "$candidate/manifest.json" \
+      test ! -L "$candidate/manifest.json"; then
     # jq filter 是程式文字，必須保留單引號供 jq 解析。
     # shellcheck disable=SC2016
-    candidate_version="$(backup_run jq -er --arg name "$candidate_name" \
+    candidate_version="$(backup_run "$candidate/manifest.json" \
+      jq -er --arg name "$candidate_name" \
       'select(.name == $name) | .app.version | strings' \
       "$candidate/manifest.json")"
     # jq filter 是程式文字，必須保留單引號供 jq 解析。
     # shellcheck disable=SC2016
-    candidate_created_at="$(backup_run jq -er --arg name "$candidate_name" \
+    candidate_created_at="$(backup_run "$candidate/manifest.json" \
+      jq -er --arg name "$candidate_name" \
       'select(.name == $name) | .created_at | strings' \
       "$candidate/manifest.json")"
     printf '%s\t%s\tv%s\n' \
@@ -365,26 +370,30 @@ if ! printf '%s\n' "$NAME" | grep -Eq \
   exit 1
 fi
 BACKUP_DIR="$INSPECTFLOW_RESTORE_BACKUPS/$NAME"
-if ! backup_run test -d "$BACKUP_DIR"; then
-  echo '找不到指定的備份目錄，停止' >&2
+if ! backup_run "$BACKUP_DIR" test -d "$BACKUP_DIR"; then
+  echo '指定備份目錄不存在或無法讀取／驗證，停止' >&2
   exit 1
 fi
-if ! backup_run test -f "$BACKUP_DIR/manifest.json"; then
-  echo '指定的備份缺少 manifest.json，停止' >&2
+if ! backup_run "$BACKUP_DIR/manifest.json" \
+  test -f "$BACKUP_DIR/manifest.json"; then
+  echo 'manifest.json 不存在或無法讀取／驗證，停止' >&2
   exit 1
 fi
-if ! backup_run test ! -L "$BACKUP_DIR/manifest.json"; then
+if ! backup_run "$BACKUP_DIR/manifest.json" \
+  test ! -L "$BACKUP_DIR/manifest.json"; then
   echo 'manifest.json 是符號連結，停止還原' >&2
   exit 1
 fi
 # jq filter 由 jq 解析；Bash 不得展開其中的變數。
 # shellcheck disable=SC2016
-BACKUP_VERSION="$(backup_run jq -er --arg name "$NAME" \
+BACKUP_VERSION="$(backup_run "$BACKUP_DIR/manifest.json" \
+  jq -er --arg name "$NAME" \
   'select(.name == $name) | .app.version | strings' \
   "$BACKUP_DIR/manifest.json")"
 # jq filter 由 jq 解析，必須保留為字面參數。
 # shellcheck disable=SC2016
-BACKUP_CREATED_AT="$(backup_run jq -er --arg name "$NAME" \
+BACKUP_CREATED_AT="$(backup_run "$BACKUP_DIR/manifest.json" \
+  jq -er --arg name "$NAME" \
   'select(.name == $name) | .created_at | strings' \
   "$BACKUP_DIR/manifest.json")"
 test -n "$BACKUP_VERSION"
@@ -395,12 +404,14 @@ printf '%s\n' "$BACKUP_VERSION" | \
   }
 # jq filter 由 jq 解析；Bash 不得展開其中的變數。
 # shellcheck disable=SC2016
-BACKUP_IMAGE_NAME="$(backup_run jq -er --arg name "$NAME" \
+BACKUP_IMAGE_NAME="$(backup_run "$BACKUP_DIR/manifest.json" \
+  jq -er --arg name "$NAME" \
   'select(.name == $name) | .image.name | strings' \
   "$BACKUP_DIR/manifest.json")"
 # jq filter 由 jq 解析，必須保留為字面參數。
 # shellcheck disable=SC2016
-BACKUP_IMAGE_DIGEST="$(backup_run jq -er --arg name "$NAME" \
+BACKUP_IMAGE_DIGEST="$(backup_run "$BACKUP_DIR/manifest.json" \
+  jq -er --arg name "$NAME" \
   'select(.name == $name) | .image.digest | strings' \
   "$BACKUP_DIR/manifest.json")"
 printf '%s\n' "$BACKUP_IMAGE_DIGEST" | \
@@ -464,9 +475,10 @@ elif [ "$RESTORE_PURPOSE" = 'upgrade-return' ]; then
     fi
     RESTORE_ALLOW=--allow-upgrade
   else
-    # jq filter is parsed by jq; its field references must stay literal.
+    # jq 篩選式需保留字面欄位名稱，避免 shell 展開內容。
     # shellcheck disable=SC2016
-    INSPECTFLOW_RESTORE_TOOL_IMAGE="$(backup_run jq -er --arg name "$NAME" \
+    INSPECTFLOW_RESTORE_TOOL_IMAGE="$(backup_run \
+      "$BACKUP_DIR/manifest.json" jq -er --arg name "$NAME" \
       'select(.name == $name) | .image.name + "@" + .image.digest' \
       "$BACKUP_DIR/manifest.json")"
   fi
