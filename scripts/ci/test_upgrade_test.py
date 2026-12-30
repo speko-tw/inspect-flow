@@ -897,14 +897,15 @@ class UpgradeTests(unittest.TestCase):
                     wrapper = Path(
                         runner.failure_path(kind).split(os.pathsep)[0]
                     )
+                    # 一般參數不會被 GNU／uutils echo 當成自身選項。
                     untouched = subprocess.run(
-                        [str(wrapper / "docker"), "--version"],
+                        [str(wrapper / "docker"), "info"],
                         text=True,
                         capture_output=True,
                         check=False,
                     )
                     self.assertEqual(untouched.returncode, 0)
-                    self.assertEqual(untouched.stdout.strip(), "--version")
+                    self.assertEqual(untouched.stdout.strip(), "info")
                 injected = subprocess.run(
                     [
                         str(runner.temp / "fault-baseline/docker"),
