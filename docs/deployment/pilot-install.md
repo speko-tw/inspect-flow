@@ -1820,18 +1820,18 @@ done
        printf 'STEP8_SAVE_POINTER=%q\n' "$STEP8_SAVE_POINTER"
        cat <<'STEP8'
    set -euo pipefail
-if [ ! -r ./restore-functions.sh ]; then
-  printf '純函式檔 ./restore-functions.sh 不存在或不可讀；尚未開始停止站台。\n' >&2
-  docker compose ps -a >&2 || true
-  printf '依 §4.5 重新抽取並保存整份 restore-functions.sh，再執行 bash ./rollback-step8.sh。\n' >&2
-  exit 2
-fi
-if [ ! -r "$STEP8_STATE_FILE" ]; then
-  printf '4.5 state 檔不存在或不可讀：%s；尚未開始停止站台。\n' "$STEP8_STATE_FILE" >&2
-  docker compose ps -a >&2 || true
-  printf '先核對 4.5 輸出的專用暫存路徑與原選擇。不要改選 upgrade-return，也不要刪除現有 target。若 state 確實遺失，依 §4.5 以同一份備份重做 upgrade-copy 的 check-only 與確認，使用新輸出的 state/temp 路徑，再重新產生此執行器。\n' >&2
-  exit 2
-fi
+   if [ ! -r ./restore-functions.sh ]; then
+     printf '純函式檔 ./restore-functions.sh 不存在或不可讀；尚未開始停止站台。\n' >&2
+     docker compose ps -a >&2 || true
+     printf '依 §4.5 重新抽取並保存整份 restore-functions.sh，再執行 bash ./rollback-step8.sh。\n' >&2
+     exit 2
+   fi
+   if [ ! -r "$STEP8_STATE_FILE" ]; then
+     printf '4.5 state 檔不存在或不可讀：%s；尚未開始停止站台。\n' "$STEP8_STATE_FILE" >&2
+     docker compose ps -a >&2 || true
+     printf '先核對 4.5 輸出的專用暫存路徑與原選擇。不要改選 upgrade-return，也不要刪除現有 target。若 state 確實遺失，依 §4.5 以同一份備份重做 upgrade-copy 的 check-only 與確認，使用新輸出的 state/temp 路徑，再重新產生此執行器。\n' >&2
+     exit 2
+   fi
    source ./restore-functions.sh
    source "$STEP8_STATE_FILE"
    export INSPECTFLOW_UPGRADE_SAVE_PATH_FILE="$STEP8_SAVE_POINTER"
@@ -1903,7 +1903,7 @@ fi
      trap - ERR
    )
    rollback_saved_site
-STEP8
+   STEP8
      } > "$STEP8_SCRIPT"
      chmod 700 "$STEP8_SCRIPT"
      if bash ./rollback-step8.sh; then
