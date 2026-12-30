@@ -717,7 +717,7 @@ docker compose exec -T app python -m app.cli.integrity_report --backup /backups/
 
 #### 新目錄與兩種不同的 override
 
-把下列純函式區塊存成 `restore-functions.sh`。只 source 此檔會定義函式，不會停站、建立目錄、改檔或呼叫 Docker；重連後可安全重複 source。若現場使用多個 Compose override，依原順序保留在 `COMPOSE_FILE`（以冒號分隔）；沒有自訂清單時沿用 `compose.yaml` 與存在的 `compose.override.yaml`。
+每次維護開始，依當次手冊原文重新抽取並保存整份 `restore-functions.sh`；重連後只 source 這份函式檔，不重跑已完成選擇或還原等有副作用區塊。只 source 此檔會定義函式，不會停站、建立目錄、改檔或呼叫 Docker；重連後可安全重複 source。若現場使用多個 Compose override，依原順序保留在 `COMPOSE_FILE`（以冒號分隔）；沒有自訂清單時沿用 `compose.yaml` 與存在的 `compose.override.yaml`。
 
 4.2 SAVE 會記錄 Compose 中 app 的 `/backups` 主機 bind 路徑。`load_upgrade_save` 驗完 SAVE 雜湊後，會從該記錄設定 `INSPECTFLOW_RESTORE_BACKUPS`，所以 5 節或新開的 5.1 維護 shell 不必沿用舊 shell 的 export。
 
@@ -923,9 +923,12 @@ restore_saved_deployment_files() {
       return 1
     }
   done <<< "$saved_map"
-  config_old="$(mktemp "$PWD/config.before-rollback.XXXXXXXX")" || return 1
-  rmdir "$config_old" || return 1
-  operator_run . mv config "$config_old" || return 1
+  if [ -e config ] || [ -L config ]; then
+    config_old="$(mktemp -d "$PWD/config.before-rollback.XXXXXXXX")" || \
+      return 1
+    rmdir "$config_old" || return 1
+    operator_run . mv config "$config_old" || return 1
+  fi
   operator_copy "$SAVE/config" ./config || return 1
   while IFS="$(printf '\t')" read -r original_path saved_path; do
     [ -n "$original_path" ] && [ -n "$saved_path" ] || continue
@@ -1479,7 +1482,18 @@ done
 
 第二步是部署前檢查，放在 `down` 之前：設定有錯時指令會在這裡中止，服務還在跑，不會因為設定檔問題而停機。檢查用的是剛 `pull` 下來的新 image，所以也能抓到新版對舊設定的不相容。結束碼依 `.env` 而定：`INSPECTFLOW_DEPLOYMENT_CONFIG` 留空時印出「通用模式」並以 0 結束；有值（`.env.example` 預設是 `/config/inspectflow.toml`）但檔案不存在時，會印出「找不到設定檔」並以 1 結束。**不打算使用設定檔的既有安裝**，請把 `.env` 的 `INSPECTFLOW_DEPLOYMENT_CONFIG` 留空，或先建立 `config/inspectflow.toml`，否則這一步會失敗。啟動後必須先執行 `integrity_report`（有 `[警告]` 要逐項看，與升級前相同即可；錯誤才停下）；再用隔離環境的 DEMO 帳號登入，開啟代表性照片並下載一份已核發報告，確認實體檔案可讀。這些登入與資料寫入驗收只在隔離區執行，正式機依 PDP-R35 只做免登入檢查。
 
-`migration` 失敗先看 `docker compose logs migrate`。不得只把 tag 改回舊版再啟動，也不得讓舊版連到已升級的資料庫。先按 4.5 選 `upgrade-return`，把升級前備份 check-only 並完整還原到全新的 target；原已升級的資料 volume 保持不動且離線。還原成功後，source 4.5 純函式檔、載入本次 SAVE，並用 `restore_saved_deployment_files` 還原 `.env`、Compose、`config/` 與代理設定。保留新 target，使用 SAVE 的完整 image reference 固定 app、migrate、initialize；核對三服務 digest 與新 target mounts 後才啟動。此流程恢復的是新 target 上的升級前資料，不是切回舊 named volume：
+`migration` 失敗先看 `docker compose logs migrate`。不得只把 tag 改回舊版再啟動，也不得讓舊版連到已升級的資料庫。先在同一部署目錄載入純函式並驗證本次 4.2 SAVE，再停止目前專案；**不要加 `-v`**，並確認 app 已不在執行中。接著才按 4.5 原文選 `upgrade-return`，把升級前備份 check-only 並完整還原到全新的 target；原已升級的資料 volume 保持不動且離線。還原成功後，重新 source 4.5 純函式檔、載入本次 SAVE 與 restore state，並用 `restore_saved_deployment_files` 還原 `.env`、Compose、`config/` 與代理設定。保留新 target，使用 SAVE 的完整 image reference 固定 app、migrate、initialize；核對三服務 digest 與新 target mounts 後才啟動。此流程恢復的是新 target 上的升級前資料，不是切回舊 named volume：
+
+```bash
+(
+  set -euo pipefail
+  unset COMPOSE_FILE INSPECTFLOW_IMAGE_TAG INSPECTFLOW_RESTORE_TARGET
+  source ./restore-functions.sh
+  load_upgrade_save
+  normal down              # 不加 -v；保留升級複本及 named volume
+  test -z "$(normal ps -q app)"
+)
+```
 
 ```bash
 (
@@ -1513,7 +1527,7 @@ done
 )
 ```
 
-以下 5.1 第 8 步只適用於 `upgrade-copy`：原資料夾全程未改動，因此可切回原部署；一般升級則必須維持剛才 4.5 建立的新 target。一般停止用 `docker compose down`。**不要加 `-v`**，那會刪除具名資料 volume。
+以下 5.1 第 8 步只適用於 `upgrade-copy`：原資料夾全程未改動，因此可切回原部署；一般升級則必須維持剛才 4.5 建立的新 target。
 
 ### 5.1 以資料複本升級（可直接切回舊站）
 
@@ -1781,32 +1795,132 @@ done
    ```
 
    `integrity_report --backup` 須通過，且該備份 manifest 的各表筆數等於 `after.json`。排程腳本的 `cd` 目錄、備份資料夾或 digest 查詢方式若改了，同步改 crontab 與腳本。
-8. **切回舊站。** `upgrade-copy` 原資料夾與舊 volume 從頭到尾沒被改動，所以不需要還原：
+8. **切回舊站。** `upgrade-copy` 原資料夾與舊 volume 從頭到尾沒被改動，所以不需要還原。用 4.5 輸出的專用暫存路徑與 4.2 SAVE pointer path 做以下兩個操作輸入；重開 shell 時也照此重新設定：
+
+   ```bash
+   export INSPECTFLOW_RESTORE_TEMP='/4.5 輸出的專用暫存路徑'
+   export INSPECTFLOW_UPGRADE_SAVE_PATH_FILE='/4.2 SAVE pointer 路徑'
+   ```
+
+   下列區塊會在部署目錄產生私有的 `rollback-step8.sh`，把兩個路徑寫進檔案，並以子 shell 執行，錯誤不會關閉互動 shell。失敗提示會列出階段與可直接照抄的重入命令；先修正錯誤，再執行該命令：
 
    ```bash
    (
+     set -euo pipefail
+     umask 077
+     : "${INSPECTFLOW_RESTORE_TEMP:?先設定 4.5 暫存路徑}"
+     : "${INSPECTFLOW_UPGRADE_SAVE_PATH_FILE:?先設定 4.2 SAVE pointer 路徑}"
+     STEP8_STATE_FILE="$INSPECTFLOW_RESTORE_TEMP/restore-selection.env"
+     STEP8_SAVE_POINTER="$INSPECTFLOW_UPGRADE_SAVE_PATH_FILE"
+     test -f "$STEP8_STATE_FILE"
+     STEP8_SCRIPT="$PWD/rollback-step8.sh"
+     {
+       printf '%s\n' '#!/bin/bash'
+       printf 'STEP8_STATE_FILE=%q\n' "$STEP8_STATE_FILE"
+       printf 'STEP8_SAVE_POINTER=%q\n' "$STEP8_SAVE_POINTER"
+       cat <<'STEP8'
    set -euo pipefail
-   normal down                      # 不加 -v
-   load_upgrade_save
-   restore_saved_deployment_files
-   ROLLBACK_OVERRIDE="$INSPECTFLOW_RESTORE_TEMP/original-image.yaml"
-   write_saved_image_override "$ROLLBACK_OVERRIDE"
-   unset COMPOSE_FILE INSPECTFLOW_RESTORE_TARGET INSPECTFLOW_IMAGE_TAG
-   rollback() { original -f "$ROLLBACK_OVERRIDE" "$@"; }
-   EXPECTED_ROLLBACK_IMAGE="$SAVED_IMAGE_REF"
-   ROLLBACK_IMAGES="$(rollback config --images | sort -u)"
-   test "$ROLLBACK_IMAGES" = "$EXPECTED_ROLLBACK_IMAGE" || {
-     echo 'Compose 未鎖定 app/migrate/initialize 到 SAVE digest' >&2; exit 1;
-   }
-   rollback up -d --wait --wait-timeout 120 || {
-     echo '站台未恢復健康；保留 digest override，先檢查容器再執行 rollback up -d --wait --wait-timeout 120' >&2
-     exit 1
-   }
-   rollback exec -T app python -c \
-     'from urllib.request import urlopen; r=urlopen("http://127.0.0.1:8000/api/v1/version", timeout=10); assert r.status == 200'
-   rollback exec -T app python -m app.cli.integrity_report --json > back.json
-   KEEP='{alembic: .alembic.revisions, tables, photos, files: .uploads.file_count, bytes: .uploads.total_bytes}'
-   diff <(jq -S "$KEEP" baseline.json) <(jq -S "$KEEP" back.json)
+if [ ! -r ./restore-functions.sh ]; then
+  printf '純函式檔 ./restore-functions.sh 不存在或不可讀；尚未開始停止站台。\n' >&2
+  docker compose ps -a >&2 || true
+  printf '依 §4.5 重新抽取並保存整份 restore-functions.sh，再執行 bash ./rollback-step8.sh。\n' >&2
+  exit 2
+fi
+if [ ! -r "$STEP8_STATE_FILE" ]; then
+  printf '4.5 state 檔不存在或不可讀：%s；尚未開始停止站台。\n' "$STEP8_STATE_FILE" >&2
+  docker compose ps -a >&2 || true
+  printf '先核對 4.5 輸出的專用暫存路徑與原選擇。不要改選 upgrade-return，也不要刪除現有 target。若 state 確實遺失，依 §4.5 以同一份備份重做 upgrade-copy 的 check-only 與確認，使用新輸出的 state/temp 路徑，再重新產生此執行器。\n' >&2
+  exit 2
+fi
+   source ./restore-functions.sh
+   source "$STEP8_STATE_FILE"
+   export INSPECTFLOW_UPGRADE_SAVE_PATH_FILE="$STEP8_SAVE_POINTER"
+   rollback_saved_site() (
+     set -euo pipefail
+     local step8_stage='讀取 4.2 SAVE'
+     step8_failure() {
+       local status=$?
+       local site_state='站台狀態尚未確認'
+       trap - ERR
+       case "$step8_stage" in
+         '讀取 4.2 SAVE')
+           site_state='尚未開始停止；SAVE 載入失敗，請執行 docker compose ps -a 查目前容器狀態'
+           if ! docker compose ps -a >&2; then
+             printf '狀態查詢未成功；請手動執行 docker compose ps -a。\n' >&2
+           fi
+           ;;
+         '以 SAVE Compose 停止目前站台')
+           site_state='停止命令未確認完成；請看下方 Compose ps -a 結果'
+           if ! saved_original ps -a >&2; then
+             printf 'SAVE Compose 狀態查詢失敗；請手動執行 docker compose ps -a。\n' >&2
+           fi
+           ;;
+         '還原部署檔與設定'|'核對 SAVE digest')
+           site_state='停止命令已成功，站台已停止'
+           ;;
+         '啟動 SAVE 站台並等待健康檢查')
+           site_state='已送出啟動，健康檢查尚未完成；請看下方 Compose ps -a 結果'
+           if ! rollback ps -a >&2; then
+             printf 'SAVE Compose 狀態查詢失敗；請手動執行 docker compose ps -a。\n' >&2
+           fi
+           ;;
+         '驗證 API 與資料完整性')
+           site_state='啟動命令已完成，但 API 或資料驗證未通過；服務可能仍在執行，請看下方 Compose ps -a 結果'
+           if ! rollback ps -a >&2; then
+             printf 'SAVE Compose 狀態查詢失敗；請手動執行 docker compose ps -a。\n' >&2
+           fi
+           ;;
+       esac
+       printf '第 8 步在「%s」失敗（exit %s）；%s。修正原因後可照抄重入：bash ./rollback-step8.sh\n' \
+         "$step8_stage" "$status" "$site_state" >&2
+       exit "$status"
+     }
+     trap step8_failure ERR
+     load_upgrade_save
+     step8_stage='以 SAVE Compose 停止目前站台'
+     saved_original down             # 不加 -v
+     step8_stage='還原部署檔與設定'
+     restore_saved_deployment_files
+     ROLLBACK_OVERRIDE="$INSPECTFLOW_RESTORE_TEMP/original-image.yaml"
+     write_saved_image_override "$ROLLBACK_OVERRIDE"
+     unset COMPOSE_FILE INSPECTFLOW_RESTORE_TARGET INSPECTFLOW_IMAGE_TAG
+     rollback() { original -f "$ROLLBACK_OVERRIDE" "$@"; }
+     step8_stage='核對 SAVE digest'
+     EXPECTED_ROLLBACK_IMAGE="$SAVED_IMAGE_REF"
+     ROLLBACK_IMAGES="$(rollback config --images | sort -u)"
+     if [ "$ROLLBACK_IMAGES" != "$EXPECTED_ROLLBACK_IMAGE" ]; then
+       echo 'Compose 未鎖定 app/migrate/initialize 到 SAVE digest' >&2
+       false
+     fi
+     step8_stage='啟動 SAVE 站台並等待健康檢查'
+     rollback up -d --wait --wait-timeout 120
+     step8_stage='驗證 API 與資料完整性'
+     rollback exec -T app python -c \
+       'from urllib.request import urlopen; r=urlopen("http://127.0.0.1:8000/api/v1/version", timeout=10); assert r.status == 200'
+     rollback exec -T app python -m app.cli.integrity_report --json > back.json
+     KEEP='{alembic: .alembic.revisions, tables, photos, files: .uploads.file_count, bytes: .uploads.total_bytes}'
+     diff <(jq -S "$KEEP" baseline.json) <(jq -S "$KEEP" back.json)
+     trap - ERR
+   )
+   rollback_saved_site
+STEP8
+     } > "$STEP8_SCRIPT"
+     chmod 700 "$STEP8_SCRIPT"
+     if bash ./rollback-step8.sh; then
+       printf '已恢復 SAVE 站台並通過 API 與資料比對。\n'
+     else
+       status=$?
+       printf '第 8 步執行器 exit %s。若上方沒有階段失敗訊息，錯誤發生在載入函式或 restore state 之前。\n' "$status" >&2
+       printf '先在部署目錄執行 docker compose ps -a 查站台狀態。\n' >&2
+       printf '核對函式檔 %s 與 state 檔 %s。若函式檔缺失，依 §4.5 重新抽取；若 state 遺失，依 §4.5 以同一份備份重做 upgrade-copy 的 check-only 與確認，不要改選 upgrade-return 或刪除現有 target。\n' \
+         "$PWD/restore-functions.sh" "$STEP8_STATE_FILE" >&2
+       if [ -r "$STEP8_STATE_FILE" ]; then
+         printf '修正後可照抄重入：bash ./rollback-step8.sh\n' >&2
+       else
+         printf 'state 路徑更換後，重新設定 INSPECTFLOW_RESTORE_TEMP 與 INSPECTFLOW_UPGRADE_SAVE_PATH_FILE，再執行本區產生新的 rollback-step8.sh。\n' >&2
+       fi
+       exit "$status"
+     fi
    )
    ```
 
