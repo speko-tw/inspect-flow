@@ -166,8 +166,8 @@ describe('AUT-R55 三態外觀', () => {
     expect(live).toHaveAttribute('role', 'alert')
     expect(live).toHaveAttribute('tabindex', '-1')
     await waitFor(() => expect(live).toHaveFocus())
-    expect(screen.getByRole('group', { name: '外觀' })).toHaveClass(
-      'form-pattern-group',
+    expect(screen.getByRole('group', { name: '外觀選項' })).toHaveClass(
+      'personal-settings-fields',
     )
   })
 

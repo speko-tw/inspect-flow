@@ -3,14 +3,18 @@ import { useLayoutEffect, useRef, useState } from 'react'
 
 import { HttpTimeoutError, outageErrorMessage } from '../http'
 import { SettingsSuggestionsSection } from '../admin/templates/suggestions'
-import { FormGroup } from '../components'
+import { SettingsFields } from './SettingsSection'
 import { APPEARANCE_LABELS } from '../terms'
 import type { Appearance } from './appearance'
 import { useAppearance } from './AppearanceProvider'
 import './AppearanceSettings.css'
 
 /** UDS-AC08：選擇即預覽，失敗回復；與密碼表單分開避免誤送密碼。 */
-export default function AppearanceSettings() {
+export default function AppearanceSettings({
+  includeSuggestions = true,
+}: {
+  includeSuggestions?: boolean
+} = {}) {
   const { preference, savePreference } = useAppearance()
   const [busy, setBusy] = useState(false)
   const [uncertain, setUncertain] = useState(false)
@@ -70,8 +74,8 @@ export default function AppearanceSettings() {
 
   return (
     <>
-      <FormGroup
-        title="外觀"
+      <SettingsFields
+        title="外觀選項"
         description="設定會隨帳號保存，換裝置登入也會沿用。"
       >
         <div
@@ -127,9 +131,9 @@ export default function AppearanceSettings() {
         >
           {feedback}
         </p>
-      </FormGroup>
-      {/* TPL-R34：只對曾提議者顯示，放在外觀之後、密碼表單之前。 */}
-      <SettingsSuggestionsSection />
+      </SettingsFields>
+      {/* TPL-R34：其他呼叫端仍可在外觀後顯示個人建議入口。 */}
+      {includeSuggestions ? <SettingsSuggestionsSection /> : null}
     </>
   )
 }

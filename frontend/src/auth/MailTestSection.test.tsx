@@ -91,7 +91,7 @@ describe('PDP-R42 測試信', () => {
     })
     expect(screen.getByRole('status')).toHaveTextContent('模擬模式不會真寄')
     expect(
-      within(screen.getByRole('group', { name: '郵件測試' })).getByRole(
+      within(screen.getByRole('group', { name: '測試設定' })).getByRole(
         'status',
       ),
     ).toHaveTextContent('測試信已排程')
