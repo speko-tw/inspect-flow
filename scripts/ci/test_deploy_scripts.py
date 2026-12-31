@@ -1,8 +1,10 @@
 """維護入口的故障注入：失敗不得停錯站、留空報告或掩蓋錯誤。"""
 
+import ast
 import hashlib
 import json
 import os
+import re
 import shlex
 import shutil
 import subprocess
@@ -711,14 +713,15 @@ class DeployScriptTests(unittest.TestCase):
     def test_restricted_deployment_writes_use_noninteractive_sudo(self):
         source = self.root / "source"
         source.write_text("snapshot")
-        target = self.root / "target"
+        parent = self.root / "restricted"
+        parent.mkdir()
+        target = parent / "target"
         target.write_text("existing")
-        target.chmod(0o400)
+        parent.chmod(0o500)
         try:
-            self.assertFalse(os.access(target, os.W_OK))
+            self.assertFalse(os.access(parent, os.W_OK))
             for operation in (
                 'operator_run "$3" true',
-                'operator_copy "$2" "$3"',
                 'operator_install "$2" "$3"',
             ):
                 result = self.run_bash(
@@ -731,7 +734,7 @@ class DeployScriptTests(unittest.TestCase):
                 self.assertEqual(result.stderr, "-n")
                 self.assertEqual(target.read_text(), "existing")
         finally:
-            target.chmod(0o600)
+            parent.chmod(0o700)
 
     def test_repeat_restore_preserves_file_metadata_and_skips_equal(self):
         source = self.root / "snapshot"
@@ -762,7 +765,7 @@ class DeployScriptTests(unittest.TestCase):
                 target = self.project / name
                 if name == ".env":
                     target.write_text("DEMO=old\n")
-                    target.chmod(0o644)
+                    target.chmod(0o600)
                 result = self.run_bash(
                     'source "$1"; operator_install "$2" "$3"',
                     str(source),
@@ -809,7 +812,9 @@ class DeployScriptTests(unittest.TestCase):
     def test_repeat_restore_config_authenticates_before_stop(self):
         save, _ = self.resume_fixture()
         config = self.project / "config"
-        config.chmod(0o500)
+        secret = config / "unreadable"
+        secret.write_text("original")
+        secret.chmod(0o000)
         self.fake_expired_sudo(False)
         try:
             result = self.run_bash(
@@ -822,7 +827,7 @@ class DeployScriptTests(unittest.TestCase):
             self.assertIn("尚未執行停站", result.stderr)
             self.assertEqual(self.calls.read_text(), "sudo -v\n")
         finally:
-            config.chmod(0o700)
+            secret.chmod(0o600)
 
     def test_repeat_restore_config_preserves_existing_metadata(self):
         source = self.root / "snapshot"
@@ -858,7 +863,8 @@ class DeployScriptTests(unittest.TestCase):
         wrapper.write_text(
             "#!" + sys.executable + "\n"
             "import os, pathlib, sys\n"
-            "code=sys.argv[2]; sys.argv=['-c', *sys.argv[3:]]\n"
+            "i=sys.argv.index('-c'); code=sys.argv[i+1]; "
+            "sys.argv=['-c', *sys.argv[i+2:]]\n"
             "original=os.replace; failed=False\n"
             "def replace(source, target):\n"
             "    global failed\n"
@@ -884,7 +890,7 @@ class DeployScriptTests(unittest.TestCase):
                 source_file.write_text("snapshot")
                 target_file.write_text("original")
                 target_file.chmod(0o644)
-                self.env["DEMO_FAIL_REPLACE"] = str(target)
+                self.env["DEMO_FAIL_REPLACE"] = str(target.resolve())
                 action = "operator_copy" if directory else "operator_install"
                 body = 'source "$1"; ' + action + ' "$2" "$3"'
                 result = self.run_bash(body, str(source), str(target))
@@ -898,17 +904,112 @@ class DeployScriptTests(unittest.TestCase):
                 self.assertEqual(target_file.read_text(), "snapshot")
                 (self.bin / "disabled-python3").rename(wrapper)
 
+    def complete_upgrade_fixture(self):
+        """完整複本與 SAVE manifest，避免 verify 在缺前提時提早失敗。"""
+        self.activation_fixture()
+        save, _ = self.resume_fixture()
+        image = self.env["DEMO_IMAGE"]
+        name = "inspectflow-backup-20261231T040000Z-keep"
+        backups = self.root / "backups"
+        backup = backups / name
+        backup.mkdir()
+        (backup / "manifest.json").write_text(
+            json.dumps(
+                {
+                    "name": name,
+                    "created_at": "fixture",
+                    "app": {"version": "0.7.7"},
+                    "image": {"name": "demo", "digest": "sha256:" + "a" * 64},
+                }
+            )
+        )
+        for key, value in {
+            "upgrade-backup-root": str(backups),
+            "upgrade-backup-name": name,
+            "upgrade-backup-version": "0.7.7",
+        }.items():
+            (save / key).write_text(value)
+        (save / "SHA256SUMS").write_text(
+            "".join(
+                hashlib.sha256(path.read_bytes()).hexdigest()
+                + "  "
+                + path.name
+                + "\n"
+                for path in sorted(save.iterdir())
+                if path.is_file() and path.name != "SHA256SUMS"
+            )
+        )
+        pointer = self.root / "pointer"
+        pointer.write_text(str(save))
+        self.env["INSPECTFLOW_UPGRADE_SAVE_PATH_FILE"] = str(pointer)
+        state_path = self.project / ".inspectflow-restore-state.env"
+        state = {
+            key: shlex.split(value)[0]
+            for line in state_path.read_text().splitlines()
+            for key, _, value in [line.partition("=")]
+        }
+        state.update(
+            {
+                "RESTORE_PURPOSE": "upgrade-copy",
+                "SAVE": str(save),
+                "SAVED_IMAGE_REF": image,
+                "NAME": name,
+                "BACKUP_DIR": str(backup),
+                "BACKUP_VERSION": "0.7.7",
+                "INSPECTFLOW_UPGRADE_TARGET_IMAGE_REF": image,
+                "INSPECTFLOW_UPGRADE_SAVE_PATH_FILE": str(pointer),
+            }
+        )
+        state_path.write_text(
+            "".join(
+                key + "=" + shlex.quote(value) + "\n"
+                for key, value in state.items()
+            )
+        )
+        (self.project / "baseline.json").write_text("{}")
+
     def test_repeat_restore_verify_after_migration_prints_rollback(self):
-        (self.project / ".env").write_text("COMPOSE_FILE=compose.yaml\n")
-        (self.project / "compose.yaml").write_text("services: {}\n")
-        (self.project / ".inspectflow-upgrade-recovery.env").write_text(
-            "RECOVERY_PROJECT=" + shlex.quote(str(self.project)) + "\n"
-            "RECOVERY_MIGRATION_STARTED=1\n"
+        self.complete_upgrade_fixture()
+        recovery = self.project / ".inspectflow-upgrade-recovery.env"
+        recovery.write_text(
+            recovery.read_text().replace(
+                "RECOVERY_MIGRATION_STARTED=0", "RECOVERY_MIGRATION_STARTED=1"
+            )
+        )
+        (self.bin / "docker").write_text(
+            '#!/bin/sh\nprintf "%s\\n" "$*" > "$DEMO_COMMAND_LOG"\n'
+            'echo "injected verify failure" >&2\nexit 41\n'
         )
         result = self.run_script("upgrade-site.sh", "verify")
         self.assertNotEqual(result.returncode, 0)
+        self.assertIn("injected verify failure", result.stderr)
+        self.assertIn("config --format json", self.calls.read_text())
         self.assertIn("rollback --project-dir", result.stderr)
         self.assertNotIn("--resume", result.stderr)
+
+    def test_path_contract_prepare_authenticates_before_migration_marker(self):
+        self.complete_upgrade_fixture()
+        parent = self.root / "restricted-env"
+        parent.mkdir()
+        real = parent / "env"
+        (self.project / ".env").rename(real)
+        (self.project / ".env").symlink_to(real)
+        parent.chmod(0o500)
+        self.fake_expired_sudo(False)
+        try:
+            result = self.run_script(
+                "upgrade-site.sh",
+                "prepare-copy",
+                self.env["DEMO_IMAGE"],
+                "--allow-domain-reset",
+            )
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("需要 sudo", result.stderr)
+            self.assertEqual(self.calls.read_text(), "sudo -v\n")
+            recovery = self.project / ".inspectflow-upgrade-recovery.env"
+            self.assertIn("RECOVERY_MIGRATION_STARTED=0", recovery.read_text())
+        finally:
+            parent.chmod(0o700)
 
     def test_repeat_restore_other_rollback_points_to_general_restore(self):
         self.activation_fixture()
@@ -989,6 +1090,335 @@ class DeployScriptTests(unittest.TestCase):
         self.assertIn("--resume", result.stderr)
         self.assertEqual(baseline.read_bytes(), previous)
         self.assertIn("app.cli.integrity_report", self.calls.read_text())
+
+    def test_path_contract_symlink_files_keep_links_and_real_metadata(self):
+        snapshot = self.root / "snapshot"
+        snapshot.write_bytes(b"saved\n")
+        for name in (".env", "compose.yaml", "proxy.conf"):
+            with self.subTest(name=name):
+                real = self.root / ("real-" + name)
+                real.write_bytes(b"changed\n")
+                real.chmod(0o640)
+                link = self.project / name
+                link.symlink_to(real)
+                inode = link.lstat().st_ino
+                result = self.run_bash(
+                    'source "$1"; operator_install "$2" "$3"',
+                    str(snapshot),
+                    str(link),
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertTrue(link.is_symlink())
+                self.assertEqual(link.lstat().st_ino, inode)
+                self.assertEqual(real.read_bytes(), b"saved\n")
+                self.assertEqual(real.stat().st_mode & 0o777, 0o640)
+
+    def test_path_contract_invalid_links_fail_during_probe(self):
+        source = self.root / "snapshot"
+        source.write_text("saved")
+        for kind in ("broken", "directory", "loop"):
+            with self.subTest(kind=kind):
+                link = self.project / kind
+                destination = self.root / ("destination-" + kind)
+                if kind == "directory":
+                    destination.mkdir()
+                if kind == "loop":
+                    destination.symlink_to(link)
+                link.symlink_to(destination)
+                result = self.run_bash(
+                    'source "$1"; operator_restore "$2" "$3" file probe',
+                    str(source),
+                    str(link),
+                )
+                self.assertNotEqual(result.returncode, 0)
+                self.assertRegex(result.stderr, "捷徑|一般檔案")
+                self.assertTrue(link.is_symlink())
+                self.assertFalse(self.calls.exists())
+
+    def test_path_contract_backup_blocks_config_link_before_docker(self):
+        (self.project / ".env").write_text("fixture")
+        (self.project / "compose.yaml").write_text("services: {}")
+        real = self.root / "config"
+        real.mkdir()
+        (self.project / "config").symlink_to(real)
+        result = self.run_script(
+            "backup-before-upgrade.sh", "--ack-no-session"
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("config", result.stderr)
+        self.assertIn("捷徑", result.stderr)
+        self.assertFalse(self.calls.exists())
+
+    def test_path_contract_env_never_widens_owner_or_group(self):
+        source = self.root / "snapshot"
+        source.write_text("new")
+        env = self.project / ".env"
+        for mode in (0o400, 0o440, 0o640, 0o644):
+            with self.subTest(mode=oct(mode)):
+                if env.exists():
+                    env.chmod(0o600)
+                env.write_text("old")
+                env.chmod(mode)
+                result = self.run_bash(
+                    'source "$1"; operator_install "$2" "$3"',
+                    str(source),
+                    str(env),
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(env.stat().st_mode & 0o777, mode & 0o770)
+                self.assertEqual(env.read_text(), "new")
+
+    def test_path_contract_env_bytes_and_newlines_are_unchanged(self):
+        env = self.project / ".env"
+        before = b"# \xff untouched\r\nOTHER = raw\nKEY=old\r\nTAIL=no-newline"
+        env.write_bytes(before)
+        env.chmod(0o400)
+        result = self.run_bash('source "$1"; set_env_key KEY updated')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(
+            env.read_bytes(), before.replace(b"KEY=old", b"KEY=updated")
+        )
+        self.assertEqual(env.stat().st_mode & 0o777, 0o400)
+
+    def test_path_contract_read_does_not_require_parent_write(self):
+        parent = self.root / "read-only"
+        parent.mkdir()
+        real = parent / "env"
+        real.write_bytes(b"readable\xff\r\n")
+        real.chmod(0o400)
+        parent.chmod(0o500)
+        try:
+            result = subprocess.run(
+                [
+                    "bash",
+                    "-c",
+                    'source "$1"; operator_read "$2"',
+                    "fixture",
+                    str(LIBRARY),
+                    str(real),
+                ],
+                env=self.env,
+                capture_output=True,
+                check=False,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(result.stdout, b"readable\xff\r\n")
+            self.assertFalse(self.calls.exists())
+        finally:
+            parent.chmod(0o700)
+
+    def test_path_contract_link_parent_can_be_readonly(self):
+        parent = self.project / "enabled"
+        parent.mkdir()
+        real = self.root / "real"
+        real.write_text("old")
+        real.chmod(0o644)
+        link = parent / "config"
+        link.symlink_to(real)
+        source = self.root / "snapshot"
+        source.write_text("new")
+        parent.chmod(0o500)
+        try:
+            result = self.run_bash(
+                'source "$1"; operator_install "$2" "$3"',
+                str(source),
+                str(link),
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertTrue(link.is_symlink())
+            self.assertEqual(real.read_text(), "new")
+            self.assertFalse(self.calls.exists())
+        finally:
+            parent.chmod(0o700)
+
+    def test_path_contract_tree_parent_requires_noninteractive_sudo(self):
+        source = self.root / "snapshot"
+        source.mkdir()
+        (source / "file").write_text("new")
+        parent = self.project / "restricted"
+        parent.mkdir()
+        target = parent / "config"
+        target.mkdir()
+        (target / "file").write_text("old")
+        parent.chmod(0o500)
+        try:
+            result = self.run_bash(
+                'source "$1"; sudo() { printf "%s" "$1" >&2; '
+                'return 77; }; operator_copy "$2" "$3"',
+                str(source),
+                str(target),
+            )
+            self.assertEqual(result.returncode, 77, result.stderr)
+            self.assertEqual(result.stderr, "-n")
+            self.assertEqual((target / "file").read_text(), "old")
+        finally:
+            parent.chmod(0o700)
+
+    def test_path_contract_env_changes_only_effective_key_and_noop_inode(self):
+        env = self.project / ".env"
+        env.write_bytes(b"KEY=earlier\r\n# comment\r\nKEY=last")
+        env.chmod(0o600)
+        result = self.run_bash('source "$1"; set_env_key KEY changed')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(
+            env.read_bytes(), b"KEY=earlier\r\n# comment\r\nKEY=changed"
+        )
+        before = env.stat()
+        result = self.run_bash('source "$1"; set_env_key KEY changed')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(
+            (env.stat().st_ino, env.stat().st_mtime_ns),
+            (before.st_ino, before.st_mtime_ns),
+        )
+
+    def test_path_contract_new_operator_destination_does_not_need_sudo(self):
+        target = self.project / "new-file"
+        result = self.run_bash(
+            'source "$1"; operator_run "$2" touch "$2"', str(target)
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(target.is_file())
+        self.assertFalse(self.calls.exists())
+
+    def test_path_contract_old_python_stops_before_docker(self):
+        python = self.bin / "python3"
+        python.write_text("#!/bin/sh\nexit 1\n")
+        python.chmod(0o700)
+        result = self.run_bash('source "$1"; require_maintenance_tools')
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("3.6", result.stderr)
+        self.assertFalse(self.calls.exists())
+
+    def test_path_contract_sudo_python_is_absolute_and_isolated(self):
+        real_python = shlex.quote(sys.executable)
+        python = self.bin / "python3"
+        python.write_text(
+            "#!/bin/sh\n"
+            'for arg in "$@"; do [ "$arg" != probe ] || exit 10; done\n'
+            f'exec {real_python} "$@"\n'
+        )
+        python.chmod(0o700)
+        sudo = self.bin / "sudo"
+        sudo.write_text(
+            '#!/bin/sh\n[ "$1" != -v ] || exit 0\n'
+            'printf "%s\\n" "$1" "$2" "$3" > "$DEMO_COMMAND_LOG"\n'
+            'shift\nexec "$@"\n'
+        )
+        sudo.chmod(0o700)
+        source = self.root / "snapshot"
+        source.write_text("new")
+        result = self.run_bash(
+            'source "$1"; operator_install "$2" "$3"',
+            str(source),
+            str(self.project / "file"),
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        args = self.calls.read_text().splitlines()
+        self.assertEqual(args[0], "-n")
+        self.assertTrue(Path(args[1]).is_absolute())
+        self.assertEqual(args[2], "-I")
+
+    def test_path_contract_readonly_tree_can_be_repeated(self):
+        source = self.root / "source"
+        child = source / "readonly"
+        child.mkdir(parents=True)
+        (child / "file").write_text("original")
+        child.chmod(0o500)
+        target = self.project / "config"
+        try:
+            for _ in range(2):
+                result = self.run_bash(
+                    'source "$1"; operator_copy "$2" "$3"',
+                    str(source),
+                    str(target),
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(
+                    (target / "readonly/file").read_text(), "original"
+                )
+        finally:
+            child.chmod(0o700)
+            if (target / "readonly").exists():
+                (target / "readonly").chmod(0o700)
+
+    def test_path_contract_cleanup_warning_keeps_success(self):
+        wrapper = self.bin / "python3"
+        wrapper.write_text(
+            "#!" + sys.executable + "\n"
+            "import shutil, sys\n"
+            "i=sys.argv.index('-c'); code=sys.argv[i+1]\n"
+            "sys.argv=['-c', *sys.argv[i+2:]]\n"
+            "def fail(*a, **k): raise OSError('injected cleanup failure')\n"
+            "shutil.rmtree=fail\nexec(compile(code, '<fixture>', 'exec'))\n"
+        )
+        wrapper.chmod(0o700)
+        source = self.root / "source"
+        source.mkdir()
+        (source / "file").write_text("saved")
+        target = self.project / "config"
+        result = self.run_bash(
+            'source "$1"; operator_copy "$2" "$3"', str(source), str(target)
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual((target / "file").read_text(), "saved")
+        self.assertIn("暫存", result.stderr)
+
+    def test_path_contract_resume_authenticates_config_before_restore(self):
+        self.resume_fixture()
+        config = self.project / "config"
+        secret = config / "unreadable"
+        secret.write_text("original")
+        secret.chmod(0o000)
+        self.fake_expired_sudo(False)
+        try:
+            result = self.run_script("backup-before-upgrade.sh", "--resume")
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("需要 sudo", result.stderr)
+            self.assertEqual(
+                (self.project / ".env").read_text(),
+                "COMPOSE_FILE=missing.yaml\n",
+            )
+            self.assertNotIn(" up ", self.calls.read_text())
+        finally:
+            secret.chmod(0o600)
+
+    def test_path_contract_activate_authenticates_real_env_before_docker(self):
+        self.activation_fixture()
+        parent = self.root / "restricted-env"
+        parent.mkdir()
+        real = parent / "env"
+        (self.project / ".env").rename(real)
+        real.chmod(0o600)
+        (self.project / ".env").symlink_to(real)
+        parent.chmod(0o500)
+        self.fake_expired_sudo(False)
+        try:
+            result = self.run_script("upgrade-site.sh", "activate-target")
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("需要 sudo", result.stderr)
+            self.assertEqual(self.calls.read_text(), "sudo -v\n")
+            self.assertEqual(real.read_text(), "DEMO_VALUE=preserved\n")
+        finally:
+            parent.chmod(0o700)
+
+    def test_path_contract_embedded_python36(self):
+        programs = []
+        for path in SCRIPTS.glob("*.sh"):
+            text = path.read_text()
+            programs.extend(re.findall(r"python3(?: -I)? -c '([^']*)'", text))
+            programs.extend(
+                re.findall(r"<<'?(PY[A-Z_]*)'?\n(.*?)\n\1", text, re.S)
+            )
+        codes = [p[1] if isinstance(p, tuple) else p for p in programs]
+        self.assertGreaterEqual(len(codes), 4)
+        for code in codes:
+            tree = ast.parse(code, feature_version=(3, 6))
+            self.assertFalse(
+                any(
+                    isinstance(n, ast.keyword) and n.arg == "missing_ok"
+                    for n in ast.walk(tree)
+                )
+            )
 
 
 if __name__ == "__main__":

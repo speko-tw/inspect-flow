@@ -37,6 +37,8 @@ backup_failure() {
 }
 trap backup_failure ERR
 
+require_maintenance_tools
+
 RECOVERY_STATE="$PROJECT_DIR/.inspectflow-upgrade-recovery.env"
 if [ "$RESUME" -eq 1 ]; then
   if [ ! -r "$RECOVERY_STATE" ] || [ -L "$RECOVERY_STATE" ]; then
@@ -125,7 +127,7 @@ if [ "$RESUME" -eq 1 ]; then
   fi
   if [ "$RESUME_FROM_SAVE" -eq 1 ]; then
     RESUME_PROXY="$(saved_read "$SAVE/upgrade-proxy-config-path")"
-    authenticate_maintenance_paths "" "$RESUME_PROXY"
+    authenticate_saved_deployment_files "$RESUME_PROXY"
     restore_saved_deployment_files
   fi
   resume_compose up -d --wait --wait-timeout 120
@@ -147,8 +149,6 @@ assert response.status == 200
   echo '原 image 已恢復並通過 API 檢查。'
   exit 0
 fi
-
-require_maintenance_tools
 
 if [ -z "${TMUX:-}${STY:-}" ] && [ "$ACK_NO_SESSION" -ne 1 ]; then
   printf '沒有 tmux/screen 保護。輸入 continue 確認 SSH 中斷風險：'
@@ -176,6 +176,13 @@ set -Eeuo pipefail
     echo 'SAVE 指標所在目錄不存在或不可寫，停止備份' >&2; exit 1;
   fi
   OLD_RECORD=
+  if [ -L config ]; then
+    echo 'config 目錄不可是捷徑；尚未停站，請使用實體目錄。' >&2
+    exit 2
+  fi
+  operator_restore .env .env read probe
+  operator_restore compose.yaml compose.yaml read probe
+  authenticate_env_write
   if ! test -r .env || ! test -r compose.yaml; then
     echo '找不到 .env 或 compose.yaml，停止備份' >&2; exit 1;
   fi
@@ -199,6 +206,9 @@ set -Eeuo pipefail
   if [ -z "$PROXY_CONFIG_SOURCE" ]; then
     PROXY_CONFIG_SOURCE=/etc/nginx/conf.d/inspectflow.conf
   fi
+  operator_restore "$PROXY_CONFIG_SOURCE" "$PROXY_CONFIG_SOURCE" path probe
+  PROXY_CONFIG_SOURCE="$(operator_path "$PROXY_CONFIG_SOURCE")"
+  operator_restore "$PROXY_CONFIG_SOURCE" "$PROXY_CONFIG_SOURCE" read probe
   authenticate_maintenance_paths "" "$PROXY_CONFIG_SOURCE"
   if [ ! -r "$PROXY_CONFIG_SOURCE" ]; then
     sudo -n test -r "$PROXY_CONFIG_SOURCE" || {
@@ -397,17 +407,10 @@ assert response.status == 200
     printf '%s\n' "$BASE_MOUNT_PLAN" > "$SAVE/upgrade-mount-plan"
     printf '%s\n' "$RUNNING_APP_MOUNTS" > "$SAVE/upgrade-app-mounts"
   )
-  install -m 600 .env "$SAVE/.env"
-  install -m 600 compose.yaml "$SAVE/compose.yaml"
+  ( umask 077; operator_read .env > "$SAVE/.env" )
+  ( umask 077; operator_read compose.yaml > "$SAVE/compose.yaml" )
   cp -a config "$SAVE/config"
-  if [ -r "$PROXY_CONFIG_SOURCE" ]; then
-    install -m 600 "$PROXY_CONFIG_SOURCE" "$SAVE/proxy.conf"
-  else
-    # 只讀受限來源；快照目的地始終由目前維護者持有。
-    # shellcheck disable=SC2024
-    sudo -n cat "$PROXY_CONFIG_SOURCE" > "$SAVE/proxy.conf"
-    chmod 600 "$SAVE/proxy.conf"
-  fi
+  ( umask 077; operator_read "$PROXY_CONFIG_SOURCE" > "$SAVE/proxy.conf" )
   DEPLOY_SCRIPTS=(
     restore-functions.sh
     backup-before-upgrade.sh
@@ -433,10 +436,15 @@ assert response.status == 200
   install -d -m 700 "$SAVE/compose-files"
   COMPOSE_FILE_MAP_TMP="$RECOVERY_DIR/compose-files.list"
   : > "$COMPOSE_FILE_MAP_TMP"
+  for compose_file in "${COMPOSE_FILES[@]}"; do
+    operator_restore "$compose_file" "$compose_file" file probe
+  done
   COMPOSE_INDEX=0
   for compose_file in "${COMPOSE_FILES[@]}"; do
     COMPOSE_COPY_NAME="$(printf '%03d.yaml' "$COMPOSE_INDEX")"
-    cp -p "$compose_file" "$SAVE/compose-files/$COMPOSE_COPY_NAME"
+    ( umask 077
+      operator_read "$compose_file" > "$SAVE/compose-files/$COMPOSE_COPY_NAME"
+    )
     printf '%s\t%s\n' "$compose_file" "compose-files/$COMPOSE_COPY_NAME" \
       >> "$COMPOSE_FILE_MAP_TMP"
     COMPOSE_INDEX=$((COMPOSE_INDEX + 1))

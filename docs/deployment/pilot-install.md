@@ -4,7 +4,9 @@
 
 安裝 [Docker Engine](https://docs.docker.com/engine/install/) 與 **[Docker Compose plugin 2.20.0](https://github.com/docker/compose/releases/tag/v2.20.0) 或更新版本**（本文使用 `up --wait --wait-timeout`；舊版須先升級）。執行者須在 docker 群組，或在本文所有 docker 指令前加 sudo。docker 群組具有主機管理權限。
 
-主機另須有 `jq`、`python3`、`sha256sum`、`curl` 與 `tar`；部署腳本會在停站前檢查維護所需工具，缺少就停止。以一般維護帳號執行，並具備必要的 sudo 權限。
+主機另須有 `jq`、**Python 3.6 或更新版本**（`python3`）、`sha256sum`、`curl` 與 `tar`；部署腳本會在停站前檢查維護所需工具，缺少就停止。以一般維護帳號執行，並具備必要的 sudo 權限。
+
+部署設定檔（含 `.env`、Compose 與 Nginx）可使用符號連結：備份讀取實體內容，還原寫入實體檔並保留連結；斷鏈、迴圈或指向目錄會在停站前拒絕。`config/` 本身必須是實體目錄，不能使用符號連結。`.env` 還原保留既有 owner／group 權限並移除 other 權限，新建才用 600；若移除 other 後維護者將無法讀取，先設定維護群組的讀權限再重跑。
 
 ## 1. 取得同版設定
 

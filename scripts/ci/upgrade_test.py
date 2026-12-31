@@ -490,7 +490,12 @@ class Runner:
         self.host_port = host_port
         self.old_tree = self.temp / "previous"
         self.deploy_dir = self.temp / "deployment"
-        self.proxy_config_path = self.temp / "proxy" / "site.conf"
+        self.proxy_config_path = (
+            self.temp / "proxy" / "sites-available" / "site.conf"
+        )
+        self.proxy_link_path = (
+            self.temp / "proxy" / "sites-enabled" / "site.conf"
+        )
         self.save_root = Path("/var/lib/inspectflow/config-backups")
         self.save_pointer = Path.home() / ".inspectflow-upgrade-save-path"
         self.saved_deployments: list[Path] = []
@@ -751,9 +756,21 @@ class Runner:
         env_path.write_text(
             "COMPOSE_FILE=compose.yaml:compose.upgrade-image.yaml\n"
         )
-        env_path.chmod(0o600)
+        env_path.chmod(0o640)
+        # 維護者靠群組讀取 .env，回退不能把它變成 root-only 600。
+        self.run(
+            [
+                "sudo",
+                "-n",
+                "chown",
+                f"0:{os.getegid()}",
+                str(env_path),
+            ]
+        )
         (self.deploy_dir / "compose.yaml").write_bytes(old.read_bytes())
-        self.proxy_config_path.parent.mkdir(mode=0o755)
+        self.proxy_config_path.parent.mkdir(parents=True, mode=0o755)
+        self.proxy_link_path.parent.mkdir(mode=0o755)
+        self.proxy_link_path.symlink_to("../sites-available/site.conf")
         self.proxy_config_path.write_text(
             "server {\n"
             "  listen 8080;\n"
@@ -769,7 +786,18 @@ class Runner:
                 "chown",
                 "0:0",
                 str(self.proxy_config_path.parent),
+                str(self.proxy_link_path.parent),
                 str(self.proxy_config_path),
+            ]
+        )
+        self.run(
+            [
+                "sudo",
+                "-n",
+                "chown",
+                "-h",
+                "0:0",
+                str(self.proxy_link_path),
             ]
         )
         self.run(
@@ -779,6 +807,7 @@ class Runner:
                 "chmod",
                 "755",
                 str(self.proxy_config_path.parent),
+                str(self.proxy_link_path.parent),
             ]
         )
         self.run(
@@ -846,7 +875,7 @@ class Runner:
         environment.update(
             {
                 "INSPECTFLOW_NGINX_CONTAINER": self.proxy_container,
-                "INSPECTFLOW_NGINX_CONFIG_PATH": str(self.proxy_config_path),
+                "INSPECTFLOW_NGINX_CONFIG_PATH": str(self.proxy_link_path),
             }
         )
         return environment
@@ -1223,6 +1252,8 @@ print(json.dumps(item, sort_keys=True))
     def check_repeat_rollback(self) -> None:
         """實際回退兩次，另重現舊工具遺留的維護者 600 設定檔。"""
         expected = (0, 0, 0o644)
+        link_inode = self.proxy_link_path.lstat().st_ino
+        link_value = os.readlink(self.proxy_link_path)
         evidence = []
         for attempt in range(3):
             if attempt == 2:
@@ -1295,16 +1326,37 @@ print(json.dumps(item, sort_keys=True))
                 after.st_mtime_ns,
             ):
                 raise RuntimeError("rollback 重寫了內容相同的代理設定")
-            if stat.S_IMODE((self.deploy_dir / ".env").stat().st_mode) != (
-                0o600
+            env_info = (self.deploy_dir / ".env").stat()
+            if (
+                env_info.st_uid,
+                env_info.st_gid,
+                stat.S_IMODE(env_info.st_mode),
+            ) != (0, os.getegid(), 0o640) or not os.access(
+                self.deploy_dir / ".env", os.R_OK
             ):
-                raise RuntimeError("rollback 放寬 .env 權限")
-            evidence.append(self.path_access_metadata(self.proxy_config_path))
+                raise RuntimeError("rollback 改變 .env 維護群組的讀取權限")
+            if (
+                not self.proxy_link_path.is_symlink()
+                or self.proxy_link_path.lstat().st_ino != link_inode
+                or os.readlink(self.proxy_link_path) != link_value
+                or self.proxy_link_path.resolve() != self.proxy_config_path
+            ):
+                raise RuntimeError("rollback 改變 sites-enabled 捷徑")
+            evidence.append(
+                {
+                    "physical": self.path_access_metadata(
+                        self.proxy_config_path
+                    ),
+                    "link": self.path_access_metadata(self.proxy_link_path),
+                    "link_value": link_value,
+                    "env": self.path_access_metadata(self.deploy_dir / ".env"),
+                }
+            )
         (self.output / "repeat-rollback-metadata.json").write_text(
             json.dumps(evidence, indent=2) + "\n"
         )
         self.summary.append(
-            "中斷重跑、root 644 連續回退兩次、舊維護者 600 重跑 PASS"
+            "中斷重跑、root 644 連續回退兩次、捷徑保留、舊維護者 600 重跑 PASS"
         )
 
     def failure_path(self, kind: str) -> str:

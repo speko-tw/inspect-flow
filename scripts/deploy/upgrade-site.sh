@@ -207,6 +207,7 @@ prepare_copy() {
     echo '此舊版資料需明確允許 domain reset；可加 --allow-domain-reset。' >&2
     return 2
   fi
+  authenticate_env_write
   RECOVERY_ACTION=rollback
   recovery_mark_migration_started \
     "$PROJECT_DIR/.inspectflow-upgrade-recovery.env"
@@ -268,6 +269,7 @@ activate_target() {
   export INSPECTFLOW_RESTORE_TARGET INSPECTFLOW_RESTORE_BACKUPS
   export INSPECTFLOW_RESTORE_TEMP INSPECTFLOW_RESTORE_TOOL_IMAGE
   export INSPECTFLOW_SELINUX RESTORE_ALLOW
+  authenticate_env_write
   override="$PROJECT_DIR/compose.target-image.yaml"
   make_image_override "$image_ref" "$override"
   persist_restore_compose_files \
