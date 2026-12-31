@@ -479,6 +479,135 @@ class DeployScriptTests(unittest.TestCase):
             (self.project / ".env").read_text(),
         )
 
+    def test_managed_overlay_transitions_keep_user_order(self):
+        save = self.root / "transition-save"
+        save.mkdir()
+        cases = (
+            (
+                "upgrade-other",
+                "other",
+                "compose.yaml:compose.restore-layout.yaml:"
+                "compose.upgrade-image.yaml:user.yaml",
+                "compose.target-image.yaml",
+            ),
+            (
+                "other-upgrade",
+                "upgrade-copy",
+                "compose.yaml:compose.target-image.yaml:user.yaml:"
+                "compose.restore-layout.yaml",
+                "compose.upgrade-image.yaml",
+            ),
+        )
+        for label, purpose, original, image in cases:
+            with self.subTest(label=label):
+                mapping = "".join(
+                    name + "\tcopy.yaml\n" for name in original.split(":")
+                )
+                (save / "upgrade-compose-files").write_text(mapping)
+                (self.project / ".env").write_text("")
+                result = self.run_bash(
+                    'set -Eeuo pipefail; source "$1"; '
+                    'RESTORE_PURPOSE="$2"; SAVE="$3"; COMPOSE_FILE="$4"; '
+                    'persist_compose_files compose.restore-layout.yaml "$5"',
+                    purpose,
+                    str(save),
+                    original,
+                    image,
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(
+                    (self.project / ".env").read_text(),
+                    "COMPOSE_FILE=compose.yaml:user.yaml:"
+                    "compose.restore-layout.yaml:" + image + "\n",
+                )
+                self.assertEqual(
+                    (save / "upgrade-compose-files").read_text(), mapping
+                )
+        result = self.run_bash(
+            'set -Eeuo pipefail; source "$1"; '
+            'RESTORE_PURPOSE=upgrade-copy; SAVE="$2"; '
+            "persist_compose_files compose.restore-layout.yaml "
+            "compose.upgrade-image.yaml; RESTORE_PURPOSE=other; "
+            "persist_compose_files compose.restore-layout.yaml "
+            "compose.target-image.yaml",
+            str(save),
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(
+            (self.project / ".env").read_text(),
+            "COMPOSE_FILE=compose.yaml:user.yaml:"
+            "compose.restore-layout.yaml:compose.target-image.yaml\n",
+        )
+
+    def test_rollback_keeps_saved_target_overlay_and_exact_file_order(self):
+        save, _ = self.resume_fixture()
+        original = "COMPOSE_FILE=compose.yaml:compose.target-image.yaml\n"
+        (save / ".env").write_text(original)
+        (save / "target.yaml").write_text("services: {app: {image: original}}")
+        mapping = (
+            "compose.yaml\tcompose.yaml\n"
+            "compose.target-image.yaml\ttarget.yaml\n"
+        )
+        (save / "upgrade-compose-files").write_text(mapping)
+        files = [
+            p for p in save.iterdir() if p.is_file() and p.name != "SHA256SUMS"
+        ]
+        (save / "SHA256SUMS").write_text(
+            "".join(
+                hashlib.sha256(p.read_bytes()).hexdigest()
+                + "  "
+                + p.name
+                + "\n"
+                for p in files
+            )
+        )
+        result = self.run_bash(
+            'set -Eeuo pipefail; source "$1"; SAVE="$2"; '
+            "RESTORE_PURPOSE=upgrade-copy; "
+            "persist_compose_files compose.restore-layout.yaml "
+            "compose.upgrade-image.yaml; restore_saved_deployment_files",
+            str(save),
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual((self.project / ".env").read_text(), original)
+        self.assertEqual((save / "upgrade-compose-files").read_text(), mapping)
+        self.assertEqual(
+            (self.project / "compose.target-image.yaml").read_bytes(),
+            (save / "target.yaml").read_bytes(),
+        )
+
+    def test_old_other_backup_requires_explicit_reset_in_retry_command(self):
+        state = self.activation_fixture()
+        state.write_text(
+            state.read_text().replace(
+                "BACKUP_VERSION=0.8.0", "BACKUP_VERSION=0.7.7"
+            )
+        )
+        before = state.read_bytes()
+        result = self.run_script("upgrade-site.sh", "activate-target")
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn(
+            "activate-target --allow-domain-reset --project-dir", result.stderr
+        )
+        self.assertIn("會清空", result.stderr)
+        self.assertEqual(state.read_bytes(), before)
+        self.assertFalse(self.calls.exists())
+
+    def test_other_verify_failure_never_suggests_backup_resume(self):
+        self.activation_fixture()
+        docker = self.bin / "docker"
+        docker.write_text(
+            docker.read_text().replace(
+                "if '{{.Image}}' in a: print('demo-image-id')",
+                "if '{{.Image}}' in a: print('wrong-image-id')",
+            )
+        )
+        result = self.run_script("upgrade-site.sh", "verify")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("verify --project-dir", result.stderr)
+        self.assertNotIn("--resume", result.stderr)
+        self.assertNotIn("backup-before-upgrade.sh", result.stderr)
+
     def test_atomic_reports_preserve_previous_and_remove_temporary(self):
         body = (
             'set -Eeuo pipefail; source "$1"; atomic_report "$2" "$3" -c "$4"'

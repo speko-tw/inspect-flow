@@ -351,8 +351,15 @@ set_env_key() {
       operator_run .env tee -a .env >/dev/null
   fi
 }
+# 只移動本工具管理的檔案；使用者自己的 Compose 順序保持原樣。
+MANAGED_COMPOSE_OVERLAYS=(
+  compose.restore-layout.yaml
+  compose.upgrade-image.yaml
+  compose.target-image.yaml
+)
 persist_compose_files() {
-  local compose_file_value overlay
+  local compose_file_value overlay compose_file managed is_managed
+  local -a compose_files=()
   case "${RESTORE_PURPOSE:-}" in
     other)
       compose_file_value="$(deployment_compose_file_list)" || return 1
@@ -373,10 +380,22 @@ persist_compose_files() {
       ;;
     *) echo '未記錄有效還原用途，停止保存 Compose 清單' >&2; return 1 ;;
   esac
+  IFS=: read -r -a compose_files <<< "$compose_file_value"
+  compose_file_value=
+  for compose_file in "${compose_files[@]}"; do
+    is_managed=0
+    for managed in "${MANAGED_COMPOSE_OVERLAYS[@]}"; do
+      case "$compose_file" in
+        "$managed"|"./$managed"|"$PWD/$managed") is_managed=1 ;;
+      esac
+    done
+    [ "$is_managed" -eq 0 ] || continue
+    compose_file_value+="${compose_file_value:+:}$compose_file"
+  done
   for overlay in "$@"; do
     case ":$compose_file_value:" in
       *:"$overlay":*) ;;
-      *) compose_file_value="$compose_file_value:$overlay" ;;
+      *) compose_file_value+="${compose_file_value:+:}$overlay" ;;
     esac
   done
   set_env_key COMPOSE_FILE "$compose_file_value"

@@ -498,7 +498,19 @@ bash /opt/inspectflow-tools/v0.X.Y/scripts/deploy/select-restore.sh --project-di
 bash /opt/inspectflow-tools/v0.X.Y/scripts/deploy/upgrade-site.sh activate-target --project-dir /opt/inspectflow
 ```
 
-命令成功才代表目標站已啟用。失敗就維持維護頁並保留 state、備份與 SAVE。
+v0.8.0 以前的備份啟用時，必須明確加上 `--allow-domain-reset`；這會依第 5 節既有清單清空還原複本的查驗單、照片紀錄與報告，不會自動允許，也不能用於保留這些舊領域資料：
+
+```sh
+bash /opt/inspectflow-tools/v0.X.Y/scripts/deploy/upgrade-site.sh activate-target --allow-domain-reset --project-dir /opt/inspectflow
+```
+
+命令成功才代表目標站已啟用。`other` 啟用失敗時維持維護頁、保留 state、備份與 target，修正原因後重跑本次使用的 `activate-target` 命令，只有舊版備份才明確加重設旗標；第 5 節 `rollback` 只適用升級複本。
+
+成功後在目前 shell 執行下列命令，避免先前匯出的清單蓋過工具持久化的 `.env`：
+
+```sh
+unset COMPOSE_FILE
+```
 
 **失敗**：停止操作並保留 target、state、備份和 SAVE。若失敗發生在唯讀檢查階段，修正原因後仍須重新確認同一份 NAME；若已停原站或建立 restore marker，不得手動刪除或改用新 target，使用同一 state 重入：
 
@@ -506,7 +518,7 @@ bash /opt/inspectflow-tools/v0.X.Y/scripts/deploy/upgrade-site.sh activate-targe
 bash /opt/inspectflow-tools/v0.X.Y/scripts/deploy/select-restore.sh --reuse --project-dir /opt/inspectflow
 ```
 
-migration 已開始或資料庫已升級時，按第 5 節 `rollback` 還原到新 target；不得只把 `.env` 或 image tag 改回舊版，也不得執行 `alembic downgrade`。
+migration 已開始或資料庫已升級時，`other` 依上段修正後重跑 `activate-target`；只有升級複本依第 5 節執行 `rollback`。不得只把 `.env` 或 image tag 改回舊版，也不得執行 `alembic downgrade`。
 
 隔離驗收需使用 DEMO 帳號確認照片與報告檔案可讀；此登入與資料寫入只在隔離環境進行。正式機依 PDP-R35 只做免登入檢查。異地備份要在目的地以 `SHA256SUMS` 驗證，並在隔離 target 完成還原演練；未完成第 4.4 門檻前只使用 DEMO 資料。
 

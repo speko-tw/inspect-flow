@@ -260,7 +260,9 @@ activate_target() {
   image_ref="$INSPECTFLOW_RESTORE_TOOL_IMAGE"
   if version_needs_new_tool "$BACKUP_VERSION" && \
     [ "$allow_reset" != 1 ]; then
-    echo '此舊版備份需明確允許 domain reset；可加 --allow-domain-reset。' >&2
+    ACTIVATE_RESET_REQUIRED=1
+    echo '此舊版備份需明確允許 domain reset；尚未執行 migration。' >&2
+    echo '該旗標會清空還原複本的查驗單、照片紀錄與報告，請先確認。' >&2
     return 2
   fi
   export INSPECTFLOW_RESTORE_TARGET INSPECTFLOW_RESTORE_BACKUPS
@@ -347,10 +349,15 @@ operation_failure() {
   if [ "$COMMAND" = activate-target ]; then
     echo '維持維護狀態；修正錯誤後重跑啟用，不要重做還原：' >&2
     printf 'bash %q activate-target' "$SCRIPT_DIR/upgrade-site.sh" >&2
-    if [ "${allow_reset:-0}" = 1 ]; then
+    if [ "${allow_reset:-0}" = 1 ] || \
+      [ "${ACTIVATE_RESET_REQUIRED:-0}" = 1 ]; then
       printf ' --allow-domain-reset' >&2
     fi
     printf ' --project-dir %q\n' "$PROJECT_DIR" >&2
+  elif [ "$COMMAND" = verify ] && [ "${RESTORE_PURPOSE:-}" = other ]; then
+    echo '維持維護狀態；核對 other 啟用結果與 target 後重跑驗證：' >&2
+    printf 'bash %q verify --project-dir %q\n' \
+      "$SCRIPT_DIR/upgrade-site.sh" "$PROJECT_DIR" >&2
   elif [ "$RECOVERY_ACTION" = rollback ]; then
     printf '恢復原站：bash %q rollback --project-dir %q\n' \
       "$SCRIPT_DIR/upgrade-site.sh" "$PROJECT_DIR" >&2
