@@ -733,6 +733,192 @@ class DeployScriptTests(unittest.TestCase):
         finally:
             target.chmod(0o600)
 
+    def test_repeat_restore_preserves_file_metadata_and_skips_equal(self):
+        source = self.root / "snapshot"
+        source.write_text("original")
+        target = self.project / "proxy.conf"
+        target.write_text("changed")
+        target.chmod(0o644)
+        before = target.stat()
+        body = 'source "$1"; operator_install "$2" "$3"'
+        first = self.run_bash(body, str(source), str(target))
+        self.assertEqual(first.returncode, 0, first.stderr)
+        current = target.stat()
+        self.assertEqual(target.read_text(), "original")
+        self.assertEqual(
+            (current.st_uid, current.st_gid, current.st_mode & 0o7777),
+            (before.st_uid, before.st_gid, 0o644),
+        )
+        second = self.run_bash(body, str(source), str(target))
+        self.assertEqual(second.returncode, 0, second.stderr)
+        self.assertEqual(target.stat().st_ino, current.st_ino)
+        self.assertEqual(target.stat().st_mtime_ns, current.st_mtime_ns)
+
+    def test_repeat_restore_env_and_missing_file_use_private_mode(self):
+        source = self.root / "snapshot"
+        source.write_text("DEMO=value\n")
+        for name in (".env", "new-proxy.conf"):
+            with self.subTest(name=name):
+                target = self.project / name
+                if name == ".env":
+                    target.write_text("DEMO=old\n")
+                    target.chmod(0o644)
+                result = self.run_bash(
+                    'source "$1"; operator_install "$2" "$3"',
+                    str(source),
+                    str(target),
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(target.stat().st_mode & 0o777, 0o600)
+
+    def test_repeat_restore_parent_requires_authentication_and_sudo(self):
+        parent = self.root / "restricted"
+        parent.mkdir()
+        target = parent / "proxy.conf"
+        target.write_text("legacy owner mode")
+        target.chmod(0o600)
+        source = self.root / "snapshot"
+        source.write_text("original")
+        self.fake_expired_sudo(True)
+        parent.chmod(0o500)
+        try:
+            self.assertTrue(os.access(target, os.W_OK))
+            self.assertFalse(os.access(parent, os.W_OK))
+            result = self.run_bash(
+                'source "$1"; authenticate_maintenance_paths "" "$2"',
+                str(target),
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(self.calls.read_text(), "sudo -v\n")
+            for action in (
+                'operator_install "$2" "$3"',
+                'operator_run "$3" true',
+            ):
+                result = self.run_bash(
+                    'source "$1"; sudo() { printf "%s" "$1" >&2; '
+                    "return 77; }; " + action,
+                    str(source),
+                    str(target),
+                )
+                self.assertEqual(result.returncode, 77, result.stderr)
+                self.assertEqual(result.stderr, "-n")
+                self.assertEqual(target.read_text(), "legacy owner mode")
+        finally:
+            parent.chmod(0o700)
+
+    def test_repeat_restore_config_authenticates_before_stop(self):
+        save, _ = self.resume_fixture()
+        config = self.project / "config"
+        config.chmod(0o500)
+        self.fake_expired_sudo(False)
+        try:
+            result = self.run_bash(
+                'source "$1"; SAVE="$2"; '
+                'authenticate_saved_deployment_files "$3"',
+                str(save),
+                str(self.project / "proxy.conf"),
+            )
+            self.assertEqual(result.returncode, 2, result.stderr)
+            self.assertIn("尚未執行停站", result.stderr)
+            self.assertEqual(self.calls.read_text(), "sudo -v\n")
+        finally:
+            config.chmod(0o700)
+
+    def test_repeat_restore_config_preserves_existing_metadata(self):
+        source = self.root / "snapshot"
+        source.mkdir(mode=0o700)
+        (source / "config.toml").write_text("original")
+        (source / "config.toml").chmod(0o600)
+        target = self.project / "config"
+        target.mkdir(mode=0o750)
+        (target / "config.toml").write_text("changed")
+        (target / "config.toml").chmod(0o644)
+        before = (target / "config.toml").stat()
+        body = 'source "$1"; operator_copy "$2" "$3"'
+        first = self.run_bash(body, str(source), str(target))
+        self.assertEqual(first.returncode, 0, first.stderr)
+        restored = target / "config.toml"
+        self.assertEqual(restored.read_text(), "original")
+        self.assertEqual(target.stat().st_mode & 0o777, 0o750)
+        self.assertEqual(
+            (
+                restored.stat().st_uid,
+                restored.stat().st_gid,
+                restored.stat().st_mode & 0o777,
+            ),
+            (before.st_uid, before.st_gid, 0o644),
+        )
+        inode = restored.stat().st_ino
+        second = self.run_bash(body, str(source), str(target))
+        self.assertEqual(second.returncode, 0, second.stderr)
+        self.assertEqual(restored.stat().st_ino, inode)
+
+    def test_repeat_restore_failed_rename_keeps_original_then_retries(self):
+        wrapper = self.bin / "python3"
+        wrapper.write_text(
+            "#!" + sys.executable + "\n"
+            "import os, pathlib, sys\n"
+            "code=sys.argv[2]; sys.argv=['-c', *sys.argv[3:]]\n"
+            "original=os.replace; failed=False\n"
+            "def replace(source, target):\n"
+            "    global failed\n"
+            "    if str(target)==os.environ['DEMO_FAIL_REPLACE'] "
+            "and not failed:\n"
+            "        failed=True; raise OSError('injected rename failure')\n"
+            "    return original(source, target)\n"
+            "os.replace=replace\n"
+            "exec(compile(code, '<restore-test>', 'exec'))\n"
+        )
+        wrapper.chmod(0o700)
+        for directory in (False, True):
+            with self.subTest(directory=directory):
+                source = self.root / ("tree" if directory else "file")
+                target = self.project / source.name
+                if directory:
+                    source.mkdir()
+                    target.mkdir()
+                    source_file = source / "config.toml"
+                    target_file = target / "config.toml"
+                else:
+                    source_file, target_file = source, target
+                source_file.write_text("snapshot")
+                target_file.write_text("original")
+                target_file.chmod(0o644)
+                self.env["DEMO_FAIL_REPLACE"] = str(target)
+                action = "operator_copy" if directory else "operator_install"
+                body = 'source "$1"; ' + action + ' "$2" "$3"'
+                result = self.run_bash(body, str(source), str(target))
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(target_file.read_text(), "original")
+                self.assertEqual(target_file.stat().st_mode & 0o777, 0o644)
+                self.assertFalse(list(self.project.glob(".*.restore.*")))
+                wrapper.rename(self.bin / "disabled-python3")
+                retried = self.run_bash(body, str(source), str(target))
+                self.assertEqual(retried.returncode, 0, retried.stderr)
+                self.assertEqual(target_file.read_text(), "snapshot")
+                (self.bin / "disabled-python3").rename(wrapper)
+
+    def test_repeat_restore_verify_after_migration_prints_rollback(self):
+        (self.project / ".env").write_text("COMPOSE_FILE=compose.yaml\n")
+        (self.project / "compose.yaml").write_text("services: {}\n")
+        (self.project / ".inspectflow-upgrade-recovery.env").write_text(
+            "RECOVERY_PROJECT=" + shlex.quote(str(self.project)) + "\n"
+            "RECOVERY_MIGRATION_STARTED=1\n"
+        )
+        result = self.run_script("upgrade-site.sh", "verify")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("rollback --project-dir", result.stderr)
+        self.assertNotIn("--resume", result.stderr)
+
+    def test_repeat_restore_other_rollback_points_to_general_restore(self):
+        self.activation_fixture()
+        result = self.run_script("upgrade-site.sh", "rollback")
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("一般還原", result.stderr)
+        self.assertIn("activate-target", result.stderr)
+        self.assertNotIn("--resume", result.stderr)
+        self.assertFalse(self.calls.exists())
+
     def test_missing_jq_stops_before_docker_or_save_creation(self):
         for command in ("bash", "dirname"):
             resolved = shutil.which(command)

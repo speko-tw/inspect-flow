@@ -143,7 +143,7 @@ docker compose run --rm --no-deps app \
 
 **安裝後必驗：** 從另一台 VPN 用戶端透過 Nginx HTTPS 開啟頁面，再執行 `docker compose logs app`。access log 必須顯示真實用戶端 IP，不能是 Docker gateway。Docker Desktop 的轉送可能使用 VM 內部位址，不能代替客戶 Linux 主機的這項驗證；若出現 gateway，核對 Nginx 覆寫標頭及實際代理來源後調整精確信任 IP。
 
-將下載的 `inspectflow.conf` 中的網域、port 與公司憑證路徑改成實際值，放到 Nginx 的設定目錄（例如 `/etc/nginx/conf.d/inspectflow.conf`）。`ssl_certificate` 必須包含完整中繼鏈，私鑰權限僅給 Nginx 管理者與程序讀取。依主機管理方式執行：
+將下載的 `inspectflow.conf` 中的網域、port 與公司憑證路徑改成實際值，放到 Nginx 的設定目錄（例如 `/etc/nginx/conf.d/inspectflow.conf`）。`ssl_certificate` 必須包含完整中繼鏈，私鑰權限僅給 Nginx 管理者與程序讀取。同一台主機的兩個站若共用 Nginx，範例中的 `map` 只能宣告一次，各站僅保留自己的 `server` 區塊。依主機管理方式執行：
 
 ```sh
 ( set -eu
@@ -410,10 +410,12 @@ bash /opt/inspectflow-tools/v0.X.Y/scripts/deploy/backup-before-upgrade.sh --pro
 
 | 項目 | 預設位置／設定 | 用途 |
 |---|---|---|
-| SAVE 指標 | `$HOME/.inspectflow-upgrade-save-path`；特殊維護環境才覆寫 `INSPECTFLOW_UPGRADE_SAVE_PATH_FILE` | 指向本次 SAVE；新 SAVE 成功後才原子更新，舊指標另行封存 |
+| SAVE 指標 | 預設 `$HOME/.inspectflow-upgrade-save-path`；同一維護者管理兩站時，各站必須將 `INSPECTFLOW_UPGRADE_SAVE_PATH_FILE` 設成不同的絕對路徑 | 指向本次 SAVE；新 SAVE 成功後才原子更新，舊指標另行封存 |
 | SAVE 根目錄 | `/var/lib/inspectflow/config-backups`；隔離演練可覆寫 `INSPECTFLOW_UPGRADE_SAVE_ROOT` | 保存受保護的部署設定與 digest |
 | Nginx 設定來源 | `/etc/nginx/conf.d/inspectflow.conf`；非預設 host 路徑用 `INSPECTFLOW_NGINX_CONFIG_PATH`；容器 proxy 另指定 `INSPECTFLOW_NGINX_CONTAINER` | 腳本驗證實際 mount source 並執行 `nginx -t`；路徑不同先以 `sudo nginx -T` 查實際 include |
 | 資料備份根目錄 | 由部署的 app `/backups` bind mount 取得 | 保存 manifest、database、uploads 與 `SHA256SUMS` |
+
+兩站例如分別使用 `export INSPECTFLOW_UPGRADE_SAVE_PATH_FILE="$HOME/.inspectflow-site-a-save-path"` 與 `export INSPECTFLOW_UPGRADE_SAVE_PATH_FILE="$HOME/.inspectflow-site-b-save-path"`；各站每次執行備份、升級或回退前，都要載入對應設定。
 
 本機隔離演練的 SAVE 設定不寫入產品 `.env`。預設 SAVE 根目錄不存在時，腳本以 sudo 建立、設目前維護者為擁有者及權限 0700，後續 SAVE 讀寫不提權。既有根目錄不可寫或擁有者不同時，會在停站前停止；照輸出的一行 chown／chmod 指令修復後重跑。特殊演練目錄也須獨立、由維護者擁有，且不在資料或備份目錄內。若 proxy 服務在容器內，該容器必須將實際 Nginx 設定 bind mount 到 `/etc/nginx/conf.d/inspectflow.conf`；TLS 設定要由實際 proxy 容器驗證，不可用不含憑證的範例取代。
 
@@ -522,7 +524,7 @@ bash /opt/inspectflow-tools/v0.X.Y/scripts/deploy/upgrade-site.sh activate-targe
 unset COMPOSE_FILE
 ```
 
-接著取消備份裡的舊待寄信。`mail-reset` 需要目標版的資料表，所以一定要在啟用成功之後才執行：
+啟用後，舊世代的待寄信已先標為過期取消；仍須執行 `mail-reset`，補清其餘待寄紀錄與問題回報暫存。`mail-reset` 需要目標版的資料表，所以一定要在啟用成功之後才執行：
 
 ```sh
 docker compose stop app

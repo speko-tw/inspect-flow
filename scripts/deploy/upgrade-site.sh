@@ -293,7 +293,9 @@ activate_target() {
 }
 
 rollback_copy() {
-  local override expected actual
+  local override expected actual proxy_path
+  proxy_path="$(saved_read "$SAVE/upgrade-proxy-config-path")"
+  authenticate_saved_deployment_files "$proxy_path"
   # 合併新版設定失敗也須能回切，不依賴可能無法解析的現行 Compose。
   saved_original down
   restore_saved_deployment_files
@@ -404,6 +406,16 @@ case "$COMMAND" in
     activate_target "$allow_reset"
     ;;
   verify)
+    # verify 是新行程，須從持久狀態取回 migration 後不可 resume 的界線。
+    recovery_state="$PROJECT_DIR/.inspectflow-upgrade-recovery.env"
+    if [ -f "$recovery_state" ] && [ ! -L "$recovery_state" ] && (
+      # shellcheck source=/dev/null
+      . "$recovery_state" &&
+      [ "${RECOVERY_PROJECT:-}" = "$PROJECT_DIR" ] &&
+      [ "${RECOVERY_MIGRATION_STARTED:-0}" = 1 ]
+    ); then
+      RECOVERY_ACTION=rollback
+    fi
     [ "$#" -eq 0 ] || { echo 'verify 不接受其他參數' >&2; exit 2; }
     state_path="$(restore_state_path "$PROJECT_DIR")"
     if [ -e "$state_path" ] || [ -L "$state_path" ]; then
@@ -411,7 +423,10 @@ case "$COMMAND" in
       export INSPECTFLOW_RESTORE_TARGET INSPECTFLOW_RESTORE_BACKUPS
       export INSPECTFLOW_RESTORE_TEMP INSPECTFLOW_RESTORE_TOOL_IMAGE
       export INSPECTFLOW_SELINUX RESTORE_ALLOW
-      if [ "$RESTORE_PURPOSE" != other ]; then load_upgrade_save; fi
+      if [ "$RESTORE_PURPOSE" != other ]; then
+        if [ "$RESTORE_STAGE" = complete ]; then RECOVERY_ACTION=rollback; fi
+        load_upgrade_save
+      fi
     fi
     verify_runtime normal
     echo '目前 Compose image、執行中 app、mount 與 health 已核對。'
@@ -426,6 +441,24 @@ case "$COMMAND" in
       exit 2
     fi
     restore_state_load "$state_path"
+    if [ "$RESTORE_PURPOSE" = other ]; then
+      echo '這份狀態是一般還原（other），不是升級複本。' >&2
+      echo '依手冊 4.5 接續；不要用升級回切命令：' >&2
+      if [ "$RESTORE_STAGE" != complete ]; then
+        printf 'bash %q --reuse --project-dir %q\n' \
+          "$SCRIPT_DIR/select-restore.sh" "$PROJECT_DIR" >&2
+      elif [ "$RESTORE_ACTIVE" = 1 ]; then
+        printf 'bash %q verify --project-dir %q\n' \
+          "$SCRIPT_DIR/upgrade-site.sh" "$PROJECT_DIR" >&2
+      else
+        printf 'bash %q activate-target' "$SCRIPT_DIR/upgrade-site.sh" >&2
+        if version_needs_new_tool "$BACKUP_VERSION"; then
+          printf ' --allow-domain-reset' >&2
+        fi
+        printf ' --project-dir %q\n' "$PROJECT_DIR" >&2
+      fi
+      exit 2
+    fi
     if [ "$RESTORE_PURPOSE" != upgrade-copy ] || \
       [ "$RESTORE_STAGE" != complete ]; then
       echo '尚未建立完整複本，請用 backup-before-upgrade.sh --resume' >&2
