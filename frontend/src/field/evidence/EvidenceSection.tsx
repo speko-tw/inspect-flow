@@ -11,6 +11,7 @@ import {
 import { createPortal } from 'react-dom'
 
 import { useCurrentUser } from '../../auth/useCurrentUser'
+import { BottomBar } from '../../components/BottomBar'
 import { Button } from '../../components/Button'
 import { Card } from '../../components/Card'
 import { EmptyState } from '../../components/EmptyState'
@@ -327,6 +328,15 @@ export default function EvidenceSection({
     onUnsavedChange?.(dirtyKind)
     return () => onUnsavedChange?.(null)
   }, [dirtyKind, onUnsavedChange])
+
+  useEffect(() => {
+    if (coverage || dirtyKind !== 'upload' || photoLoadState !== 'error')
+      return
+    // 只重試這次失敗的讀取，不重建照片流程；連續 online 不重複發送。
+    const retry = () => setReloadKey((value) => value + 1)
+    window.addEventListener('online', retry, { once: true })
+    return () => window.removeEventListener('online', retry)
+  }, [coverage, dirtyKind, photoLoadState])
 
   // FEV-R08、RG-M25：仍有失敗照片時，不能被其他照片的成功提示蓋掉。
   const failedUpload = queue.uploads.find(
@@ -806,6 +816,55 @@ export default function EvidenceSection({
           state="loading"
           title="開啟照片中"
         />
+      )
+    }
+    if (
+      canCapture &&
+      !coverage &&
+      (view.kind === 'album' ||
+        view.kind === 'editor' ||
+        view.kind === 'target')
+    ) {
+      // 需求尚未載到不代表項目被刪除；保留原 view，載到便接回原步驟。
+      const failed = photoLoadState === 'error'
+      return (
+        <>
+          <Notice variant={failed ? 'error' : 'info'}>
+            <p>
+              {failed
+                ? '檢查表還沒載入，照片已保留。連上網路後按「重新載入」。'
+                : '正在載入檢查表，照片已保留'}
+            </p>
+          </Notice>
+          {abandoning && (
+            <AbandonBox
+              title={view.kind === 'album' ? '捨棄這批照片？' : undefined}
+              what={view.kind === 'album' ? '這批相簿照片' : '這張照片'}
+              onCancel={() => setAbandoning(false)}
+              onConfirm={() => goHome(null)}
+            />
+          )}
+          {failed && (
+            <BottomBar aria-label="照片操作" className="evidence-bar">
+              <Button
+                disabled={abandoning}
+                onClick={() => setAbandoning(true)}
+                type="button"
+                variant="danger"
+              >
+                捨棄照片
+              </Button>
+              <Button
+                disabled={abandoning}
+                onClick={() => setReloadKey((value) => value + 1)}
+                type="button"
+                variant="primary"
+              >
+                重新載入
+              </Button>
+            </BottomBar>
+          )}
+        </>
       )
     }
     if (
