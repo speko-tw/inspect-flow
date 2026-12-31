@@ -2903,3 +2903,170 @@ describe('照片需求尚未載入時保留選擇', () => {
     expect(screen.queryByRole('button', { name: '重新載入' })).toBeNull()
   })
 })
+
+describe('照片需求請求卡住時仍可操作', () => {
+  beforeEach(() => {
+    stubCanvas()
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
+  })
+
+  it.each(['workflow', 'scoped', 'full'] as const)(
+    '%s 重新載入會取消舊讀取，舊回應晚到不能蓋回',
+    async (presentation) => {
+      const oldCoverage = pendingCoverage()
+      const oldPhotos = pendingCoverage()
+      let coverageReads = 0
+      let photoReads = 0
+      const { fetcher } = stubApi(
+        defaultServer({
+          read: (resource) => {
+            if (resource === 'coverage') {
+              coverageReads += 1
+              return coverageReads === 1
+                ? oldCoverage.promise
+                : Response.json(COVERAGE)
+            }
+            photoReads += 1
+            return photoReads === 1
+              ? oldPhotos.promise
+              : Response.json({ items: [], next_cursor: null })
+          },
+        }),
+      )
+      captureBeforeCoverage(presentation)
+      const reload = await screen.findByRole('button', { name: '重新載入' })
+      const oldSignals = fetcher.mock.calls.map((call) => call[1]?.signal)
+      fireEvent.click(reload)
+      expect(
+        await screen.findByRole('heading', {
+          name: '編修現場照片',
+        }),
+      ).toBeVisible()
+      expect(coverageReads).toBe(2)
+      expect(photoReads).toBe(2)
+      expect(oldSignals).toHaveLength(2)
+      expect(oldSignals.every((signal) => signal?.aborted)).toBe(true)
+      // 模擬不遵守取消的舊來源；世代檢查仍必須拒絕過時快照。
+      await act(async () => {
+        oldCoverage.resolve(Response.json({ ...COVERAGE, items: [] }))
+        oldPhotos.resolve(Response.json({ items: [], next_cursor: null }))
+      })
+      expect(
+        screen.getByRole('heading', {
+          name: '編修現場照片',
+        }),
+      ).toBeVisible()
+      expect(
+        screen.queryByText('這個檢查表剛更新，請返回重新操作。'),
+      ).toBeNull()
+      await confirmEdit()
+      expect(screen.getByLabelText(/檢查項目 1：鋼筋間距/)).toBeChecked()
+    },
+  )
+
+  it('單張 editor 的需求一直沒回應，仍可取消或確認捨棄', async () => {
+    const pending = pendingCoverage()
+    stubApi(
+      defaultServer({
+        read: (resource) =>
+          resource === 'coverage'
+            ? pending.promise
+            : Response.json({ items: [], next_cursor: null }),
+      }),
+    )
+    const { unsaved } = captureBeforeCoverage('workflow', 'camera')
+    fireEvent.click(await screen.findByRole('button', { name: '捨棄照片' }))
+    const box = screen.getByRole('group', { name: '捨棄這張照片？' })
+    expect(unsaved).toHaveBeenLastCalledWith('upload')
+    fireEvent.click(within(box).getByRole('button', { name: '繼續編輯' }))
+    expect(screen.getByText('正在載入檢查表，照片已保留')).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: '捨棄照片' }))
+    fireEvent.click(screen.getByRole('button', { name: '捨棄變更' }))
+    expect(unsaved).toHaveBeenLastCalledWith(null)
+    expect(screen.queryByText('正在載入檢查表，照片已保留')).toBeNull()
+  })
+
+  it('卡住時復線重試，失敗後下次復線仍只重送一次', async () => {
+    const pending = pendingCoverage()
+    let reads = 0
+    stubApi(
+      defaultServer({
+        read: (resource) => {
+          if (resource === 'photos') {
+            return Response.json({ items: [], next_cursor: null })
+          }
+          reads += 1
+          if (reads === 1) return pending.promise
+          if (reads === 2) return offline()
+          return Response.json(COVERAGE)
+        },
+      }),
+    )
+    captureBeforeCoverage('workflow')
+    await screen.findByText('正在載入檢查表，照片已保留')
+    fireEvent(window, new Event('online'))
+    await screen.findByText(
+      '檢查表還沒載入，照片已保留。連上網路後按「重新載入」。',
+    )
+    expect(reads).toBe(2)
+    fireEvent(window, new Event('online'))
+    expect(
+      await screen.findByRole('heading', {
+        name: '編修現場照片',
+      }),
+    ).toBeVisible()
+    expect(reads).toBe(3)
+  })
+
+  it('沒有操作或復線事件就不會自己重試', async () => {
+    const pending = pendingCoverage()
+    let reads = 0
+    stubApi(
+      defaultServer({
+        read: (resource) => {
+          if (resource === 'photos') {
+            return Response.json({ items: [], next_cursor: null })
+          }
+          reads += 1
+          return pending.promise
+        },
+      }),
+    )
+    captureBeforeCoverage('workflow')
+    await screen.findByText('正在載入檢查表，照片已保留')
+    vi.useFakeTimers()
+    await act(async () => vi.advanceTimersByTimeAsync(60 * 60 * 1000))
+    expect(reads).toBe(1)
+    vi.useRealTimers()
+  })
+
+  it('確認捨棄期間復線重讀失敗，焦點仍留在確認框', async () => {
+    const pending = pendingCoverage()
+    let reads = 0
+    stubApi(
+      defaultServer({
+        read: (resource) => {
+          if (resource === 'photos') {
+            return Response.json({ items: [], next_cursor: null })
+          }
+          reads += 1
+          return reads === 1 ? offline() : pending.promise
+        },
+      }),
+    )
+    captureBeforeCoverage('workflow')
+    fireEvent.click(await screen.findByRole('button', { name: '捨棄照片' }))
+    const box = screen.getByRole('group', { name: '捨棄這張照片？' })
+    const cancel = within(box).getByRole('button', { name: '繼續編輯' })
+    await waitForFocus(cancel)
+    fireEvent(window, new Event('online'))
+    await screen.findByText('正在載入檢查表，照片已保留')
+    await act(async () => pending.resolve(Response.json({}, { status: 500 })))
+    await screen.findByText(
+      '檢查表還沒載入，照片已保留。連上網路後按「重新載入」。',
+    )
+    // focus-sync: 已確認框內焦點並完成失敗的 act，此處驗證焦點未被移走。
+    expect(cancel).toHaveFocus()
+    expect(screen.getByRole('group', { name: '捨棄這張照片？' })).toBeVisible()
+  })
+})

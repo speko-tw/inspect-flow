@@ -232,6 +232,13 @@ export default function EvidenceSection({
   }, [taskId, photoLoadState])
   // FEV-R04：初次載入與上傳後重讀共用序號，保留最新的覆蓋與照片。
   const photoReadSeq = useRef(0)
+  const pendingPhotoRead = useRef<AbortController | null>(null)
+  const retryPhotoRead = useCallback(() => {
+    // 使用者重試時立刻放棄舊世代；來源忽略取消訊號也不能覆蓋新結果。
+    photoReadSeq.current += 1
+    pendingPhotoRead.current?.abort()
+    setReloadKey((value) => value + 1)
+  }, [])
   const currentTask = useRef<string | null>(null)
   useLayoutEffect(() => {
     currentTask.current = taskId
@@ -330,13 +337,11 @@ export default function EvidenceSection({
   }, [dirtyKind, onUnsavedChange])
 
   useEffect(() => {
-    if (coverage || dirtyKind !== 'upload' || photoLoadState !== 'error')
-      return
-    // 只重試這次失敗的讀取，不重建照片流程；連續 online 不重複發送。
-    const retry = () => setReloadKey((value) => value + 1)
-    window.addEventListener('online', retry, { once: true })
-    return () => window.removeEventListener('online', retry)
-  }, [coverage, dirtyKind, photoLoadState])
+    if (coverage || dirtyKind !== 'upload') return
+    // 等待中的請求也可能已斷線；每次復線只發一次，不用計時器循環重試。
+    window.addEventListener('online', retryPhotoRead)
+    return () => window.removeEventListener('online', retryPhotoRead)
+  }, [coverage, dirtyKind, retryPhotoRead])
 
   // FEV-R08、RG-M25：仍有失敗照片時，不能被其他照片的成功提示蓋掉。
   const failedUpload = queue.uploads.find(
@@ -361,7 +366,12 @@ export default function EvidenceSection({
   useEffect(() => {
     if (!visible) return
     const requestId = ++photoReadSeq.current
-    Promise.all([fetchCoverage(taskId), fetchFieldPhotos(taskId)])
+    const controller = new AbortController()
+    pendingPhotoRead.current = controller
+    Promise.all([
+      fetchCoverage(taskId, controller.signal),
+      fetchFieldPhotos(taskId, controller.signal),
+    ])
       .then(([nextCoverage, nextPhotos]) => {
         if (requestId !== photoReadSeq.current) return
         setCoverage(nextCoverage)
@@ -378,6 +388,9 @@ export default function EvidenceSection({
       })
     return () => {
       photoReadSeq.current += 1
+      controller.abort()
+      if (pendingPhotoRead.current === controller)
+        pendingPhotoRead.current = null
     }
   }, [
     onCoverageChange,
@@ -829,7 +842,7 @@ export default function EvidenceSection({
       const failed = photoLoadState === 'error'
       return (
         <>
-          <Notice variant={failed ? 'error' : 'info'}>
+          <Notice autoReveal={!abandoning} variant={failed ? 'error' : 'info'}>
             <p>
               {failed
                 ? '檢查表還沒載入，照片已保留。連上網路後按「重新載入」。'
@@ -844,26 +857,24 @@ export default function EvidenceSection({
               onConfirm={() => goHome(null)}
             />
           )}
-          {failed && (
-            <BottomBar aria-label="照片操作" className="evidence-bar">
-              <Button
-                disabled={abandoning}
-                onClick={() => setAbandoning(true)}
-                type="button"
-                variant="danger"
-              >
-                捨棄照片
-              </Button>
-              <Button
-                disabled={abandoning}
-                onClick={() => setReloadKey((value) => value + 1)}
-                type="button"
-                variant="primary"
-              >
-                重新載入
-              </Button>
-            </BottomBar>
-          )}
+          <BottomBar aria-label="照片操作" className="evidence-bar">
+            <Button
+              disabled={abandoning}
+              onClick={() => setAbandoning(true)}
+              type="button"
+              variant="danger"
+            >
+              捨棄照片
+            </Button>
+            <Button
+              disabled={abandoning}
+              onClick={retryPhotoRead}
+              type="button"
+              variant="primary"
+            >
+              重新載入
+            </Button>
+          </BottomBar>
         </>
       )
     }
