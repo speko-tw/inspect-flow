@@ -7,6 +7,7 @@ import io
 import json
 import os
 import runpy
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -17,6 +18,7 @@ from unittest.mock import patch
 from upgrade_test import (
     DEPLOY_SCRIPT_NAMES,
     GATED_REVISION,
+    PROBE,
     STARTUP_ROW_TABLE,
     Runner,
     compare,
@@ -75,6 +77,87 @@ class UpgradeTests(unittest.TestCase):
         return compare(
             self.before, self.after, self.allowed, self.old, self.new
         )
+
+    def create_probe_database(self, directory):
+        """探針使用真 SQLite 夾具；特殊字元驗證路徑不會變成 URI 參數。"""
+        database = Path(directory) / "probe data #?.sqlite"
+        with sqlite3.connect(database) as connection:
+            connection.executescript("""
+                CREATE TABLE projects (id TEXT);
+                INSERT INTO projects VALUES ('demo-project');
+                CREATE TABLE project_zones (
+                    id TEXT, project_id TEXT, name TEXT, kind TEXT);
+                INSERT INTO project_zones VALUES (
+                    'demo-zone', 'demo-project', '跨區／整棟', 'WHOLE');
+                CREATE TABLE report_template_versions (
+                    id TEXT, template_id TEXT, version INTEGER,
+                    content_sha256 TEXT, is_system INTEGER, removed_at TEXT);
+                INSERT INTO report_template_versions VALUES (
+                    'demo-version', 'demo-template', 1, 'demo-hash', 1, NULL);
+                CREATE TABLE report_templates (
+                    id TEXT, is_builtin INTEGER, active_version_id TEXT);
+                INSERT INTO report_templates VALUES (
+                    'demo-template', 1, 'demo-version');
+                CREATE TABLE report_sequences (
+                    project_id TEXT, scope_key TEXT, last_sequence INTEGER);
+                INSERT INTO report_sequences VALUES ('demo-project', '', 4);
+                CREATE TABLE report_series (
+                    project_id TEXT, document_number TEXT);
+                INSERT INTO report_series VALUES ('demo-project', 'DEMO-04');
+            """)
+        return database
+
+    def test_probe_reads_selected_database_with_escaped_path(self):
+        with tempfile.TemporaryDirectory() as directory:
+            database = self.create_probe_database(directory)
+            result = subprocess.run(
+                [sys.executable, "-c", PROBE, str(database)],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            data = json.loads(result.stdout)
+            self.assertEqual(data["projects"], ["demo-project"])
+            self.assertEqual(data["collisions"], 1)
+            self.assertEqual(data["whole"], ["demo-project"])
+            self.assertEqual(len(data["tables"]), 6)
+            self.assertEqual(data["sequences"][0]["last_sequence"], 4)
+            self.assertTrue(data["logical_sha256"])
+
+    def test_probe_selected_database_remains_readonly(self):
+        with tempfile.TemporaryDirectory() as directory:
+            database = self.create_probe_database(directory)
+            result = subprocess.run(
+                [
+                    sys.executable,
+                    "-c",
+                    PROBE + "\nwith engine.begin() as c: "
+                    "c.execute(text('DELETE FROM projects'))\n",
+                    str(database),
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("readonly", result.stderr.lower())
+            with sqlite3.connect(database) as connection:
+                self.assertEqual(
+                    connection.execute(
+                        "SELECT count(*) FROM projects"
+                    ).fetchone()[0],
+                    1,
+                )
+            missing = Path(directory) / "missing.sqlite"
+            rejected = subprocess.run(
+                [sys.executable, "-c", PROBE, str(missing)],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertNotEqual(rejected.returncode, 0)
+            self.assertFalse(missing.exists())
 
     def test_running_image_identity_checks_commit_and_image_id(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -684,7 +767,8 @@ class UpgradeTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             (root / "one.py").write_text(
-                "revision='new'\ndown_revision='old'\nRESET_TABLES=['reports']\n"
+                "revision='new'\ndown_revision='old'\n"
+                "RESET_TABLES=['reports']\n"
             )
             with self.assertRaises(ValueError):
                 declarations(root, "old", "new")
