@@ -4,6 +4,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chromium } from 'playwright'
 import { demoBaseUrl } from './base-url.mjs'
+import { ready } from './walkthrough-ready.mjs'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const demo = path.resolve(here, '..')
@@ -61,6 +62,7 @@ async function openMyProjects() {
 
 async function saveScreenshot(name) {
   await mkdir(screenshots, { recursive: true })
+  await ready(page)
   await page.screenshot({
     path: path.join(screenshots, name),
     fullPage: true,
@@ -75,10 +77,7 @@ try {
   })
   await projectCard.getByRole('link', { name: '開啟專案' }).click()
   // 專案頁籤「查驗單」→ 開單詳情 → 派出（舊的查核計畫層已不存在）。
-  await page
-    .getByRole('link', { name: '查驗單', exact: true })
-    .first()
-    .click()
+  await page.getByRole('link', { name: '查驗單', exact: true }).first().click()
   await page.getByRole('heading', { name: '查驗單' }).first().waitFor()
   await page.getByText('擴建廠機房派工示範').first().click()
   await page.getByRole('heading', { name: '擴建廠機房派工示範' }).waitFor()
@@ -93,6 +92,8 @@ try {
   await signIn('field')
   await page.getByText('擴建廠機房派工示範').first().click()
   await page.getByRole('heading', { name: '擴建廠機房派工示範' }).waitFor()
+  await page.getByRole('tab', { name: /^(項目|檢查項目)（/ }).waitFor()
+  await page.getByRole('button', { name: '開始填寫' }).first().waitFor()
   await saveScreenshot('02-field-task-detail.png')
   await page.getByRole('button', { name: '開始填寫' }).first().click()
   await page.getByRole('heading', { name: '排水橫管坡度' }).waitFor()
