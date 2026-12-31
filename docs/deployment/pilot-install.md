@@ -500,7 +500,7 @@ INSPECTFLOW_MAIL_ENVIRONMENT=rehearsal
 INSPECTFLOW_MAIL_GENERATION=restore_002
 ```
 
-`INSPECTFLOW_MAIL_GENERATION` 必須是沒用過的新值。這樣啟用後不會外寄，舊世代的信也不會再被領取。隔離演練全程保留這組設定。
+同時確認 `INSPECTFLOW_PUBLIC_BASE_URL` 已填這個站的 HTTPS 網址，否則啟用會因設定錯誤停下。`INSPECTFLOW_MAIL_GENERATION` 必須是沒用過的新值。這樣啟用後不會外寄，舊世代的信也不會再被領取。隔離演練全程保留這組設定。
 
 **成功**：確認輸出明確顯示還原完成及 target 路徑；保留 target、state、SAVE 和原資料。升級用途接續第 5 節或 5.1；`other` 完成資料還原後，還須持久化 target layout、執行 migration 與 health/API 檢查，不能直接開放流量：
 
