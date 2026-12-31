@@ -46,6 +46,5 @@
 
 JavaScript 語法與 `git diff --check` 已執行。Playwright 逐一操作六個故事
 共 15 個場景，在桌機 1280px 與手機 360px 各走一遍；兩種尺寸均無
-`pageerror` 或水平溢位。修正版重驗命令
-`node /private/tmp/inspectflow_g3_recheck.mjs` exit 0，截圖見
-`/Users/kavy/.local/state/inspect-flow-handoff/design/582/v4/`。
+`pageerror` 或水平溢位。修正版已用同一組走查腳本重新驗證，結果通過；
+腳本與截圖保存在設計交接資料夾，不放在 repo 內。

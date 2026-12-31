@@ -250,9 +250,9 @@ git diff --stat "$PREVIOUS" -- backend/app/services/ \
 | 紀錄檔沒差異，但同一份內容印出來的樣子變了 | 一樣要提升；測試看不到版面改動，這一項人工判斷 |
 | 都沒變 | 不用做 |
 
-- 同一次發版的多項改動只加 1 次；例如 v0.7.8 的所有報告改動共用一次升版。
+- 同一次發版的多項改動只加 1 次；例如 v0.8.0 的所有報告改動共用一次升版。
 - 版本有提升時，Release Notes 的「升級或初始化步驟」寫明：「升級前產生、尚未核發的報告預覽，要重新產生才能核發；這不代表有人改過資料。」
-- v0.7.7 是第一個有版本的格式（版本 1）；v0.7.6 以前的預覽都要重新產生，這次的 Release Notes 要寫上面那句。
+- v0.7.7 是第一個有版本的格式（版本 1）；v0.8.0 升為版本 2，v0.7.7 以前產生的預覽都要重新產生，這次的 Release Notes 要寫上面那句。
 
 ## 新增對外呼叫檢查（PDP-R36）
 
@@ -261,7 +261,9 @@ git diff --stat "$PREVIOUS" -- backend/app/services/ \
 產生器比較前一版與本版的目錄，輸出 `outbound_calls.new`，無新增時
 `outbound_calls.declaration=none`。不得寫入實際 SMTP 主機、收件者或憑證。
 
-- 本次新增：SMTP 測試信 `mail.test`，預設 off。
+- v0.8.0 本次新增：公開系統問題回報 `mail.support_report`（固定寄支援信箱，細節見上方「v0.8.0 升級資訊核對」）。
+- 以下是 0.7.x 已新增的郵件外呼與新表筆數說明，v0.8.0 不再新增，留作部署時對照。
+- SMTP 測試信 `mail.test`，預設 off。
 - 新表 `mail_deliveries` 升級後預期 **0 筆**，既有表筆數不變。
 - 新環境欄位見 `.env.example` 的郵件區；發版產物
   `compose.services.app.environment_names` 必須含所有郵件設定名稱。

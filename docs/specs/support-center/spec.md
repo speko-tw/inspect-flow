@@ -5,7 +5,7 @@
 **引用意圖**：[PR-01](../../intents/02-principles.md#pr-01)、[PR-14](../../intents/02-principles.md#pr-14)、[PR-17](../../intents/02-principles.md#pr-17)、[PR-19](../../intents/02-principles.md#pr-19)、[KD-09](../../intents/03-decisions-and-stack.md#kd-09)、[KD-70](../../intents/03-decisions-and-stack.md#kd-70)、[KD-71](../../intents/03-decisions-and-stack.md#kd-71)、[KD-73](../../intents/03-decisions-and-stack.md#kd-73)、[KD-77](../../intents/03-decisions-and-stack.md#kd-77)
 **被擋議題**：無；忘記密碼的自助方案屬 [#966](https://github.com/speko-tw/inspect-flow/issues/966)；[#964](https://github.com/speko-tw/inspect-flow/issues/964) 的系統內回報與現場代號已納入本規格，依負責人指示同一 PR 落地規格與實作。
 
-本規格的設計來源是支援頁設計說明與[負責人核可的可點原型](https://claude.ai/artifact/Gxdp3VnhhfjVhdUC6tDctw)（#965、#968）。負責人的裁定與確認標「負責人」；協調者暫定的項目標 SUP-D1～D5（[待釐清](#待釐清)），**不是負責人裁定**，負責人可推翻。「使用單位」指付費部署這套系統的公司，不用「業主」，原因見 [04-glossary.md](../../intents/04-glossary.md)。
+本規格的設計來源是支援頁設計說明與負責人核可的可點原型（#965、#968；原型不放在 repo）。負責人的裁定與確認標「負責人」；協調者暫定的項目標 SUP-D1～D5（[待釐清](#待釐清)），**不是負責人裁定**，負責人可推翻。「使用單位」指付費部署這套系統的公司，不用「業主」，原因見 [04-glossary.md](../../intents/04-glossary.md)。
 
 ## 目的
 

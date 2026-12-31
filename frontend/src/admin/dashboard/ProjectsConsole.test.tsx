@@ -13,17 +13,12 @@ import DashboardPage from './DashboardPage'
 
 const api = vi.hoisted(() => ({
   listConsole: vi.fn(),
-  listOverduePlans: vi.fn(),
   listOverdueSheets: vi.fn(),
 }))
 vi.mock('./overdueSheetsApi', () => ({
   listOverdueSheets: api.listOverdueSheets,
 }))
 vi.mock('./consoleApi', () => api)
-vi.mock('./api', async (original) => ({
-  ...(await original<typeof import('./api')>()),
-  listOverduePlans: api.listOverduePlans,
-}))
 const summary = {
   project_count: 200,
   active_project_count: 180,
@@ -57,22 +52,6 @@ const project = {
 }
 beforeEach(() => {
   vi.clearAllMocks()
-  api.listOverduePlans.mockResolvedValue({
-    as_of_date: '2026-12-23',
-    overdue_count: 2,
-    undated_count: 1,
-    items: [
-      {
-        plan_id: 'demo-plan',
-        name: 'DEMO 逾期計畫',
-        planned_completion_date: '2026-12-20',
-        overdue_days: 3,
-        unfinished_task_count: 4,
-        reschedule_count: 1,
-      },
-    ],
-    next_cursor: null,
-  })
   api.listConsole.mockResolvedValue({
     summary,
     items: [project],
@@ -231,5 +210,4 @@ it('專案管理顯示逾期查驗單明細，用該專案範圍讀取', async (
     await screen.findByRole('link', { name: 'DEMO 逾期查驗單' }),
   ).toBeVisible()
   expect(api.listOverdueSheets).toHaveBeenCalledWith(project.project_id)
-  expect(api.listOverduePlans).not.toHaveBeenCalled()
 })

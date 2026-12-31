@@ -132,7 +132,7 @@ stays on plain HTTP.
   iPhone and install the downloaded certificate profile in Settings.
   Then go to Settings > General > About > Certificate Trust Settings and
   enable full trust for the installed root certificate.
-- In Safari, open `https://<LAN IP>:5173/field/`, sign in, reload the
+- In Safari, open `https://<LAN IP>:5173/sheets/`, sign in, reload the
   page and confirm the session remains signed in, then sign out. To add
   Field to the Home Screen, use Share > Add to Home Screen; open it once
   from the new icon to confirm standalone display.
