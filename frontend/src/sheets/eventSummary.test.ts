@@ -1,12 +1,12 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { TYPE_LABELS } from './sheetFacts'
-import { resultLabel } from '../../field/results/resultCopy'
+import { TYPE_LABELS } from './labels'
+import { resultLabel } from '../field/results/resultCopy'
 import {
   METHOD_LABELS,
   SEVERITY_LABELS,
   STATE_LABELS,
-} from '../../deficiencies/copy'
+} from '../deficiencies/copy'
 import { sheetEventSummary, SHEET_EVENT_SUMMARY_TYPES } from './eventSummary'
 
 const UUID = '01a2cae3-1234-7000-8000-123456789abc'
@@ -52,7 +52,7 @@ it.each([
   [
     'inspection_task.dispatched',
     { assignee: 'DEMO 甲', dispatched_by: 'DEMO 經理' },
-    '派給 DEMO 甲',
+    '派出查驗單（DEMO 甲）',
   ],
   [
     'inspection_task.assigned',
@@ -131,7 +131,7 @@ it.each([
         comment: 'DEMO 原備註',
       },
     },
-    '修改檢查結果：閥件方向（前一版：不符合、一般、備註）',
+    '修改檢查結果：閥件方向（原判定：不符合；也改了嚴重度、備註）',
   ],
   [
     'inspection_result.deficiency_registered',
@@ -142,7 +142,7 @@ it.each([
       severity: 'MODERATE',
       description: '標示脫落',
     },
-    '新增缺失：閥件方向（一般）標示脫落',
+    '新增缺失：閥件方向（一般），標示脫落',
   ],
   [
     'inspection_result.follow_up_registered',
@@ -264,11 +264,11 @@ describe('容忍舊事件與缺值', () => {
     expect(value).not.toMatch(/undefined|null|\[object Object\]/)
   })
   it.each([
-    'inspection_task.started',
-    'inspection_task.completed',
-    'inspection_result.corrected',
-    'evidence.field_replaced',
-  ])('%s 保留舊事件中文名稱', (type) => {
+    'evidence.photo_updated',
+    'evidence.photo_deleted',
+    'evidence.office_version_edited',
+    'evidence.layer_updated',
+  ])('%s 沒有摘要欄位仍寫出照片動作', (type) => {
     expect(show(type, { raw: 'INTERNAL_CODE' })).not.toContain('INTERNAL_CODE')
     expect(show(type)).not.toBe('更新查驗單')
   })
@@ -287,7 +287,7 @@ it.each(['PASS', 'FAIL', 'NA'] as const)(
   (outcome) => {
     expect(
       show('inspection_result.overwritten', { previous: { outcome } }),
-    ).toBe(`修改檢查結果（前一版：${resultLabel(outcome)}）`)
+    ).toBe(`修改檢查結果（原判定：${resultLabel(outcome)}）`)
   },
 )
 it('缺少項目名稱的缺失仍有明確分隔，不串出空白與代碼', () => {

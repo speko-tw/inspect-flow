@@ -21,7 +21,7 @@ import {
 import { SheetPhotos } from './SheetPhotos'
 import { formatSheetDate } from './sheetDate'
 import { readError } from '../resources'
-import { sheetEventSummary } from '../eventSummary'
+import { sheetEventSummary } from '../../../sheets/eventSummary'
 
 /** 單項更正讀目前整張單用的版本：內業走專案單頁 API，不需要現場查核權。 */
 const loadSheet = (id: string) => sheetsApi.get(id)

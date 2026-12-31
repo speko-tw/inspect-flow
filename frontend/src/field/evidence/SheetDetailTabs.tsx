@@ -24,7 +24,7 @@ import type { FieldPhoto } from './types'
 import { SheetPointCorrection } from './SheetPointCorrection'
 import { SheetPhotoReplacement } from './SheetPhotoReplacement'
 import { SheetPhotoCaptionCorrection } from './SheetPhotoCaptionCorrection'
-import { sheetEventSummary } from '../../admin/sheets/eventSummary'
+import { sheetEventSummary } from '../../sheets/eventSummary'
 import './sheet-detail.css'
 
 /** SHT-R96：內業與現場共用內容；標頭、主按鈕與補救說明由單頁外框提供。 */

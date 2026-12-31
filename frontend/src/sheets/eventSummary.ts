@@ -1,11 +1,11 @@
-import type { SheetEvent } from '../../sheets'
+import type { SheetEvent } from './types'
 import {
   METHOD_LABELS,
   SEVERITY_LABELS,
   STATE_LABELS,
-} from '../../deficiencies/copy'
-import { resultLabel } from '../../field/results/resultCopy'
-import { STATUS_LABELS, TYPE_LABELS } from './sheetFacts'
+} from '../deficiencies/copy'
+import { resultLabel } from '../field/results/resultCopy'
+import { STATUS_LABELS, TYPE_LABELS } from './labels'
 
 type Summary = SheetEvent['summary']
 type Formatter = (summary: Summary) => string
@@ -85,26 +85,24 @@ function rename(subject: string, summary: Summary) {
   return to ? `修改${subject}：${to}` : `修改${subject}`
 }
 
+/** 後端只給有變動的欄位；原判定寫值，其餘只寫改了哪一欄。 */
 function overwritten(summary: Summary) {
   const previous = record(summary.previous)
-  const fields: string[] = []
+  const action = atPoint('修改檢查結果', summary)
+  const parts: string[] = []
   const outcome = previous.outcome
   if (outcome === 'PASS' || outcome === 'FAIL' || outcome === 'NA')
-    fields.push(resultLabel(outcome))
-  else if (Object.hasOwn(previous, 'outcome')) fields.push('判定')
-  const severity = label(SEVERITY_LABELS, previous.severity)
-  if (severity) fields.push(severity)
-  else if (Object.hasOwn(previous, 'severity')) fields.push('嚴重度')
-  for (const [key, name] of [
+    parts.push(`原判定：${resultLabel(outcome)}`)
+  const fields = [
+    ['severity', '嚴重度'],
     ['measurements', '實測值'],
     ['comment', '備註'],
     ['na_kind', '不適用種類'],
     ['na_reason', '不適用原因'],
-  ]) {
-    if (Object.hasOwn(previous, key)) fields.push(name)
-  }
-  const action = atPoint('修改檢查結果', summary)
-  return fields.length ? `${action}（前一版：${fields.join('、')}）` : action
+  ].flatMap(([key, name]) => (Object.hasOwn(previous, key) ? [name] : []))
+  if (fields.length)
+    parts.push(`${parts.length ? '也' : ''}改了${fields.join('、')}`)
+  return parts.length ? `${action}（${parts.join('；')}）` : action
 }
 
 const CORRECTIONS: Record<string, string> = {
@@ -123,7 +121,7 @@ const FORMATTERS: Record<string, Formatter> = {
     return details ? `開查驗單（${details}）` : '開查驗單'
   },
   'inspection_task.dispatched': (s) =>
-    text(s.assignee) ? `派給 ${text(s.assignee)}` : '派出查驗單',
+    text(s.assignee) ? `派出查驗單（${text(s.assignee)}）` : '派出查驗單',
   'inspection_task.assigned': (s) => {
     const from = text(s.from)
     const to = text(s.to)
@@ -173,8 +171,9 @@ const FORMATTERS: Record<string, Formatter> = {
     return (
       atPoint('新增缺失', s) +
       (severity ? `（${severity}）` : '') +
-      (description && !text(s.point_title) && !severity ? '：' : '') +
-      description
+      (description
+        ? `${text(s.point_title) || severity ? '，' : '：'}${description}`
+        : '')
     )
   },
   'inspection_result.follow_up_registered': (s) => {
@@ -193,11 +192,12 @@ const FORMATTERS: Record<string, Formatter> = {
 /** 摘要契約完整清單；測試與後端對照，新增事件時不能默默漏譯。 */
 export const SHEET_EVENT_SUMMARY_TYPES = Object.keys(FORMATTERS)
 
+/** 照片事件後端不給摘要欄位，只寫做了什麼（SHT-AC58）。 */
 const ACTIONS: Record<string, string> = {
-  'inspection_task.started': '開始填寫',
-  'inspection_task.completed': '完成查驗',
-  'inspection_result.corrected': '更正檢查結果',
-  'evidence.field_replaced': '替換現場照片',
+  'evidence.photo_updated': '修改照片資料',
+  'evidence.photo_deleted': '刪除照片',
+  'evidence.office_version_edited': '編修內業版照片',
+  'evidence.layer_updated': '修改照片標示',
 }
 
 /** 內業與現場共用白話摘要；未知事件不顯示任意內容或英文代碼。 */

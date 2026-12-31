@@ -1,24 +1,11 @@
-import type { InspectionType, Sheet } from '../../sheets'
+import type { Sheet } from '../../sheets'
 import {
   SHEET_STATUS_BADGES,
   type SheetBadgeStatus,
 } from '../../ui/statusBadge'
 
-/** 查驗單類型的介面名稱。 */
-export const TYPE_LABELS: Record<InspectionType, string> = {
-  INTAKE: '進料',
-  BUILD: '施工',
-  TEST: '測試',
-}
-
-/** 查驗單狀態的文字只有一份：共用的 `SHEET_STATUS_BADGES`。 */
-export const STATUS_LABELS = {
-  DRAFT: SHEET_STATUS_BADGES.DRAFT.label,
-  PENDING: SHEET_STATUS_BADGES.PENDING.label,
-  IN_PROGRESS: SHEET_STATUS_BADGES.IN_PROGRESS.label,
-  COMPLETED: SHEET_STATUS_BADGES.COMPLETED.label,
-  CANCELLED: SHEET_STATUS_BADGES.VOIDED.label,
-} as const
+/** 類型與狀態名稱放在共用層，內業沿用同一份。 */
+export { STATUS_LABELS, TYPE_LABELS } from '../../sheets/labels'
 
 /** 句子裡提到「待填」「已作廢」時用的字，同樣取自共用定義。 */
 export const PENDING_LABEL = SHEET_STATUS_BADGES.PENDING.label
