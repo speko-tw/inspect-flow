@@ -4,7 +4,9 @@
 
 安裝 [Docker Engine](https://docs.docker.com/engine/install/) 與 **[Docker Compose plugin 2.20.0](https://github.com/docker/compose/releases/tag/v2.20.0) 或更新版本**（本文使用 `up --wait --wait-timeout`；舊版須先升級）。執行者須在 docker 群組，或在本文所有 docker 指令前加 sudo。docker 群組具有主機管理權限。
 
-主機另須有 `jq`、`python3`、`sha256sum`、`curl` 與 `tar`；部署腳本會在停站前檢查維護所需工具，缺少就停止。以一般維護帳號執行，並具備必要的 sudo 權限。
+主機另須有 `jq`、**Python 3.6 或更新版本**（`python3`）、`sha256sum`、`curl` 與 `tar`；部署腳本會在停站前檢查維護所需工具，缺少就停止。以一般維護帳號執行，並具備必要的 sudo 權限。
+
+部署設定檔（含 `.env`、Compose 與 Nginx）可使用符號連結：備份讀取實體內容，還原寫入實體檔並保留連結；斷鏈、迴圈或指向目錄會在停站前拒絕。`config/` 本身必須是實體目錄，不能使用符號連結。`.env` 還原保留既有 owner／group 權限並移除 other 權限，新建才用 600；若移除 other 後維護者將無法讀取，先設定維護群組的讀權限再重跑。
 
 ## 1. 取得同版設定
 
@@ -143,7 +145,7 @@ docker compose run --rm --no-deps app \
 
 **安裝後必驗：** 從另一台 VPN 用戶端透過 Nginx HTTPS 開啟頁面，再執行 `docker compose logs app`。access log 必須顯示真實用戶端 IP，不能是 Docker gateway。Docker Desktop 的轉送可能使用 VM 內部位址，不能代替客戶 Linux 主機的這項驗證；若出現 gateway，核對 Nginx 覆寫標頭及實際代理來源後調整精確信任 IP。
 
-將下載的 `inspectflow.conf` 中的網域、port 與公司憑證路徑改成實際值，放到 Nginx 的設定目錄（例如 `/etc/nginx/conf.d/inspectflow.conf`）。`ssl_certificate` 必須包含完整中繼鏈，私鑰權限僅給 Nginx 管理者與程序讀取。依主機管理方式執行：
+將下載的 `inspectflow.conf` 中的網域、port 與公司憑證路徑改成實際值，放到 Nginx 的設定目錄（例如 `/etc/nginx/conf.d/inspectflow.conf`）。`ssl_certificate` 必須包含完整中繼鏈，私鑰權限僅給 Nginx 管理者與程序讀取。同一台主機的兩個站若共用 Nginx，範例中的 `map` 只能宣告一次，各站僅保留自己的 `server` 區塊。依主機管理方式執行：
 
 ```sh
 ( set -eu
@@ -410,10 +412,12 @@ bash /opt/inspectflow-tools/v0.X.Y/scripts/deploy/backup-before-upgrade.sh --pro
 
 | 項目 | 預設位置／設定 | 用途 |
 |---|---|---|
-| SAVE 指標 | `$HOME/.inspectflow-upgrade-save-path`；特殊維護環境才覆寫 `INSPECTFLOW_UPGRADE_SAVE_PATH_FILE` | 指向本次 SAVE；新 SAVE 成功後才原子更新，舊指標另行封存 |
+| SAVE 指標 | 預設 `$HOME/.inspectflow-upgrade-save-path`；同一維護者管理兩站時，各站必須將 `INSPECTFLOW_UPGRADE_SAVE_PATH_FILE` 設成不同的絕對路徑 | 指向本次 SAVE；新 SAVE 成功後才原子更新，舊指標另行封存 |
 | SAVE 根目錄 | `/var/lib/inspectflow/config-backups`；隔離演練可覆寫 `INSPECTFLOW_UPGRADE_SAVE_ROOT` | 保存受保護的部署設定與 digest |
 | Nginx 設定來源 | `/etc/nginx/conf.d/inspectflow.conf`；非預設 host 路徑用 `INSPECTFLOW_NGINX_CONFIG_PATH`；容器 proxy 另指定 `INSPECTFLOW_NGINX_CONTAINER` | 腳本驗證實際 mount source 並執行 `nginx -t`；路徑不同先以 `sudo nginx -T` 查實際 include |
 | 資料備份根目錄 | 由部署的 app `/backups` bind mount 取得 | 保存 manifest、database、uploads 與 `SHA256SUMS` |
+
+兩站例如分別使用 `export INSPECTFLOW_UPGRADE_SAVE_PATH_FILE="$HOME/.inspectflow-site-a-save-path"` 與 `export INSPECTFLOW_UPGRADE_SAVE_PATH_FILE="$HOME/.inspectflow-site-b-save-path"`；各站每次執行備份、升級或回退前，都要載入對應設定。
 
 本機隔離演練的 SAVE 設定不寫入產品 `.env`。預設 SAVE 根目錄不存在時，腳本以 sudo 建立、設目前維護者為擁有者及權限 0700，後續 SAVE 讀寫不提權。既有根目錄不可寫或擁有者不同時，會在停站前停止；照輸出的一行 chown／chmod 指令修復後重跑。特殊演練目錄也須獨立、由維護者擁有，且不在資料或備份目錄內。若 proxy 服務在容器內，該容器必須將實際 Nginx 設定 bind mount 到 `/etc/nginx/conf.d/inspectflow.conf`；TLS 設定要由實際 proxy 容器驗證，不可用不含憑證的範例取代。
 
@@ -522,7 +526,7 @@ bash /opt/inspectflow-tools/v0.X.Y/scripts/deploy/upgrade-site.sh activate-targe
 unset COMPOSE_FILE
 ```
 
-接著取消備份裡的舊待寄信。`mail-reset` 需要目標版的資料表，所以一定要在啟用成功之後才執行：
+啟用後，舊世代的待寄信已先標為過期取消；仍須執行 `mail-reset`，補清其餘待寄紀錄與問題回報暫存。`mail-reset` 需要目標版的資料表，所以一定要在啟用成功之後才執行：
 
 ```sh
 docker compose stop app

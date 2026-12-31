@@ -1012,7 +1012,12 @@ class UpgradeTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             runner = Runner(Path(directory) / "output")
             with patch("upgrade_test.shutil.which", return_value="/bin/echo"):
-                for kind in ("baseline", "migration"):
+                for kind in (
+                    "baseline",
+                    "migration",
+                    "verify",
+                    "rollback-start",
+                ):
                     wrapper = Path(
                         runner.failure_path(kind).split(os.pathsep)[0]
                     )
@@ -1036,6 +1041,33 @@ class UpgradeTests(unittest.TestCase):
                 )
                 self.assertEqual(injected.returncode, 73)
                 self.assertIn("interrupted baseline", injected.stdout)
+                injected = subprocess.run(
+                    [
+                        str(runner.temp / "fault-verify/docker"),
+                        "compose",
+                        "ps",
+                        "-q",
+                        "app",
+                    ],
+                    text=True,
+                    capture_output=True,
+                    check=False,
+                )
+                self.assertEqual(injected.returncode, 74)
+                self.assertIn("injected verify exit", injected.stderr)
+                injected = subprocess.run(
+                    [
+                        str(runner.temp / "fault-rollback-start/docker"),
+                        "compose",
+                        "up",
+                        "-d",
+                    ],
+                    text=True,
+                    capture_output=True,
+                    check=False,
+                )
+                self.assertEqual(injected.returncode, 75)
+                self.assertIn("injected rollback start", injected.stderr)
 
     def test_path_metadata_records_unsearchable_parent(self):
         with tempfile.TemporaryDirectory() as directory:

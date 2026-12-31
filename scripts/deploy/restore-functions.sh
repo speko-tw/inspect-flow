@@ -9,6 +9,10 @@ require_maintenance_tools() {
       return 2
     fi
   done
+  if ! python3 -I -c 'import sys; sys.exit(sys.version_info < (3, 6))'; then
+    echo '主機需要 Python 3.6 或更新版本；尚未停站，請先升級。' >&2
+    return 2
+  fi
 }
 # 每個入口最多驗證一次；停站後的受限操作仍只用 sudo -n。
 require_sudo_authentication() {
@@ -21,6 +25,9 @@ require_sudo_authentication() {
 }
 authenticate_maintenance_paths() {
   local backup_path="$1" proxy_path="${2:-}" candidate need=0 paths
+  if [ -n "$proxy_path" ]; then
+    operator_restore "$proxy_path" "$proxy_path" path probe || return $?
+  fi
   if [ -n "$backup_path" ]; then
     if ! backup_path_accessible "$backup_path"; then
       need=1
@@ -37,9 +44,7 @@ authenticate_maintenance_paths() {
     fi
   fi
   if [ -n "$proxy_path" ] && { [ ! -r "$proxy_path" ] || \
-    { [ ! -w "$proxy_path" ] && \
-      { [ -e "$proxy_path" ] || \
-        [ ! -w "$(dirname "$proxy_path")" ]; }; }; }; then
+    ! operator_writable "$proxy_path"; }; then
     need=1
   fi
   if [ "$need" = 1 ]; then
@@ -152,30 +157,285 @@ saved_original() {
   rm -f "$saved_env"
   return "$status"
 }
-# 提權只處理受限的原部署目的地；停站後不能停在密碼提示。
+# 原子替換需要父目錄權限；不可因舊工具把檔案交給維護者就省略 sudo。
+operator_writable() {
+  local target parent
+  target="$(operator_path "$1")" || return 1
+  parent="$(dirname "$target")"
+  [ -w "$parent" ] && [ -x "$parent" ] && \
+    { [ ! -e "$target" ] || \
+      { [ -w "$target" ] && [ -O "$target" ]; }; }
+}
+# 提權只處理受限目的地；停站後不能停在密碼提示。
 operator_run() {
-  local path="$1"
+  local target="$1"
   shift
-  if [ -w "$path" ]; then "$@"; else sudo -n "$@"; fi
+  if operator_writable "$target"; then "$@"; else sudo -n "$@"; fi
 }
-operator_copy() {
-  local source="$1" target="$2"
-  if [ -r "$source" ] && { [ -w "$target" ] || \
-    { [ ! -e "$target" ] && [ -w "$(dirname "$target")" ]; }; }; then
-    cp -a "$source" "$target"
+# Python 3.6 共用規劃器：預檢與換檔解析同一實體路徑、型別及權限。
+operator_restore() {
+  local source="$1" target="$2" kind="$3" phase="${4:-restore}"
+  local program python status caller_uid caller_groups
+  shift 3
+  [ "$#" -eq 0 ] || shift
+  python="$(command -v python3)" || return 2
+  case "$python" in
+    /*) ;;
+    *) echo 'python3 必須可解析為絕對路徑，尚未停站。' >&2; return 2 ;;
+  esac
+  caller_uid="$(id -u)"
+  caller_groups="$(id -G)"
+  program="$(cat <<'PY_OPERATOR_RESTORE'
+import errno
+import filecmp
+import os
+from pathlib import Path
+import shutil
+import stat
+import sys
+import tempfile
+
+phase, source_arg, target_arg, kind, caller_uid, caller_groups = sys.argv[1:7]
+caller_uid = int(caller_uid)
+caller_groups = {int(group) for group in caller_groups.split()}
+extra = sys.argv[7:]
+
+
+def physical(path, tree=False, required=False):
+    path = Path(path)
+    if tree and path.is_symlink():
+        raise ValueError("config 目錄不可是捷徑；尚未停站，請使用實體目錄")
+    try:
+        resolved = path.resolve(strict=required or path.is_symlink())
+        if not resolved.parent.is_dir():
+            raise ValueError("實體檔所在目錄不存在")
+        if resolved.exists():
+            valid = resolved.is_dir() if tree else resolved.is_file()
+            if not valid:
+                raise ValueError("目的地不是一般目錄" if tree else
+                                 "捷徑目的地或來源不是一般檔案")
+        return resolved
+    except (FileNotFoundError, RuntimeError):
+        raise ValueError("檔案或捷徑不存在、斷裂或形成迴圈；尚未停站")
+    except OSError as error:
+        if error.errno == errno.ELOOP:
+            raise ValueError("捷徑形成迴圈；尚未停站")
+        raise
+
+
+def entries(root):
+    yield root
+    if root.is_dir() and not root.is_symlink():
+        for child in root.iterdir():
+            yield from entries(child)
+
+
+def metadata(path):
+    info = path.lstat()
+    return info.st_uid, info.st_gid, stat.S_IMODE(info.st_mode)
+
+
+def apply_metadata(path, values):
+    uid, gid, mode = values
+    info = path.lstat()
+    if (info.st_uid, info.st_gid) != (uid, gid):
+        os.chown(str(path), uid, gid, follow_symlinks=False)
+    if not path.is_symlink():
+        os.chmod(str(path), mode)
+
+
+def equal(left, right):
+    if not right.exists() and not right.is_symlink():
+        return False
+    if stat.S_IFMT(left.lstat().st_mode) != stat.S_IFMT(right.lstat().st_mode):
+        return False
+    if metadata(left) != metadata(right):
+        return False
+    if left.is_symlink():
+        return os.readlink(str(left)) == os.readlink(str(right))
+    if left.is_dir():
+        names = {p.name for p in left.iterdir()}
+        return names == {p.name for p in right.iterdir()} and all(
+            equal(left / name, right / name) for name in names
+        )
+    return filecmp.cmp(str(left), str(right), shallow=False)
+
+
+def cleanup(temporary):
+    try:
+        # copytree 沿用來源的唯讀 mode，先修復本次 stage 的可遍歷性。
+        for root, dirs, files in os.walk(str(temporary)):
+            os.chmod(root, 0o700)
+            for name in dirs:
+                path = os.path.join(root, name)
+                if not os.path.islink(path):
+                    os.chmod(path, 0o700)
+        shutil.rmtree(str(temporary))
+    except OSError:
+        print("警告：本次暫存目錄未清除：" + str(temporary), file=sys.stderr)
+
+
+def main():
+    tree = kind == "tree"
+    source = physical(source_arg, tree, required=kind not in ("env", "path"))
+    target = physical(target_arg, tree)
+    reading = kind in ("read", "path")
+    paths = list(entries(source)) if tree else [source]
+    if target.exists() and not reading:
+        paths.extend(entries(target))
+    values = metadata(target) if target.exists() else (
+        os.geteuid(), os.getegid(), 0o600
+    )
+    if (Path(target_arg).name == ".env" or kind == "env") and not reading:
+        uid, gid, mode = values
+        mode &= 0o770
+        # 保留維護者原有的 owner/group 讀權限；不能靠 world read 繼續。
+        readable = caller_uid == 0 or bool(mode & (
+            0o400 if uid == caller_uid else
+            0o040 if gid in caller_groups else 0o004
+        ))
+        if target.exists() and not readable:
+            raise ValueError(".env 移除 other 權限後維護者無法讀取；"
+                             "尚未停站，請先設定維護群組讀權限")
+        values = uid, gid, mode
+    if phase == "probe":
+        if not reading and not os.access(str(target.parent), os.W_OK | os.X_OK):
+            raise PermissionError()
+        for path in paths:
+            if not path.exists() and kind in ("env", "path"):
+                continue
+            info = path.lstat()
+            if not (stat.S_ISREG(info.st_mode) or stat.S_ISDIR(info.st_mode)
+                    or stat.S_ISLNK(info.st_mode)):
+                raise ValueError("config 含不支援的檔案型別；尚未停站")
+            if kind != "path" and not path.is_symlink():
+                if not os.access(str(path), os.R_OK):
+                    raise PermissionError()
+                if path.is_dir() and not os.access(str(path), os.X_OK):
+                    raise PermissionError()
+            if not reading and os.geteuid() != 0 and (
+                info.st_uid != os.geteuid()
+                or info.st_gid not in set(os.getgroups() + [os.getegid()])
+            ):
+                raise PermissionError()
+        return
+    if kind == "path":
+        print(str(source))
+        return
+    if kind == "read":
+        sys.stdout.buffer.write(source.read_bytes())
+        return
+    if not tree:
+        data = source.read_bytes() if source.exists() else b""
+        if kind == "env":
+            key, value = [arg.encode("utf-8") for arg in extra]
+            lines = data.splitlines(True)
+            matches = [i for i, line in enumerate(lines)
+                       if line.startswith(key + b"=")]
+            if matches:
+                index = matches[-1]
+                line = lines[index]
+                ending = (b"\r\n" if line.endswith(b"\r\n") else
+                          b"\n" if line.endswith(b"\n") else
+                          b"\r" if line.endswith(b"\r") else b"")
+                lines[index] = key + b"=" + value + ending
+                data = b"".join(lines)
+            else:
+                ending = b"\r\n" if b"\r\n" in data else b"\n"
+                if data and not data.endswith((b"\n", b"\r")):
+                    data += ending
+                data += key + b"=" + value + ending
+        if target.exists() and target.read_bytes() == data:
+            if metadata(target) != values:
+                apply_metadata(target, values)
+            return
+        fd, temporary = tempfile.mkstemp(
+            dir=str(target.parent), prefix="." + target.name + ".restore."
+        )
+        try:
+            with os.fdopen(fd, "wb") as stream:
+                stream.write(data)
+                stream.flush()
+                info = os.fstat(stream.fileno())
+                if (info.st_uid, info.st_gid) != values[:2]:
+                    os.fchown(stream.fileno(), *values[:2])
+                os.fchmod(stream.fileno(), values[2])
+                os.fsync(stream.fileno())
+            os.replace(temporary, str(target))
+        finally:
+            if os.path.exists(temporary):
+                os.unlink(temporary)
+        return
+    temporary = Path(tempfile.mkdtemp(
+        dir=str(target.parent), prefix="." + target.name + ".restore."
+    ))
+    try:
+        staged = temporary / "payload"
+        shutil.copytree(str(source), str(staged), symlinks=True)
+        for path in entries(staged):
+            relative = path.relative_to(staged)
+            previous, original = target / relative, source / relative
+            if (previous.exists() or previous.is_symlink()) and (
+                stat.S_IFMT(previous.lstat().st_mode)
+                == stat.S_IFMT(path.lstat().st_mode)
+            ):
+                original = previous
+            apply_metadata(path, metadata(original))
+        if target.exists() and equal(staged, target):
+            return
+        previous = None
+        if target.exists():
+            previous = Path(tempfile.mkdtemp(
+                dir=str(target.parent), prefix=target.name + ".before-rollback."
+            ))
+            previous.rmdir()
+            os.replace(str(target), str(previous))
+        try:
+            os.replace(str(staged), str(target))
+        except BaseException:
+            if previous is not None:
+                os.replace(str(previous), str(target))
+            raise
+    finally:
+        cleanup(temporary)
+
+
+try:
+    main()
+except PermissionError:
+    if phase == "probe":
+        sys.exit(10)
+    raise
+except (ValueError, OSError, RuntimeError) as error:
+    print(str(error), file=sys.stderr)
+    sys.exit(2)
+PY_OPERATOR_RESTORE
+)" || return 1
+  if "$python" -I -c "$program" probe "$source" "$target" "$kind" \
+    "$caller_uid" "$caller_groups" "$@"; then
+    [ "$phase" != probe ] || return 0
+    "$python" -I -c "$program" restore "$source" "$target" "$kind" \
+      "$caller_uid" "$caller_groups" "$@"
   else
-    sudo -n cp -a "$source" "$target"
+    status=$?
+    [ "$status" -eq 10 ] || return "$status"
+    if [ "$phase" = probe ]; then
+      require_sudo_authentication || return 2
+    fi
+    sudo -n "$python" -I -c "$program" "$phase" \
+      "$source" "$target" "$kind" "$caller_uid" "$caller_groups" "$@"
   fi
 }
-operator_install() {
-  local source="$1" target="$2"
-  if [ -r "$source" ] && { [ -w "$target" ] || \
-    { [ ! -e "$target" ] && [ -w "$(dirname "$target")" ]; }; }; then
-    install -m 600 "$source" "$target"
-  else
-    sudo -n install -m 600 -o "$(id -u)" -g "$(id -g)" "$source" "$target"
-  fi
-}
+# config 本身的捷徑在共同預檢拒絕；既有子項 metadata 與唯讀 mode 保留。
+operator_copy() { operator_restore "$1" "$2" tree; }
+# 檔案捷徑指向實體檔；.env 保留 owner/group 原權限並移除 other。
+operator_install() { operator_restore "$1" "$2" file; }
+# 備份只需讀實體內容，不因缺少目的目錄寫權限而要求 sudo。
+operator_read() { operator_restore "$1" "$1" read; }
+# Nginx mount 與 SAVE 共用解析後的實體路徑。
+operator_path() { operator_restore "$1" "$1" path; }
+# 寫 .env 的入口在任何 migration 或部署變更前呼叫此預檢。
+authenticate_env_write() { operator_restore .env .env env probe KEY value; }
 backup_path_accessible() {
   # 用實際 operand 判斷讀取與目錄搜尋權限，避免只檢查備份根目錄。
   local path="$1" parent
@@ -257,6 +517,18 @@ recovery_mark_migration_started() {
   fi
   chmod 600 "$state_tmp" && mv -f "$state_tmp" "$state_path"
 }
+# config 子項可能由 root 擁有，須在停站前完成整組還原目的地的認證。
+authenticate_saved_deployment_files() {
+  local proxy_path="$1" original_path saved_path
+  operator_restore "$SAVE/config" ./config tree probe || return $?
+  operator_restore "$SAVE/.env" .env file probe || return $?
+  operator_restore "$SAVE/proxy.conf" "$proxy_path" file probe || return $?
+  while IFS="$(printf '\t')" read -r original_path saved_path; do
+    [ -n "$original_path" ] && [ -n "$saved_path" ] || continue
+    operator_restore "$SAVE/$saved_path" "$original_path" file probe || \
+      return $?
+  done < "$SAVE/upgrade-compose-files"
+}
 load_upgrade_save() {
   local save_record_path="${INSPECTFLOW_UPGRADE_SAVE_PATH_FILE:-}"
   if [ -z "$save_record_path" ]; then
@@ -336,20 +608,7 @@ load_upgrade_save() {
   return 0
 }
 set_env_key() {
-  local key="$1" value="$2"
-  if operator_run .env grep -q "^${key}=" .env; then
-    case "$(uname -s)" in
-      Darwin)
-        operator_run .env sed -i '' "s|^${key}=.*|${key}=${value}|" .env
-        ;;
-      *)
-        operator_run .env sed -i "s|^${key}=.*|${key}=${value}|" .env
-        ;;
-    esac
-  else
-    printf '%s=%s\n' "$key" "$value" | \
-      operator_run .env tee -a .env >/dev/null
-  fi
+  operator_restore .env .env env restore "$1" "$2"
 }
 # 只移動本工具管理的檔案；使用者自己的 Compose 順序保持原樣。
 MANAGED_COMPOSE_OVERLAYS=(
@@ -408,7 +667,7 @@ persist_restore_compose_files() {
 }
 
 restore_saved_deployment_files() {
-  local config_old saved_map original_path saved_path saved_proxy_path
+  local saved_map original_path saved_path saved_proxy_path
   save_verify "$SAVE" || return 1
   saved_map="$(save_run "$SAVE/upgrade-compose-files" \
     cat "$SAVE/upgrade-compose-files")" || return 1
@@ -427,12 +686,6 @@ restore_saved_deployment_files() {
       return 1
     }
   done <<< "$saved_map"
-  if [ -e config ] || [ -L config ]; then
-    config_old="$(mktemp -d "$PWD/config.before-rollback.XXXXXXXX")" || \
-      return 1
-    rmdir "$config_old" || return 1
-    operator_run . mv config "$config_old" || return 1
-  fi
   operator_copy "$SAVE/config" ./config || return 1
   while IFS="$(printf '\t')" read -r original_path saved_path; do
     if [ -z "$original_path" ] || [ -z "$saved_path" ]; then

@@ -18,6 +18,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 from typing import Any
@@ -489,6 +490,12 @@ class Runner:
         self.host_port = host_port
         self.old_tree = self.temp / "previous"
         self.deploy_dir = self.temp / "deployment"
+        self.proxy_config_path = (
+            self.temp / "proxy" / "sites-available" / "site.conf"
+        )
+        self.proxy_link_path = (
+            self.temp / "proxy" / "sites-enabled" / "site.conf"
+        )
         self.save_root = Path("/var/lib/inspectflow/config-backups")
         self.save_pointer = Path.home() / ".inspectflow-upgrade-save-path"
         self.saved_deployments: list[Path] = []
@@ -749,14 +756,68 @@ class Runner:
         env_path.write_text(
             "COMPOSE_FILE=compose.yaml:compose.upgrade-image.yaml\n"
         )
-        env_path.chmod(0o600)
+        env_path.chmod(0o640)
+        # 維護者靠群組讀取 .env，回退不能把它變成 root-only 600。
+        self.run(
+            [
+                "sudo",
+                "-n",
+                "chown",
+                f"0:{os.getegid()}",
+                str(env_path),
+            ]
+        )
         (self.deploy_dir / "compose.yaml").write_bytes(old.read_bytes())
-        (self.deploy_dir / "proxy.conf").write_text(
+        self.proxy_config_path.parent.mkdir(parents=True, mode=0o755)
+        self.proxy_link_path.parent.mkdir(mode=0o755)
+        self.proxy_link_path.symlink_to("../sites-available/site.conf")
+        self.proxy_config_path.write_text(
             "server {\n"
             "  listen 8080;\n"
             "  server_name fixture.example.test;\n"
             '  location / { return 200 "fixture\\n"; }\n'
             "}\n"
+        )
+        # 模擬 /etc/nginx/conf.d：檔案與父目錄都由 root 管理。
+        self.run(
+            [
+                "sudo",
+                "-n",
+                "chown",
+                "0:0",
+                str(self.proxy_config_path.parent),
+                str(self.proxy_link_path.parent),
+                str(self.proxy_config_path),
+            ]
+        )
+        self.run(
+            [
+                "sudo",
+                "-n",
+                "chown",
+                "-h",
+                "0:0",
+                str(self.proxy_link_path),
+            ]
+        )
+        self.run(
+            [
+                "sudo",
+                "-n",
+                "chmod",
+                "755",
+                str(self.proxy_config_path.parent),
+                str(self.proxy_link_path.parent),
+            ]
+        )
+        self.run(
+            [
+                "sudo",
+                "-n",
+                "chmod",
+                "644",
+                str(self.proxy_config_path),
+            ]
         )
         (self.deploy_dir / "tls").mkdir(exist_ok=True)
         self.verify_deployment_images(old_image_ref)
@@ -814,9 +875,7 @@ class Runner:
         environment.update(
             {
                 "INSPECTFLOW_NGINX_CONTAINER": self.proxy_container,
-                "INSPECTFLOW_NGINX_CONFIG_PATH": str(
-                    self.deploy_dir / "proxy.conf"
-                ),
+                "INSPECTFLOW_NGINX_CONFIG_PATH": str(self.proxy_link_path),
             }
         )
         return environment
@@ -950,7 +1009,7 @@ class Runner:
                 f"{self.deploy_dir / 'tls'}:/etc/nginx/tls:ro",
                 "--volume",
                 (
-                    f"{self.deploy_dir / 'proxy.conf'}:"
+                    f"{self.proxy_config_path}:"
                     "/etc/nginx/conf.d/inspectflow.conf:ro"
                 ),
                 DEPLOY_PROXY_IMAGE,
@@ -1190,9 +1249,119 @@ print(json.dumps(item, sort_keys=True))
             if self.save_root.exists():
                 raise RuntimeError("本輪建立的 SAVE 根目錄未移除")
 
+    def check_repeat_rollback(self) -> None:
+        """實際回退兩次，另重現舊工具遺留的維護者 600 設定檔。"""
+        expected = (0, 0, 0o644)
+        link_inode = self.proxy_link_path.lstat().st_ino
+        link_value = os.readlink(self.proxy_link_path)
+        evidence = []
+        for attempt in range(3):
+            if attempt == 2:
+                self.run(
+                    [
+                        "sudo",
+                        "-n",
+                        "chown",
+                        f"{os.geteuid()}:{os.getegid()}",
+                        str(self.proxy_config_path),
+                    ]
+                )
+                self.proxy_config_path.chmod(0o600)
+                expected = (os.geteuid(), os.getegid(), 0o600)
+            if attempt != 1:
+                # 首次與舊工具案例必須真的換檔，不能靠相同內容跳過。
+                self.run(
+                    [
+                        "sudo",
+                        "-n",
+                        "python3",
+                        "-c",
+                        "import sys; "
+                        "open(sys.argv[1], 'a').write('\\n# changed\\n')",
+                        str(self.proxy_config_path),
+                    ]
+                )
+            before = self.proxy_config_path.stat()
+            if (
+                before.st_uid,
+                before.st_gid,
+                stat.S_IMODE(before.st_mode),
+            ) != expected:
+                raise RuntimeError("代理設定的回退前權限不符合測試前提")
+            if attempt == 0:
+                interrupted = self.deploy_script(
+                    "upgrade-site.sh",
+                    "rollback",
+                    "--project-dir",
+                    str(self.deploy_dir),
+                    fault="rollback-start",
+                    check=False,
+                    timeout=240,
+                )
+                if (
+                    interrupted.returncode == 0
+                    or "injected rollback start" not in interrupted.stderr
+                    or "rollback" not in interrupted.stderr
+                    or "--resume" in interrupted.stderr
+                ):
+                    raise RuntimeError("回退中斷未保留正確重跑指令")
+            self.deploy_script(
+                "upgrade-site.sh",
+                "rollback",
+                "--project-dir",
+                str(self.deploy_dir),
+                timeout=240,
+            )
+            after = self.proxy_config_path.stat()
+            if (
+                after.st_uid,
+                after.st_gid,
+                stat.S_IMODE(after.st_mode),
+            ) != expected:
+                raise RuntimeError(
+                    "重複 rollback 改變代理設定 owner/group/mode"
+                )
+            if attempt == 1 and (before.st_ino, before.st_mtime_ns) != (
+                after.st_ino,
+                after.st_mtime_ns,
+            ):
+                raise RuntimeError("rollback 重寫了內容相同的代理設定")
+            env_info = (self.deploy_dir / ".env").stat()
+            if (
+                env_info.st_uid,
+                env_info.st_gid,
+                stat.S_IMODE(env_info.st_mode),
+            ) != (0, os.getegid(), 0o640) or not os.access(
+                self.deploy_dir / ".env", os.R_OK
+            ):
+                raise RuntimeError("rollback 改變 .env 維護群組的讀取權限")
+            if (
+                not self.proxy_link_path.is_symlink()
+                or self.proxy_link_path.lstat().st_ino != link_inode
+                or os.readlink(self.proxy_link_path) != link_value
+                or self.proxy_link_path.resolve() != self.proxy_config_path
+            ):
+                raise RuntimeError("rollback 改變 sites-enabled 捷徑")
+            evidence.append(
+                {
+                    "physical": self.path_access_metadata(
+                        self.proxy_config_path
+                    ),
+                    "link": self.path_access_metadata(self.proxy_link_path),
+                    "link_value": link_value,
+                    "env": self.path_access_metadata(self.deploy_dir / ".env"),
+                }
+            )
+        (self.output / "repeat-rollback-metadata.json").write_text(
+            json.dumps(evidence, indent=2) + "\n"
+        )
+        self.summary.append(
+            "中斷重跑、root 644 連續回退兩次、捷徑保留、舊維護者 600 重跑 PASS"
+        )
+
     def failure_path(self, kind: str) -> str:
         """只在測試 child 的 PATH 注入失敗，不修改產品或 Docker 設定。"""
-        if kind not in {"baseline", "migration"}:
+        if kind not in {"baseline", "migration", "verify", "rollback-start"}:
             raise ValueError("未知的部署故障注入")
         docker = shutil.which("docker")
         if docker is None:
@@ -1213,6 +1382,12 @@ print(json.dumps(item, sort_keys=True))
             "    print('injected migration exit', file=sys.stderr,"
             " flush=True)\n"
             "    args[-1:-1] = ['--entrypoint', '/bin/false']\n"
+            "if kind == 'rollback-start' and 'up' in args:\n"
+            "    print('injected rollback start', file=sys.stderr)\n"
+            "    raise SystemExit(75)\n"
+            "if kind == 'verify' and args[-3:] == ['ps', '-q', 'app']:\n"
+            "    print('injected verify exit', file=sys.stderr)\n"
+            "    raise SystemExit(74)\n"
             f"os.execv({docker!r}, [{docker!r}, *args])\n"
         )
         wrapper.chmod(0o700)
@@ -1801,7 +1976,20 @@ print(json.dumps(item, sort_keys=True))
             self.stage = f"SAVE 完成後 {kind} 的真實 resume"
             if kind == "invalid-compose":
                 deployed_compose.write_text("services: [broken\n")
-                deployed_env.write_text("COMPOSE_FILE=missing.yaml\n")
+                # 故障注入也必須保留 root:維護群組 640 的測試前提。
+                self.run(
+                    [
+                        "sudo",
+                        "-n",
+                        sys.executable,
+                        "-I",
+                        "-c",
+                        "import pathlib, sys; "
+                        "pathlib.Path(sys.argv[1]).write_bytes("
+                        "b'COMPOSE_FILE=missing.yaml\\n')",
+                        str(deployed_env),
+                    ]
+                )
             else:
                 changed = json.loads(
                     self.compose(old, "config", "--format", "json").stdout
@@ -2038,6 +2226,22 @@ print(json.dumps(item, sort_keys=True))
         )
         self.verify_deployment_images(target_ref)
         self.verify_copy_image(new, target_ref)
+        failed_verify = self.deploy_script(
+            "upgrade-site.sh",
+            "verify",
+            "--project-dir",
+            str(self.deploy_dir),
+            fault="verify",
+            check=False,
+        )
+        if (
+            failed_verify.returncode == 0
+            or "injected verify exit" not in failed_verify.stderr
+            or "rollback" not in failed_verify.stderr
+            or "--resume" in failed_verify.stderr
+        ):
+            raise RuntimeError("migration 後 verify 失敗未指向 rollback")
+        self.summary.append("migration 後 verify 故障注入指向 rollback PASS")
         self.deploy_script(
             "upgrade-site.sh",
             "verify",
@@ -2045,13 +2249,7 @@ print(json.dumps(item, sort_keys=True))
             str(self.deploy_dir),
             timeout=120,
         )
-        self.deploy_script(
-            "upgrade-site.sh",
-            "rollback",
-            "--project-dir",
-            str(self.deploy_dir),
-            timeout=240,
-        )
+        self.check_repeat_rollback()
         self.verify_deployment_images(old_image_ref)
         self.verify_running_image(old)
         self.verify_version(tag[1:], old_revision[:7])
