@@ -492,6 +492,43 @@ bash /opt/inspectflow-tools/v0.X.Y/scripts/deploy/select-restore.sh --project-di
 
 命令會列出備份 NAME、建立時間及版本，核對 manifest 與 image digest，先執行唯讀 check-only；檢查通過後才停止原服務並執行完整還原。target 會是部署目錄內新建的子目錄；不得把它改指到既有資料或掛載根目錄。若已有中斷的還原 state，使用 `--reuse` 續用同一 state，不要建立第二個 target 或刪除暫存。
 
+**先隔離郵件，再啟用**：隔離演練的 `.env` 必須固定
+`INSPECTFLOW_MAIL_MODE=dry-run`、`INSPECTFLOW_MAIL_ENVIRONMENT=rehearsal`；
+不得沿用正式站的 `on`。若備份來自曾寄信的站，還原完成後、下方
+`activate-target` 之前，先依「還原與隔離」取消舊待寄並更換
+`INSPECTFLOW_MAIL_GENERATION`。此時 target layout 尚未持久化，不能直接用
+一般 `docker compose run`，否則會連到原站資料。app／worker 保持停止，
+在部署目錄以 Bash 執行：
+
+```bash
+(
+set -euo pipefail
+cd /opt/inspectflow
+source /opt/inspectflow-tools/v0.X.Y/scripts/deploy/restore-functions.sh
+restore_state_load "$PWD/.inspectflow-restore-state.env"
+test "$RESTORE_STAGE" = complete && test "$RESTORE_ACTIVE" = 0
+export INSPECTFLOW_RESTORE_TARGET
+MAIL_IMAGE_FILE="$(mktemp "$PWD/.mail-reset-image.XXXXXXXX.yaml")"
+trap 'rm -f "$MAIL_IMAGE_FILE"' EXIT
+printf 'services:\n  app:\n    image: %s\n' \
+  "$INSPECTFLOW_RESTORE_TOOL_IMAGE" > "$MAIL_IMAGE_FILE"
+docker compose --env-file .env -f compose.yaml \
+  -f compose.restore-layout.yaml -f "$MAIL_IMAGE_FILE" \
+  -f deploy/compose.mail-dry-run.yaml \
+  run --rm --no-deps -T app python -m app mail-reset
+)
+```
+
+只在最後一行成功後繼續：輸出應為取消待寄成功。這個一次性容器使用
+已還原 target 的 `/data`、`/uploads` 及還原工具 image；不啟動 app、worker
+或原站資料。最後的防護檔強制 dry-run／rehearsal。命令失敗時停止，
+保留 target／state 查明原因，不可先啟用來重試。
+
+接著在部署 `.env` 將 `INSPECTFLOW_MAIL_GENERATION` 改為全新且未使用過的
+值（如 `restore_002`），再執行下方啟用步驟；隔離驗收全程保留
+dry-run／rehearsal。一般站也先完成重設與世代更新，只有部署端確認環境
+與收件來源後才可依「還原與隔離」明確啟用 production／on。
+
 **成功**：確認輸出明確顯示還原完成及 target 路徑；保留 target、state、SAVE 和原資料。升級用途接續第 5 節或 5.1；`other` 完成資料還原後，還須持久化 target layout、執行 migration 與 health/API 檢查，不能直接開放流量：
 
 ```sh
