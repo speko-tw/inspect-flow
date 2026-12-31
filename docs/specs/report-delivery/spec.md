@@ -1,10 +1,10 @@
 # 正式報告交付（Report Delivery）
 
 **代碼**：`RPT`　**Phase**：P1、P3、P4、P8　**狀態**：部分凍結
-**凍結範圍**：DOCX 渲染：RPT-R03、RPT-R05～R08 的固定輸入／樣板渲染部分、RPT-R13 的產物標記部分、RPT-R18～R19；對應 RPT-AC03、AC07、AC15 的純 DOCX 驗收；以及 #1071 的角色矩陣、封存報告例外與逐切片交付（RPT-R24～R27、RPT-AC27～AC28）。R2 產製與 R3 表單已依逐版切片交付；本 PR 放行 R4 後端核發／新版／正式下載／歷史與照片引用守門，本 PR 另由 #909 接上 R4 核發畫面。其餘未交付範圍維持草稿，不藉此裁定 OQ／G。
+**凍結範圍**：DOCX 渲染：RPT-R03、RPT-R05～R08 的固定輸入／樣板渲染部分、RPT-R13 的產物標記部分、RPT-R18～R19；對應 RPT-AC03、AC07、AC15 的純 DOCX 驗收；以及 #1071 的角色矩陣、封存報告例外與逐切片交付（RPT-R24～R27、RPT-AC27～AC28）。R2 產製、R3 表單，以及 R4 後端核發／新版／正式下載／歷史／照片引用守門與核發畫面都已逐切片交付（畫面由 #909，合併 PR #1257）。其餘未凍結範圍依各 OQ／G 列處理，不以本段裁定。
 **前置規格**：`domain-model`、`state-machines`、`field-evidence`、`completion-validation`、`template-system`、`inspection-sheet`（查驗單總規格，位於 `docs/specs/inspection-sheet/spec.md`，本規格只引用檔案，不寫死其規則編號）
 **引用意圖**：PR-01、PR-02、PR-04、PR-06、PR-07、PR-12、PR-15、PR-16、KD-05、KD-34、KD-35、KD-38、KD-41、KD-50、KD-51、KD-56、KD-57、KD-69、KD-72、KD-73、KD-75、KD-76、KD-82、KD-83、KD-86、KD-87
-**被擋議題**：無。#1071 B1～B6 已由 RPT-R24～R27 定案；各報告切片在自身 PR 內驗收與放行，不等待全部 P4 規格或功能。RPT-R25／RPT-AC27 的 Project 生命週期規則依 #1076 新裁定更新，隨本 PR 合併後凍結；來源：[負責人裁定 #1076](https://github.com/speko-tw/inspect-flow/issues/1076#issuecomment-7716924040)。尚未裁定的原有報告議題依各 OQ／G 列，不影響已定切片。
+**被擋議題**：無。#1071 B1～B6 已由 RPT-R24～R27 定案；各報告切片在自身 PR 內驗收與放行，不等待全部 P4 規格或功能。RPT-R25／RPT-AC27 的 Project 生命週期規則已依 #1076 更新並合併；來源：[負責人裁定 #1076](https://github.com/speko-tw/inspect-flow/issues/1076#issuecomment-7716924040)。尚未裁定的原有報告議題依各 OQ／G 列，不影響已定切片。
 **v0.8.0 改版**（#1302）：報告改以查驗單為收錄單位，加入版次字母、送出次數、登記事件、版次與更正紀錄頁、專案預設樣板、選配頁與列印內容 v2、快照格式 2。範圍變更與規則改寫見 RPT-R01、R03～R04、R07～R08、R10、R22、R24 與新增的 RPT-R31～R46；業主線上查驗、業主可見範圍與簽回掃描檔屬 v0.8.1 之後，OQ-20 保留給業主線上查驗細節。
 
 ## 列印版面澄清（PRINTFIX，協調者逐頁複查）

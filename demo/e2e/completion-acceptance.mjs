@@ -715,7 +715,7 @@ try {
   await page.getByRole('heading', { name: '我的查驗單' }).waitFor()
   // 完成後回到清單：記錄是否仍把已完成任務留在「進行中」清單（舊快取）。
   const staleActive = await page
-    .locator('a.field-task-card')
+    .locator('main a:has(> h3.card-name)')
     .filter({ hasText: TASK })
     .filter({ hasText: '進行中' })
     .count()
@@ -730,17 +730,20 @@ try {
   await page.getByRole('heading', { name: '我的查驗單' }).waitFor()
   // 正向對照：重新載入後清單仍有任務卡片（其他進行中任務），下面的
   // 「0」才不會是清單還沒載入或整頁空白造成的空過。
-  await page.locator('a.field-task-card').first().waitFor()
+  await page
+    .locator('main a:has(> h3.card-name)')
+    .first()
+    .waitFor({ state: 'visible' })
   ledger.ok(
     'AC33',
     'after reload the task list still renders task cards',
-    (await page.locator('a.field-task-card').count()) > 0,
+    (await page.locator('main a:has(> h3.card-name)').count()) > 0,
   )
   ledger.equal(
     'AC33',
     'after reload the completed task leaves the active list',
     await page
-      .locator('a.field-task-card')
+      .locator('main a:has(> h3.card-name)')
       .filter({ hasText: TASK })
       .filter({ hasText: '進行中' })
       .count(),

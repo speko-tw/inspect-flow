@@ -265,9 +265,9 @@ async function feedbackScreenshots(page, theme, label) {
         await target.evaluate((el) => el === document.activeElement),
         true,
       )
-      // 儲存中用 aria-disabled 防重入，但保留原生 radio 可聚焦以維持鍵盤焦點。
-      assert.equal(await target.getAttribute('aria-disabled'), 'true')
+      // isEnabled 也會計入 aria-disabled，需分開確認原生控制仍可聚焦。
       assert.equal(await target.evaluate((el) => el.disabled), false)
+      assert.equal(await target.getAttribute('aria-disabled'), 'true')
       assert.equal(
         await target.evaluate((el) => el.matches(':disabled')),
         false,
@@ -436,6 +436,10 @@ try {
     await fieldPage.setViewportSize({ width, height: 1000 })
     await fieldPage.goto(`${base}/sheets`)
     await fieldPage.getByRole('heading', { name: '我的查驗單' }).waitFor()
+    await fieldPage
+      .locator('main a:has(> h3.card-name)')
+      .first()
+      .waitFor({ state: 'visible' })
     const taskLinks = fieldPage.locator('a[href^="/sheets/"]')
     await taskLinks.first().waitFor()
     assert.ok((await taskLinks.count()) >= 1)

@@ -157,7 +157,7 @@ describe('SUP-AC18：手冊首頁', () => {
     ])
   })
 
-  it('Q&A 清單依分類列出十六則', async () => {
+  it('Q&A 清單依分類列出十八則', async () => {
     await renderAt('/support/faq')
     await screen.findByRole('heading', { level: 1, name: '常見問題 Q&A' })
     expect(
@@ -167,7 +167,7 @@ describe('SUP-AC18：手冊首頁', () => {
       screen
         .getAllByRole('link')
         .filter((a) => a.getAttribute('href')?.startsWith('/support/faq/')),
-    ).toHaveLength(16)
+    ).toHaveLength(18)
   })
 })
 

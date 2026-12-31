@@ -493,7 +493,10 @@ try {
   await page.getByRole('heading', { name: '已新增人員' }).waitFor()
   // 示範環境是 dry-run：新增人員走邀請（AUT-R46），完成頁不顯示密碼。
   await page.getByText(/已排入寄送邀請信給林以安/).waitFor()
-  assert.equal(await page.getByLabel('臨時密碼').count(), 0)
+  assert.equal(
+    await page.locator('output[aria-label="臨時密碼"]').count(),
+    0,
+  )
   const createdPath = new URL(page.url()).pathname
   assert.match(createdPath, /^\/accounts\/[0-9a-f-]+$/)
   const createdId = createdPath.slice('/accounts/'.length)

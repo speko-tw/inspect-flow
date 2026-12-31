@@ -69,11 +69,11 @@ const WRITE_CONTROLS = {
   system: [
     { name: '重新命名', exact: true },
     { name: '刪除', exact: true },
-    { name: '新增查核項目', exact: true },
+    { name: '新增檢查表', exact: true },
   ],
   item: [
-    { name: '編輯查核項目', exact: true },
-    { name: '刪除查核項目', exact: true },
+    { name: '編輯檢查表', exact: true },
+    { name: '刪除檢查表', exact: true },
   ],
 }
 
@@ -89,7 +89,7 @@ async function checkWriteControls(level, canWrite) {
 }
 
 /**
- * 實際走進範本庫的類別頁、系統頁與項次頁，逐層檢查寫入入口。
+ * 實際走進範本庫的類別頁、系統頁與檢查表頁，逐層檢查寫入入口。
  * canWrite=true 用來證明比對本身有效（找得到），canWrite=false 才有意義。
  */
 async function walkLibrary(canWrite) {
@@ -341,7 +341,7 @@ try {
   await page.getByRole('heading', { name: '從檢查表範本挑選加入' }).waitFor()
   // 專案查閱人員沒有「套用範本」權：專案內的範本清單回 403，畫面說明原因、
   // 沒有加入入口；範本庫本身仍可在「檢查表範本」頁唯讀瀏覽（上面已走過）。
-  await page.getByText('你沒有修改此專案查核項目的權限。').waitFor()
+  await page.getByText('你沒有修改此專案檢查表的權限。').waitFor()
   await page.getByText('沒有權限查看檢查表範本').waitFor()
   assert.equal(
     (await api(`/projects/${result.projects.B}/templates`)).status,

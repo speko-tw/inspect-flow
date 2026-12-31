@@ -56,6 +56,17 @@ async function session(who) {
   await page.goto(base)
   await page.getByLabel('帳號名稱或 Email').fill(user)
   await page.getByLabel('密碼', { exact: true }).fill(password)
+  const passwordInput = page.getByLabel('密碼', { exact: true })
+  assert.equal(
+    await passwordInput.getAttribute('type'),
+    'password',
+    '登入密碼欄位必須使用 password 型別',
+  )
+  const visibleLoginText = await page.locator('body').innerText()
+  assert.ok(
+    !visibleLoginText.includes(password),
+    '登入畫面的可見文字不得包含輸入的密碼',
+  )
   await page.getByRole('button', { name: '登入', exact: true }).click()
   await page.getByLabel('帳號名稱或 Email').waitFor({ state: 'detached' })
   sessions[who] = { context, page }
@@ -63,15 +74,19 @@ async function session(who) {
 }
 
 /** 記一步：名稱、是否通過、期間出現的失敗請求。 */
-async function step(who, name, fn, { known = '' } = {}) {
+async function step(who, name, fn) {
   const page = sessions[who].page
   const from = page.bad.length
-  const entry = { who, name, ok: false, ...(known ? { known } : {}) }
+  const entry = { who, name, ok: false }
   try {
     await fn(page)
     entry.ok = true
   } catch (error) {
     entry.error = String(error.message ?? error).split('\n')[0].slice(0, 300)
+    const callsite = String(error.stack ?? '').match(
+      /sheets-story\.mjs:\d+:\d+/,
+    )
+    if (callsite) entry.callsite = callsite[0]
     await page
       .screenshot({ path: path.join(out, `FAIL-${tag}-${steps.length}.png`), fullPage: true })
       .catch(() => {})
@@ -153,6 +168,18 @@ const openProject = async (page) => {
 const tab = (page, name) =>
   page.getByRole('link', { name, exact: true }).first().click()
 
+/** 用現行選擇器明選整張表，確認類型與檢查項目數。 */
+const selectChecklist = async (page, type, title, pointCount) => {
+  await page.getByRole('button', { name: '換一張', exact: true }).click()
+  const picker = page.getByRole('dialog', { name: '選擇檢查表' })
+  await picker.getByLabel('檢查表類型').selectOption({ label: type })
+  await picker.getByRole('radio', { name: new RegExp(`^${title}`) }).check()
+  await picker.getByRole('button', { name: '用這份', exact: true }).click()
+  const current = page.locator('#open-checklist_id')
+  await current.getByText(title, { exact: true }).waitFor()
+  await current.getByText(`${pointCount} 個檢查項目`, { exact: true }).waitFor()
+}
+
 
 /** 現場清單：點導覽的「我的查驗單」，用搜尋框找到單再點開。 */
 const openFieldSheet = async (page, name) => {
@@ -173,12 +200,59 @@ const searchSheets = async (page, name) => {
   if (!(await search.isVisible())) {
     await page.locator('summary', { hasText: '篩選' }).first().click()
   }
-  await search.fill(name)
+
+  // 防止搜尋防抖在開啟明細後才跳回清單。
+  const currentQuery = new URL(page.url()).searchParams.get('q')
+  const currentInput = await search.inputValue()
+  if (currentQuery !== name) {
+    const queryApplied = page.waitForURL(
+      (url) =>
+        url.pathname.endsWith('/sheets') && url.searchParams.get('q') === name,
+    )
+    const listLoaded = page.waitForResponse((response) => {
+      const url = new URL(response.url())
+      return (
+        url.pathname.endsWith('/inspection-tasks') &&
+        url.searchParams.get('q') === name
+      )
+    })
+    const statsLoaded = page.waitForResponse((response) => {
+      const url = new URL(response.url())
+      return (
+        url.pathname.endsWith('/inspection-task-stats') &&
+        url.searchParams.get('q') === name
+      )
+    })
+    if (currentInput !== name) await search.fill(name)
+    const [, listResponse, statsResponse] = await Promise.all([
+      queryApplied,
+      listLoaded,
+      statsLoaded,
+    ])
+    assert.equal(listResponse.status(), 200, '搜尋清單載入失敗')
+    assert.equal(statsResponse.status(), 200, '搜尋概況載入失敗')
+  } else if (currentInput !== name) {
+    await search.fill(name)
+  }
+
+  const targetLink = page.getByRole('link', { name, exact: true })
+  await targetLink.first().waitFor({ state: 'visible' })
+  assert.equal(await targetLink.count(), 1, `搜尋結果不是唯一列：${name}`)
+  const targetRow = page.getByRole('row').filter({ hasText: name })
+  assert.equal(await targetRow.count(), 1, `搜尋結果不在唯一列：${name}`)
+  return targetLink.first()
 }
 const openSheetByName = async (page, name) => {
   await tab(page, '查驗單')
-  await searchSheets(page, name)
-  await page.getByText(name, { exact: true }).first().click()
+  const targetLink = await searchSheets(page, name)
+  const targetHref = await targetLink.getAttribute('href')
+  assert.ok(targetHref, `搜尋結果沒有詳情連結：${name}`)
+  const targetPath = new URL(targetHref, page.url()).pathname
+  const detailNavigation = page.waitForURL(
+    (url) => url.pathname === targetPath,
+  )
+  await targetLink.click()
+  await detailNavigation
   await page.getByRole('heading', { name }).waitFor()
 }
 
@@ -190,9 +264,9 @@ try {
     await openProject(page)
     await tab(page, '查驗單')
     await page.getByRole('link', { name: '＋ 開查驗單' }).first().click()
-    await page.getByRole('button', { name: '測試', exact: true }).click()
+    await page.getByRole('button', { name: '施工', exact: true }).click()
     await page.getByLabel(/系統/).first().selectOption({ label: '給排水' })
-    await page.getByLabel('止水閥標示檢查').check()
+    await selectChecklist(page, '施工', '止水閥標示檢查', 1)
     await page.getByLabel(/分項名稱/).fill(nameOne)
     await page.getByRole('button', { name: '一樓', exact: true }).click()
     await page.getByLabel('派給').selectOption({ label: '吳怡君' })
@@ -207,8 +281,33 @@ try {
     await tab(page, '查驗單')
     await page.getByRole('link', { name: '＋ 開查驗單' }).first().click()
     await page.getByRole('button', { name: '一次多張' }).click()
-    await page.getByRole('button', { name: '測試', exact: true }).click()
+    // URL 先切換；等多張共用設定就緒再選類型。
+    await page
+      .getByRole('heading', {
+        name: '共用設定（每列都可另選）',
+        exact: true,
+      })
+      .waitFor({ state: 'visible' })
+    await page.locator('#open-checklist_id .card-name').waitFor({
+      state: 'visible',
+    })
+    const testTypeButton = page.getByRole('button', {
+      name: '測試',
+      exact: true,
+    })
+    await testTypeButton.click()
+    await page.waitForFunction(() => {
+      const group = document.querySelector(
+        '[role="group"][aria-label="類型"]',
+      )
+      return [...(group?.querySelectorAll('button') ?? [])].some(
+        (button) =>
+          button.textContent?.trim().replace(/^✓\s*/, '') === '測試' &&
+          button.getAttribute('aria-pressed') === 'true',
+      )
+    })
     await page.getByLabel(/系統/).first().selectOption({ label: '給排水' })
+    await selectChecklist(page, '測試', '給水管試壓檢查', 2)
     await page.getByLabel(/檢查表/).first().selectOption({ label: '給水管試壓檢查' })
     await page.getByLabel('第 1 列 分項名稱').fill(`STORY 多張丙 ${stamp}`)
     await page.getByRole('button', { name: '貼上 Excel 資料' }).click()
@@ -237,6 +336,9 @@ try {
     await shot(page, 'field-detail')
     await page.getByRole('button', { name: '開始填寫' }).first().click()
     await page.getByText(/第 \d／\d 項/).waitFor()
+    await page
+      .getByText('閥件標示與開關方向', { exact: true })
+      .waitFor()
     await shot(page, 'field-fill-first')
   })
   await step('inspector', '第 1 項：不符合、嚴重度、備註、拍照，暫存離開', async (page) => {
@@ -262,7 +364,7 @@ try {
     await shot(page, 'field-review')
     await page.getByRole('button', { name: /完成查驗/ }).click()
     await page
-      .getByRole('group', { name: '確認完成這張查驗單？' })
+      .getByRole('dialog', { name: '確認完成這張查驗單？' })
       .getByRole('button', { name: '確認完成查驗' })
       .click()
     await page.getByText(`已完成查驗：${nameOne}`).waitFor()
@@ -271,6 +373,8 @@ try {
 
   // ---------- 現場：兩個視窗同時改同一項（衝突） ----------
   const twoItems = manyNames[0]
+  let conflictedTaskId
+  let conflictedPointId
   await session('inspectorB')
   const goFill = async (page) => {
     await openFieldSheet(page, twoItems)
@@ -291,19 +395,121 @@ try {
     await page.getByRole('button', { name: '下一項' }).click()
     await page.getByText(/第 2／\d 項/).waitFor()
   })
-  await step('inspectorB', '同一項兩個視窗：B 用舊內容存 → 看到衝突說明', async (page) => {
-    await page.getByRole('button', { name: '下一項' }).click()
-    await shot(page, 'field-conflict')
-    await page.getByText(/剛才改過/).waitFor()
-    await noOverflow(page, '衝突畫面')
-  })
-  await step('inspectorB', '衝突：選「用我填的」後可以繼續', async (page) => {
-    await page.getByRole('button', { name: '用我填的' }).click()
-    await page.getByText(/剛才改過/).waitFor({ state: 'detached' })
-    await page.getByRole('button', { name: '下一項' }).click()
-    await page.getByText(/第 2／\d 項/).waitFor()
-    await shot(page, 'field-conflict-resolved')
-  })
+  await step(
+    'inspectorB',
+    '同一項兩個視窗：舊版存檔出現衝突',
+    async (page) => {
+      const conflictWrite = page.waitForResponse((response) => {
+        const url = new URL(response.url())
+        return (
+          response.request().method() === 'PUT' &&
+          /\/inspection-tasks\/[^/]+\/results\/[^/]+$/.test(
+            url.pathname,
+          )
+        )
+      })
+      await page.getByRole('button', { name: '下一項' }).click()
+      const response = await conflictWrite
+      assert.equal(response.status(), 409, '舊版本存檔應回報衝突')
+      const responsePath = new URL(response.url()).pathname.split('/')
+      conflictedTaskId = responsePath.at(-3)
+      conflictedPointId = responsePath.at(-1)
+      assert.ok(
+        conflictedTaskId && conflictedPointId,
+        '衝突回應需指向同一項',
+      )
+      const body = await response.json()
+      assert.ok(
+        body.current?.measurements?.some((item) => item.value === '1.2'),
+        '衝突回應應帶回先送出的 1.2',
+      )
+      assert.equal(
+        await page.getByLabel(/保壓壓力/).inputValue(),
+        '0.5',
+        '衝突後仍要保留本機輸入',
+      )
+      await page
+        .getByText(
+          '已讀取目前內容。你填的內容還在，' +
+            '請選一份再繼續。',
+        )
+        .waitFor()
+      const comparison = page.getByRole('group', {
+        name: '兩份填寫內容',
+      })
+      await comparison.waitFor({ state: 'visible' })
+      const comparisonText = await comparison.innerText()
+      assert.match(comparisonText, /1\.2/, '畫面應列出先送出的內容')
+      assert.match(comparisonText, /0\.5/, '畫面應保留本機輸入')
+      await page
+        .getByRole('button', { name: '用對方的' })
+        .waitFor({ state: 'visible' })
+      await page
+        .getByRole('button', { name: '用我填的' })
+        .waitFor({ state: 'visible' })
+      await shot(page, 'field-conflict')
+      await noOverflow(page, '衝突畫面')
+    },
+  )
+  await step(
+    'inspectorB',
+    '衝突：核對兩份內容並保存自己的結果',
+    async (page) => {
+      const resultPath = [
+        '/inspection-tasks',
+        conflictedTaskId,
+        'results',
+        conflictedPointId,
+      ].join('/')
+      const readbackPath = [
+        '/inspection-tasks',
+        conflictedTaskId,
+        'results',
+      ].join('/')
+      const savedResponse = page.waitForResponse((response) => {
+        const url = new URL(response.url())
+        return (
+          response.request().method() === 'PUT' &&
+          url.pathname.endsWith(resultPath)
+        )
+      })
+      const readbackResponse = page.waitForResponse((response) => {
+        const url = new URL(response.url())
+        return (
+          response.request().method() === 'GET' &&
+          url.pathname.endsWith(readbackPath)
+        )
+      })
+      await page.getByRole('button', { name: '用我填的' }).click()
+      const saved = await savedResponse
+      assert.equal(
+        saved.status(),
+        200,
+        '採用本機內容後應存成正式結果',
+      )
+      const savedBody = await saved.json()
+      assert.equal(savedBody.outcome, 'PASS')
+      assert.ok(
+        savedBody.measurements?.some((item) => item.value === '0.5'),
+        '正式結果應保存本機的 0.5',
+      )
+      const readback = await readbackResponse
+      assert.equal(readback.status(), 200, '正式結果應可重新讀取')
+      const resultSheet = await readback.json()
+      const savedPoint = resultSheet.items
+        .flatMap((group) => group.points)
+        .find((point) => point.point_id === conflictedPointId)
+      assert.ok(savedPoint?.result, '重新讀取後應有正式結果')
+      assert.equal(savedPoint.result.outcome, 'PASS')
+      assert.ok(
+        savedPoint.result.measurements.some((item) => item.value === '0.5'),
+        '重新讀取後應仍有正式結果 0.5',
+      )
+      await page.getByRole('button', { name: '下一項' }).click()
+      await page.getByText(/第 2／\d 項/).waitFor()
+      await shot(page, 'field-conflict-resolved')
+    },
+  )
 
   // ---------- 經理：缺失、概況、更正 ----------
   const manager = sessions.manager.page
@@ -326,6 +532,11 @@ try {
     await openSheetByName(page, nameOne)
     await page.getByText(/^缺失與處置/).first().click()
     await page.getByText('歷次改善紀錄').first().waitFor()
+    const registrationActions = page.locator(
+      '[data-deficiency-card] .deficiency-card-action button',
+    )
+    await registrationActions.first().waitFor({ state: 'visible' })
+    assert.ok((await registrationActions.count()) > 0)
     await shot(page, 'deficiency-tab')
     const dialog = await openHandleDialog(page)
     await dialog.getByRole('radio', { name: '改善中' }).check()
@@ -360,6 +571,52 @@ try {
 
   // ---------- 經理：改派、更正、作廢、恢復、刪除草稿 ----------
   const manyTwo = manyNames[1]
+  const searchRaceName = '搜尋後立刻點單並停在明細'
+  await step('manager', searchRaceName, async (page) => {
+    await tab(page, '查驗單')
+    // 先等清單可互動；填入查詢後仍立即點擊以驗 debounce 競態。
+    await page
+      .getByRole('heading', { name: '查驗單', exact: true })
+      .waitFor({ state: 'visible' })
+    const search = page.getByLabel('搜尋', { exact: true })
+    await search.waitFor({ state: 'visible' })
+    const targetLink = page.getByRole('link', {
+      name: manyTwo,
+      exact: true,
+    })
+    await targetLink.waitFor({ state: 'visible' })
+    assert.equal(await targetLink.count(), 1, '起始清單須有唯一目標列')
+    const targetHref = await targetLink.getAttribute('href')
+    assert.ok(targetHref, '目標列沒有明細連結')
+    const targetPath = new URL(targetHref, page.url()).pathname
+    const currentQuery = new URL(page.url()).searchParams.get('q')
+    assert.notEqual(await search.inputValue(), manyTwo)
+    assert.notEqual(currentQuery, manyTwo)
+    const detailNavigation = page.waitForURL(
+      (url) => url.pathname === targetPath,
+    )
+    await search.fill(manyTwo)
+    await targetLink.click()
+    await detailNavigation
+    await page
+      .getByRole('heading', { name: manyTwo })
+      .waitFor({ state: 'visible' })
+    // SPA 網路閒置不代表明細可用；等本單檢查表內容就緒後再驗網址。
+    await page
+      .getByText('給水管試壓檢查', { exact: true })
+      .waitFor({ state: 'visible' })
+    await page
+      .getByRole('tab', { name: '檢查項目（2）', exact: true })
+      .waitFor({ state: 'visible' })
+    await page
+      .getByRole('tabpanel', { name: '檢查項目', exact: true })
+      .waitFor({ state: 'visible' })
+    assert.equal(
+      new URL(page.url()).pathname,
+      targetPath,
+      '搜尋後點選查驗單後仍應停在明細',
+    )
+  })
   await step('manager', '改派：把「多張乙」改派給陳柏勳', async (page) => {
     await openSheetByName(page, manyTwo)
     await page.getByRole('button', { name: '改派', exact: true }).click()
@@ -428,10 +685,11 @@ try {
     await openProject(page)
     await tab(page, '查驗單')
     await page.getByRole('link', { name: '＋ 開查驗單' }).first().click()
-    await page.getByRole('button', { name: '測試', exact: true }).click()
+    await page.getByRole('button', { name: '施工', exact: true }).click()
     await page.getByLabel(/系統/).first().selectOption({ label: '給排水' })
-    await page.getByLabel('止水閥標示檢查').check()
+    await selectChecklist(page, '施工', '止水閥標示檢查', 1)
     await page.getByLabel(/分項名稱/).fill(draftName)
+    await page.getByRole('button', { name: '一樓', exact: true }).click()
     await page.getByRole('button', { name: '先存草稿' }).click()
     await page.getByRole('region', { name: '開單結果' }).waitFor()
     await shot(page, 'engineer-draft-saved')
@@ -439,7 +697,10 @@ try {
   await step('engineer', '工程師：從清單刪除這張草稿', async (page) => {
     await tab(page, '查驗單')
     await searchSheets(page, draftName)
-    await page.getByRole('button', { name: '刪除草稿' }).first().click()
+    const draftRow = page.getByRole('row').filter({ hasText: draftName })
+    await draftRow.waitFor({ state: 'visible' })
+    assert.equal(await draftRow.count(), 1)
+    await draftRow.getByRole('button', { name: '刪除草稿' }).click()
     await shot(page, 'delete-confirm')
     const confirm = page.getByRole('dialog').getByRole('button', { name: /刪除/ })
     await confirm.click()
@@ -517,30 +778,36 @@ try {
     // 到了分頁一定不能有處理表單的入口。
     await page.getByText(/^缺失與處置/).first().click()
     await page.getByText('歷次改善紀錄').first().waitFor()
+    const deficiencyCards = page.locator('[data-deficiency-card]')
+    await deficiencyCards.first().waitFor({ state: 'visible' })
+    assert.ok((await deficiencyCards.count()) > 0)
     await shot(page, 'viewer-open-deficiency')
-    for (const label of ['處理缺失', '新增另一處缺失']) {
-      const buttons = page.getByRole('button', { name: label })
-      for (let i = 0; i < (await buttons.count()); i += 1) {
-        await buttons.nth(i).click()
-        assert.equal(
-          await page.getByRole('dialog').count(),
-          0,
-          `查閱人員按「${label}」不該開出處理表單`,
-        )
-      }
-    }
+    // 登記入口有專用容器；照片／歷史等唯讀控制不屬此容器。
+    assert.equal(
+      await page.locator(
+        '[data-deficiency-card] .deficiency-card-action button',
+      ).count(),
+      0,
+      '查閱人員不應在缺失卡看到任何登記操作',
+    )
   })
   await step(
     'viewer',
     '查閱：看照片',
     async (page) => {
-      await page.getByRole('button', { name: /^照片/ }).click({ timeout: 8000 })
-      await page.getByText(/已上傳照片|還沒有照片|沒有照片/).first().waitFor({
-        timeout: 8000,
-      })
+      await page.getByRole('tab', { name: /^照片/ }).click({ timeout: 8000 })
+      const officePhotos = page.locator('.office-photo-card img')
+      await officePhotos.first().waitFor({ state: 'visible', timeout: 8000 })
+      assert.equal(await officePhotos.count(), 2)
+      await page.waitForFunction(() => {
+        const photos = [...document.querySelectorAll('.office-photo-card img')]
+        return (
+          photos.length === 2 &&
+          photos.every((photo) => photo.complete && photo.naturalWidth > 0)
+        )
+      }, undefined, { timeout: 8000 })
       await shot(page, 'viewer-photos')
     },
-    { known: 'PARITY：查閱人員看照片沒有入口，1305-parity-gaps 補回' },
   )
 } finally {
   await writeFile(
@@ -549,7 +816,12 @@ try {
   )
   await browser.close()
 }
-// 已知缺口（known）照記不算失敗；補上功能後它會自己變綠。
-const failed = steps.filter((s) => !s.ok && !s.known)
-console.log(JSON.stringify({ width, total: steps.length, failed: failed.length }))
+const failed = steps.filter((s) => !s.ok)
+console.log(
+  JSON.stringify({
+    width,
+    total: steps.length,
+    failed: failed.length,
+  }),
+)
 process.exitCode = failed.length ? 1 : 0

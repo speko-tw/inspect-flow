@@ -198,19 +198,19 @@ def test_gate_aborts_with_explanation_and_leaves_database_untouched(
     message = str(error.value)
     for needle in (
         "備份",
+        "請先備份資料庫與照片目錄",
         "刪除所有查驗單與報告",
-        f"{RESET_FLAG}=1",
-        # 容器部署的寫法：旗標必須用 -e 傳進 migrate 容器。
-        f"docker compose run --rm --no-deps -e {RESET_FLAG}=1 migrate",
-        f"{RESET_FLAG}=1 alembic upgrade head",
-        # 只講成立的事：沒有做任何變更、停在 v0.7.7、更早版本要還原備份。
-        "沒有做任何變更",
+        "本次 M1 保護閘門尚未清除資料",
+        "不要直接重跑升級",
+        "部署手冊 5.1",
+        # 更早版本的前序 migration 可能已生效，需依複本與備份處理。
         "v0.7.7",
         "還原升級前的備份",
-        "compose 或 .env",
     ):
         assert needle in message, message
     assert "舊版程式可照常啟動" not in message
+    assert "docker compose run" not in message
+    assert "alembic upgrade head" not in message
     assert _head(target) == FIXTURE_REVISION
     after, orphans = target.snapshot()
     assert not orphans

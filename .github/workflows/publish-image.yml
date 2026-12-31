@@ -101,7 +101,7 @@ jobs:
           tags: ${{ steps.metadata.outputs.tags }}
           labels: ${{ steps.metadata.outputs.labels }}
 
-  # 穩定版 tag 推完 image 後，產生 release.json 並附到 GitHub Release（#1032）。
+  # 穩定版 tag 推送後，產生 release.json 與部署腳本資產並附到 GitHub Release（#1032）。
   # Release 由負責人建立；這個 job 只附檔，不建立也不修改 Release 內文。
   release-metadata:
     needs: publish
@@ -155,6 +155,15 @@ jobs:
             --output "$RUNNER_TEMP/release.json"
           cat "$RUNNER_TEMP/release.json"
 
+      - name: Generate deployment script assets
+        run: |
+          python scripts/build-deploy-bundle.py \
+            --output-dir "$RUNNER_TEMP"
+          (
+            cd "$RUNNER_TEMP"
+            sha256sum -c deploy-scripts.tar.gz.sha256
+          )
+
       # 以 digest 取回實際推出去的 image，確認 release.json 與它一致。
       - name: Verify release.json against the published image
         run: |
@@ -171,12 +180,14 @@ jobs:
 
       # tag 推上來才會觸發本 workflow，Release 可能晚幾分鐘才建立；
       # 等它出現再附檔。逾時就失敗，Release 建好後重跑此 job 即可。
-      - name: Attach release.json to the GitHub Release
+      - name: Attach release assets to the GitHub Release
         run: |
           for _ in $(seq 1 60); do
             if gh release view "$RELEASE_TAG" > /dev/null 2>&1; then
               gh release upload "$RELEASE_TAG" \
-                "$RUNNER_TEMP/release.json" --clobber
+                "$RUNNER_TEMP/release.json" \
+                "$RUNNER_TEMP/deploy-scripts.tar.gz" \
+                "$RUNNER_TEMP/deploy-scripts.tar.gz.sha256" --clobber
               exit 0
             fi
             sleep 30

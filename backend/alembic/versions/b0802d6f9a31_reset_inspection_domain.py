@@ -172,12 +172,11 @@ def _guard_domain_reset(bind: sa.Connection) -> None:
         "升級中止：資料庫仍有查驗單、報告等資料，0.8.0 的升級會重置查驗域，"
         "將刪除所有查驗單與報告（照片檔會成為孤兒檔）。"
         f"目前有資料的表：{listing}。"
-        "M2 尚未變更資料；若前面的升級已生效，要回舊版請還原升級前備份。"
-        "請先備份資料庫與照片目錄；確定要繼續時，只在這一次升級指令明確"
-        f"設定 {RESET_FLAG}=1。容器部署：docker compose run --rm --no-deps "
-        f"-e {RESET_FLAG}=1 migrate；直接執行 alembic：{RESET_FLAG}=1 "
-        "alembic upgrade head。升級完成後不要把它寫進 compose 或 .env "
-        "預設值。"
+        "本次 M2 保護閘門尚未清除資料；資料庫停在 b0801c4a7e11（M1）。"
+        "若更早版本直接升級，前序 migration 的變更可能已經生效；要回到舊版"
+        "請還原升級前的備份。請先備份資料庫與照片目錄。"
+        "請不要直接重跑升級，依部署手冊 5.1 在資料"
+        "複本上檢查與操作。"
     )
 
 

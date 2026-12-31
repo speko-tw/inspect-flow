@@ -9,6 +9,7 @@ on:
       - Dockerfile
       - VERSION
       - scripts/ci/**
+      - scripts/deploy/**
       - .github/workflows/upgrade-test.yml
   push:
     branches: [main]
@@ -19,6 +20,7 @@ on:
       - Dockerfile
       - VERSION
       - scripts/ci/**
+      - scripts/deploy/**
       - .github/workflows/upgrade-test.yml
   workflow_dispatch:
   schedule:
