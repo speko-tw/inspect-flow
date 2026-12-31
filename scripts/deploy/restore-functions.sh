@@ -352,13 +352,27 @@ set_env_key() {
   fi
 }
 persist_compose_files() {
-  local saved_compose_files compose_file_value overlay
-  # awk 程式必須維持字面內容，不能由 Bash 展開。
-  # shellcheck disable=SC2016
-  saved_compose_files="$(save_run "$SAVE/upgrade-compose-files" \
-    awk -F '\t' '{ if (NR > 1) printf ":"; printf "%s", $1 }' \
-    "$SAVE/upgrade-compose-files")" || return 1
-  compose_file_value="$saved_compose_files"
+  local compose_file_value overlay
+  case "${RESTORE_PURPOSE:-}" in
+    other)
+      compose_file_value="$(deployment_compose_file_list)" || return 1
+      ;;
+    upgrade-copy)
+      if [ -z "${SAVE:-}" ]; then
+        echo 'upgrade-copy 缺少 SAVE，停止保存 Compose 清單' >&2
+        return 1
+      fi
+      # awk 程式必須維持字面內容，不能由 Bash 展開。
+      # shellcheck disable=SC2016
+      compose_file_value="$(save_run "$SAVE/upgrade-compose-files" \
+        awk -F '\t' '{ if (NR > 1) printf ":"; printf "%s", $1 }' \
+        "$SAVE/upgrade-compose-files")" || return 1
+      [ -n "$compose_file_value" ] || {
+        echo 'SAVE 的 Compose 清單是空的，停止' >&2; return 1;
+      }
+      ;;
+    *) echo '未記錄有效還原用途，停止保存 Compose 清單' >&2; return 1 ;;
+  esac
   for overlay in "$@"; do
     case ":$compose_file_value:" in
       *:"$overlay":*) ;;
@@ -438,22 +452,26 @@ version_needs_new_tool() {
 $1
 EOF
 }
-compose_base() {
-  local -a files=()
-  local -a args=()
+# 一般還原沿用實際部署清單；與日常 Compose 呼叫共用優先序。
+deployment_compose_file_list() {
   local file_list="${COMPOSE_FILE:-}"
-  local file
   if [ -z "$file_list" ] && [ -r .env ]; then
     file_list="$(sed -n 's/^COMPOSE_FILE=//p' .env | tail -n 1)" || return 1
   fi
-  if [ -n "$file_list" ]; then
-    IFS=: read -r -a files <<< "$file_list"
-  else
-    files=(compose.yaml)
+  if [ -z "$file_list" ]; then
+    file_list=compose.yaml
     if [ -f compose.override.yaml ]; then
-      files+=(compose.override.yaml)
+      file_list="$file_list:compose.override.yaml"
     fi
   fi
+  printf '%s\n' "$file_list"
+}
+compose_base() {
+  local -a files=()
+  local -a args=()
+  local file_list file
+  file_list="$(deployment_compose_file_list)" || return 1
+  IFS=: read -r -a files <<< "$file_list"
   for file in "${files[@]}"; do args+=(-f "$file"); done
   docker compose "${args[@]}" "$@"
 }

@@ -293,6 +293,192 @@ class DeployScriptTests(unittest.TestCase):
             (self.project / ".inspectflow-upgrade-recovery.env").exists()
         )
 
+    def activation_fixture(self):
+        """一般還原已完成但沒有 SAVE；Docker 回應限定於隔離夾具。"""
+        target = self.project / "restore-target"
+        for directory in (
+            target / "data",
+            target / "uploads",
+            self.project / "restore-tmp",
+            self.root / "backups",
+        ):
+            directory.mkdir(parents=True)
+        image = "demo@sha256:" + "a" * 64
+        name = "inspectflow-backup-20261231T040000Z"
+        state = {
+            "RESTORE_SELECTION_FORMAT": "1",
+            "RESTORE_PURPOSE": "other",
+            "RESTORE_STAGE": "complete",
+            "RESTORE_ACTIVE": "0",
+            "INSPECTFLOW_RESTORE_TARGET": str(target),
+            "INSPECTFLOW_RESTORE_TEMP": str(self.project / "restore-tmp"),
+            "INSPECTFLOW_RESTORE_BACKUPS": str(self.root / "backups"),
+            "INSPECTFLOW_RESTORE_TOOL_IMAGE": image,
+            "INSPECTFLOW_UPGRADE_SAVE_PATH_FILE": str(self.root / "absent"),
+            "SAVE": "",
+            "SAVED_IMAGE_REF": "",
+            "NAME": name,
+            "BACKUP_DIR": str(self.root / "backups" / name),
+            "BACKUP_VERSION": "0.8.0",
+            "BACKUP_CREATED_AT": "fixture",
+            "RESTORE_ALLOW": "",
+        }
+        state_path = self.project / ".inspectflow-restore-state.env"
+        state_path.write_text(
+            "".join(
+                key + "=" + shlex.quote(value) + "\n"
+                for key, value in state.items()
+            )
+        )
+        (self.project / ".env").write_text("DEMO_VALUE=preserved\n")
+        for file in ("compose.yaml", "compose.restore-layout.yaml"):
+            (self.project / file).write_text("services: {}\n")
+        mounts = [
+            {
+                "type": "bind",
+                "source": str(target / path),
+                "target": "/" + path,
+            }
+            for path in ("data", "uploads")
+        ]
+        config = {
+            "name": "demo",
+            "services": {
+                service: {"image": image, "volumes": mounts}
+                for service in ("app", "migrate", "initialize")
+            },
+        }
+        config_path = self.root / "activation.json"
+        config_path.write_text(json.dumps(config))
+        self.env["DEMO_ACTIVATION_CONFIG"] = str(config_path)
+        docker = self.bin / "docker"
+        docker.write_text(
+            "#!" + sys.executable + "\n"
+            "import json, os, pathlib, sys\n"
+            "a=sys.argv[1:]\n"
+            "with open(os.environ['DEMO_COMMAND_LOG'],'a') as f:\n"
+            "    f.write(json.dumps(a)+'\\n')\n"
+            "c=json.loads(pathlib.Path(os.environ['DEMO_ACTIVATION_CONFIG'])"
+            ".read_text())\n"
+            "fault=os.environ.get('DEMO_FAIL_VALIDATION_ONCE')\n"
+            "if fault and 'app.cli.validate_deployment_config' in a "
+            "and not pathlib.Path(fault).exists():\n"
+            "    pathlib.Path(fault).touch(); sys.exit(43)\n"
+            "if a[:2]==['image','inspect']: print('demo-image-id')\n"
+            "elif a[0]=='info': print('isolated daemon')\n"
+            "elif a[0]=='inspect':\n"
+            "    if '{{.Image}}' in a: print('demo-image-id')\n"
+            "    else: print(json.dumps([{'Type':m['type'],"
+            "'Destination':m['target'],'Source':m['source']} "
+            "for m in c['services']['app']['volumes']]))\n"
+            "elif 'config' in a: print(json.dumps(c))\n"
+            "elif 'ps' in a: print('demo-app')\n"
+            "elif 'app.cli.integrity_report' in a: "
+            'print(\'{"tables":{"demo":1}}\')\n'
+        )
+        docker.chmod(0o700)
+        return state_path
+
+    def test_other_activation_without_save_succeeds_and_verifies(self):
+        state = self.activation_fixture()
+        result = self.run_script("upgrade-site.sh", "activate-target")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("RESTORE_ACTIVE=1", state.read_text())
+        self.assertEqual(
+            json.loads((self.project / "after-restore.json").read_text()),
+            {"tables": {"demo": 1}},
+        )
+        verified = self.run_script("upgrade-site.sh", "verify")
+        self.assertEqual(verified.returncode, 0, verified.stderr)
+
+    def test_other_activation_preserves_custom_compose_priority(self):
+        self.activation_fixture()
+        (self.project / ".env").write_text("COMPOSE_FILE=from-dotenv.yaml\n")
+        self.env["COMPOSE_FILE"] = "custom.yaml:network.yaml"
+        result = self.run_script("upgrade-site.sh", "activate-target")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        expected = (
+            "COMPOSE_FILE=custom.yaml:network.yaml:"
+            "compose.restore-layout.yaml:compose.target-image.yaml"
+        )
+        self.assertIn(expected, (self.project / ".env").read_text())
+        self.assertNotIn("from-dotenv", self.calls.read_text())
+
+    def test_other_activation_reentry_deduplicates_dotenv_overlays(self):
+        self.activation_fixture()
+        (self.project / ".env").write_text(
+            "COMPOSE_FILE=site.yaml:proxy.yaml\n"
+        )
+        for _ in range(2):
+            result = self.run_script("upgrade-site.sh", "activate-target")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            text = (self.project / ".env").read_text()
+            self.assertIn("COMPOSE_FILE=site.yaml:proxy.yaml:", text)
+            for name in (
+                "compose.restore-layout.yaml",
+                "compose.target-image.yaml",
+            ):
+                self.assertEqual(text.count(name), 1)
+
+    def test_other_activation_failure_prints_reentry_and_can_retry(self):
+        state = self.activation_fixture()
+        self.env["DEMO_FAIL_VALIDATION_ONCE"] = str(self.root / "failed-once")
+        failed = self.run_script("upgrade-site.sh", "activate-target")
+        self.assertEqual(failed.returncode, 43, failed.stderr)
+        self.assertIn("activate-target --project-dir", failed.stderr)
+        self.assertNotIn("--resume", failed.stderr)
+        self.assertIn("RESTORE_ACTIVE=0", state.read_text())
+        retry = self.run_script("upgrade-site.sh", "activate-target")
+        self.assertEqual(retry.returncode, 0, retry.stderr)
+        self.assertIn("RESTORE_ACTIVE=1", state.read_text())
+        for name in (
+            "compose.restore-layout.yaml",
+            "compose.target-image.yaml",
+        ):
+            self.assertEqual(
+                (self.project / ".env").read_text().count(name), 1
+            )
+
+    def test_persist_compose_default_and_upgrade_save_boundary(self):
+        (self.project / ".env").write_text("")
+        (self.project / "compose.override.yaml").write_text("services: {}")
+        result = self.run_bash(
+            'set -Eeuo pipefail; source "$1"; RESTORE_PURPOSE=other; '
+            "SAVE=; persist_compose_files compose.restore-layout.yaml"
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(
+            "COMPOSE_FILE=compose.yaml:compose.override.yaml:"
+            "compose.restore-layout.yaml",
+            (self.project / ".env").read_text(),
+        )
+        before = (self.project / ".env").read_bytes()
+        missing = self.run_bash(
+            'set -Eeuo pipefail; source "$1"; '
+            "RESTORE_PURPOSE=upgrade-copy; SAVE=; "
+            "persist_compose_files compose.restore-layout.yaml"
+        )
+        self.assertNotEqual(missing.returncode, 0)
+        self.assertIn("SAVE", missing.stderr)
+        self.assertEqual((self.project / ".env").read_bytes(), before)
+        save = self.root / "saved"
+        save.mkdir()
+        (save / "upgrade-compose-files").write_text(
+            "saved-first.yaml\tfirst.yaml\nsaved-last.yaml\tlast.yaml\n"
+        )
+        kept = self.run_bash(
+            'set -Eeuo pipefail; source "$1"; '
+            'RESTORE_PURPOSE=upgrade-copy; SAVE="$2"; '
+            "persist_compose_files compose.restore-layout.yaml",
+            str(save),
+        )
+        self.assertEqual(kept.returncode, 0, kept.stderr)
+        self.assertIn(
+            "COMPOSE_FILE=saved-first.yaml:saved-last.yaml:"
+            "compose.restore-layout.yaml",
+            (self.project / ".env").read_text(),
+        )
+
     def test_atomic_reports_preserve_previous_and_remove_temporary(self):
         body = (
             'set -Eeuo pipefail; source "$1"; atomic_report "$2" "$3" -c "$4"'

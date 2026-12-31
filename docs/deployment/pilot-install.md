@@ -432,8 +432,8 @@ bash /opt/inspectflow-tools/v0.X.Y/scripts/deploy/backup-before-upgrade.sh --pro
 docker compose exec -T app python -m app.cli.integrity_report
 # 輸出 JSON 供腳本比對
 docker compose exec -T app python -m app.cli.integrity_report --json > report.json
-# 驗證一份線上備份（資料庫、照片、manifest 都取自該目錄；備份目錄內容由 UID 999 擁有）
-docker compose exec -T app python -m app.cli.integrity_report --backup /backups/inspectflow-backup-20261213T020000Z
+# 驗證一份線上備份（4.2 後 app 已停機；將 NAME 換成完整備份名稱）
+docker compose run --rm --no-deps -T app python -m app.cli.integrity_report --backup /backups/NAME
 ```
 
 | 參數 | 說明 |
@@ -471,6 +471,8 @@ docker compose exec -T app python -m app.cli.integrity_report --backup /backups/
 |---|---|---|
 | `upgrade-copy` | 必須有 4.2 SAVE，並以第 5.1 選定的新 image 完整 digest 作 restore tool | 把升級前備份還原到新 target，供資料複本升級；原 named volumes 或原資料夾保留不動 |
 | `other` | 不需要 SAVE；操作者從清單選完整 NAME，確認顯示的時間與版本，再提供可用工具 image 的完整 digest | 一般還原或異地備份還原；不會自動選最新備份，也不表示新 target 已切成正式站台 |
+
+**隔離演練準備**：先在獨立資料夾放同一 Release 的 `compose.yaml`、自建且權限 `0600` 的 `.env`，以及已通過[部署前檢查](#部署前檢查)的 `config/`（含設定引用的 Logo）；`.env` 設獨立 `COMPOSE_PROJECT_NAME`、未占用的埠與子網、全新 data/uploads bind 資料夾及正確的 `INSPECTFLOW_CONFIG_DIR`、`INSPECTFLOW_DEPLOYMENT_CONFIG`（容器內的設定檔路徑）。另備一份線上備份複本並用 override 掛到 `app` 的 `/backups`，將 `INSPECTFLOW_RESTORE_BACKUPS` 指向這份複本；不要直接沿用正式站 `.env`、named volumes 或掛載路徑。
 
 **執行**：先確認備份根目錄對目前維護帳號可讀。升級用途會從 SAVE 讀取備份 NAME；`other` 會列出所有有效備份（含 `-keep`），由操作者輸入完整 NAME，並再次確認清單顯示的建立時間與版本。不得只憑排序選最新項目。工具 image 一律使用完整 `@sha256:` digest；較舊備份若沒有還原 CLI，須用含還原 CLI 的較新工具 image。selector 會依用途、備份版本與工具 image 決定是否讓容器內還原 CLI 讀舊格式；操作者不手動提供 `--allow-upgrade`。資料仍是舊版，後續 migration 必須依各中間版本的 `release.json` 順序執行。
 
@@ -547,7 +549,7 @@ migration 已開始或資料庫已升級時，按第 5 節 `rollback` 還原到�
    bash /opt/inspectflow-tools/v0.X.Y/scripts/deploy/upgrade-site.sh baseline --project-dir /opt/inspectflow
    ```
 
-   成功徵象：部署目錄出現權限 `0600` 且非空的 `baseline.json`。失敗不會覆寫原檔；勿啟動 migration，執行：
+   成功徵象：本次命令沒有錯誤訊息且結束碼為 0，並產生權限 `0600` 且非空的 `baseline.json`。重升級或重試時舊檔可能還在，不能只憑檔案存在判定成功；失敗不會覆寫原檔，勿啟動 migration，執行：
 
    ```sh
    bash /opt/inspectflow-tools/v0.X.Y/scripts/deploy/backup-before-upgrade.sh --resume --project-dir /opt/inspectflow
@@ -576,6 +578,8 @@ migration 已開始或資料庫已升級時，按第 5 節 `rollback` 還原到�
    ```sh
    docker compose config --quiet
    ```
+
+   prepare-copy 前先依[部署前檢查](#部署前檢查)執行設定驗證，確認包含 Logo 在內的檔案存在且容器可讀；該段提供可直接執行的一行命令，錯誤未修好不要開始 migration。
 
    成功徵象：Compose 可解析，服務 image 與設定變更符合本次目標 Release；prepare-copy 會再設定並核對複本掛載。合併失敗或放棄時，保留 target 與 SAVE，執行：
 

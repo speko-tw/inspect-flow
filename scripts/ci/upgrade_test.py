@@ -1369,6 +1369,7 @@ print(json.dumps(item, sort_keys=True))
         check: bool = True,
         timeout: int = 180,
         fault: str | None = None,
+        extra_env: dict[str, str] | None = None,
     ) -> subprocess.CompletedProcess:
         """以公開 Bash 入口執行部署腳本並記錄脫敏結果。"""
         remaining = max(1, int(self.deadline - time.monotonic()))
@@ -1376,6 +1377,7 @@ print(json.dumps(item, sort_keys=True))
             raise TimeoutError("升級測試超過 720 秒")
         args = ["bash", str(ROOT / "scripts/deploy" / script), *arguments]
         environment = self.deploy_environment()
+        environment.update(extra_env or {})
         if fault is not None:
             environment["PATH"] = self.failure_path(fault)
         result = subprocess.run(
@@ -2136,6 +2138,84 @@ print(json.dumps(item, sort_keys=True))
             raise RuntimeError("；".join(errors))
         self.summary.append(
             "同意後：升級、健康、版號、逐表筆數、外鍵與檔案引用 PASS"
+        )
+        # 使用已保留的舊版真備份，驗證不經 SAVE 的災難還原入口。
+        self.stage = "公開 other 還原與 activate-target"
+        other_dir = self.temp / "other-deployment"
+        other_dir.mkdir()
+        (other_dir / "deployment.yaml").write_bytes(new.read_bytes())
+        (other_dir / ".env").write_text("COMPOSE_FILE=deployment.yaml\n")
+        (other_dir / ".env").chmod(0o600)
+        other_env = {"INSPECTFLOW_RESTORE_BACKUPS": str(self.temp / "backups")}
+        self.deploy_script(
+            "select-restore.sh",
+            "--new",
+            "--project-dir",
+            str(other_dir),
+            input_text=f"other\n{save_name}\n{save_name}\n{target_ref}\n",
+            extra_env=other_env,
+            timeout=180,
+        )
+        for _ in range(2):
+            self.deploy_script(
+                "upgrade-site.sh",
+                "activate-target",
+                "--allow-domain-reset",
+                "--project-dir",
+                str(other_dir),
+                timeout=180,
+            )
+            self.deploy_script(
+                "upgrade-site.sh",
+                "verify",
+                "--project-dir",
+                str(other_dir),
+            )
+            state = (other_dir / ".inspectflow-restore-state.env").read_text()
+            if (
+                "RESTORE_PURPOSE=other\n" not in state
+                or "RESTORE_ACTIVE=1\n" not in state
+                or "SAVE=''\n" not in state
+            ):
+                raise RuntimeError("other 啟用未保持無 SAVE 的完整 state")
+            layout = (other_dir / ".env").read_text()
+            for overlay in (
+                "compose.restore-layout.yaml",
+                "compose.target-image.yaml",
+            ):
+                if layout.count(overlay) != 1:
+                    raise RuntimeError("other 重入產生重複 overlay")
+        other_after = json.loads(
+            (other_dir / "after-restore.json").read_text()
+        )
+        other_probe = json.loads(
+            self.run(
+                [
+                    "docker",
+                    "compose",
+                    "--project-directory",
+                    str(other_dir),
+                    "--env-file",
+                    str(other_dir / ".env"),
+                    "exec",
+                    "-T",
+                    "app",
+                    "python",
+                    "-c",
+                    PROBE,
+                ],
+                env=self.deploy_environment(),
+                cwd=other_dir,
+            ).stdout
+        )
+        errors = compare(before, other_after, allowed, baseline, other_probe)
+        if errors:
+            raise RuntimeError("other 還原資料核對失敗：" + "；".join(errors))
+        (self.output / "other-after.json").write_text(
+            json.dumps(other_after, ensure_ascii=False, indent=2) + "\n"
+        )
+        self.summary.append(
+            "other → activate-target → verify／重入／資料核對 PASS"
         )
 
     def inject_fault(self, config: Path, report: dict) -> None:

@@ -271,7 +271,7 @@ activate_target() {
   persist_restore_compose_files \
     compose.restore-layout.yaml compose.target-image.yaml
   unset COMPOSE_FILE
-  verify_layout "$image_ref" compose.target-image.yaml
+  verify_layout "$image_ref"
   normal pull
   normal run --rm --no-deps -T app \
     python -m app.cli.validate_deployment_config
@@ -344,7 +344,14 @@ operation_failure() {
   trap - ERR
   printf '維護操作 %s 失敗（exit %s）；保留 SAVE 與所有資料。\n' \
     "$COMMAND" "$status" >&2
-  if [ "$RECOVERY_ACTION" = rollback ]; then
+  if [ "$COMMAND" = activate-target ]; then
+    echo '維持維護狀態；修正錯誤後重跑啟用，不要重做還原：' >&2
+    printf 'bash %q activate-target' "$SCRIPT_DIR/upgrade-site.sh" >&2
+    if [ "${allow_reset:-0}" = 1 ]; then
+      printf ' --allow-domain-reset' >&2
+    fi
+    printf ' --project-dir %q\n' "$PROJECT_DIR" >&2
+  elif [ "$RECOVERY_ACTION" = rollback ]; then
     printf '恢復原站：bash %q rollback --project-dir %q\n' \
       "$SCRIPT_DIR/upgrade-site.sh" "$PROJECT_DIR" >&2
   else
@@ -397,7 +404,7 @@ case "$COMMAND" in
       export INSPECTFLOW_RESTORE_TARGET INSPECTFLOW_RESTORE_BACKUPS
       export INSPECTFLOW_RESTORE_TEMP INSPECTFLOW_RESTORE_TOOL_IMAGE
       export INSPECTFLOW_SELINUX RESTORE_ALLOW
-      load_upgrade_save
+      if [ "$RESTORE_PURPOSE" != other ]; then load_upgrade_save; fi
     fi
     verify_runtime normal
     echo '目前 Compose image、執行中 app、mount 與 health 已核對。'
