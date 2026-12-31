@@ -1976,7 +1976,20 @@ print(json.dumps(item, sort_keys=True))
             self.stage = f"SAVE 完成後 {kind} 的真實 resume"
             if kind == "invalid-compose":
                 deployed_compose.write_text("services: [broken\n")
-                deployed_env.write_text("COMPOSE_FILE=missing.yaml\n")
+                # 故障注入也必須保留 root:維護群組 640 的測試前提。
+                self.run(
+                    [
+                        "sudo",
+                        "-n",
+                        sys.executable,
+                        "-I",
+                        "-c",
+                        "import pathlib, sys; "
+                        "pathlib.Path(sys.argv[1]).write_bytes("
+                        "b'COMPOSE_FILE=missing.yaml\\n')",
+                        str(deployed_env),
+                    ]
+                )
             else:
                 changed = json.loads(
                     self.compose(old, "config", "--format", "json").stdout
