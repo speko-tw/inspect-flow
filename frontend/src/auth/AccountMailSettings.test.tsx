@@ -2,7 +2,7 @@
 // 驗證措辭依伺服器回應（dry-run 不說已寄出）、新密碼不在這一頁收、
 // 錯誤碼各有白話訊息。
 
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { HttpTimeoutError } from '../http'
 import { MemoryRouter } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -245,7 +245,8 @@ describe('登入信箱區塊', () => {
       current_password: 'current-pass',
       email: 'next@example.com',
     })
-    expect(dirty).toHaveBeenLastCalledWith(false)
+    // 結果文字先上畫面，未存狀態由之後的 effect 通知，須等它送達。
+    await waitFor(() => expect(dirty).toHaveBeenLastCalledWith(false))
 
     fireEvent.click(screen.getByRole('button', { name: '變更登入信箱' }))
     expect(screen.getByLabelText('新信箱')).toHaveValue('')
