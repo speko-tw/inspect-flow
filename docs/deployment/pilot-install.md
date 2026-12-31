@@ -508,20 +508,25 @@ source /opt/inspectflow-tools/v0.X.Y/scripts/deploy/restore-functions.sh
 restore_state_load "$PWD/.inspectflow-restore-state.env"
 test "$RESTORE_STAGE" = complete && test "$RESTORE_ACTIVE" = 0
 export INSPECTFLOW_RESTORE_TARGET
-MAIL_IMAGE_FILE="$(mktemp "$PWD/.mail-reset-image.XXXXXXXX.yaml")"
-trap 'rm -f "$MAIL_IMAGE_FILE"' EXIT
-printf 'services:\n  app:\n    image: %s\n' \
-  "$INSPECTFLOW_RESTORE_TOOL_IMAGE" > "$MAIL_IMAGE_FILE"
+MAIL_RESET_FILE="$(mktemp "$PWD/.mail-reset.XXXXXXXX")"
+trap 'rm -f "$MAIL_RESET_FILE"' EXIT
+cat > "$MAIL_RESET_FILE" <<YAML
+services:
+  app:
+    image: $INSPECTFLOW_RESTORE_TOOL_IMAGE
+    environment:
+      INSPECTFLOW_MAIL_MODE: dry-run
+      INSPECTFLOW_MAIL_ENVIRONMENT: rehearsal
+YAML
 docker compose --env-file .env -f compose.yaml \
-  -f compose.restore-layout.yaml -f "$MAIL_IMAGE_FILE" \
-  -f deploy/compose.mail-dry-run.yaml \
+  -f compose.restore-layout.yaml -f "$MAIL_RESET_FILE" \
   run --rm --no-deps -T app python -m app mail-reset
 )
 ```
 
 只在最後一行成功後繼續：輸出應為取消待寄成功。這個一次性容器使用
 已還原 target 的 `/data`、`/uploads` 及還原工具 image；不啟動 app、worker
-或原站資料。最後的防護檔強制 dry-run／rehearsal。命令失敗時停止，
+或原站資料。最後的暫存設定強制 dry-run／rehearsal，做完自動刪除。命令失敗時停止，
 保留 target／state 查明原因，不可先啟用來重試。
 
 接著在部署 `.env` 將 `INSPECTFLOW_MAIL_GENERATION` 改為全新且未使用過的
@@ -828,6 +833,8 @@ CLI 最多等候 60 秒（包括其他 worker 先領走的情況），列印最�
 ```bash
 docker compose -f compose.yaml -f deploy/compose.mail-dry-run.yaml config
 ```
+
+部署主機預設沒有這個檔；先從同一版 tag 下載 `deploy/compose.mail-dry-run.yaml` 到部署資料夾的 `deploy/`，再執行。
 
 接下來的 `run`／`up` 同樣帶這兩個 `-f`。override 固定 dry-run＋rehearsal，
 不依賴還原出的 `.env`；示範啟動腳本也固定 dry-run＋demo。
