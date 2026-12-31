@@ -767,7 +767,8 @@ class UpgradeTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             (root / "one.py").write_text(
-                "revision='new'\ndown_revision='old'\nRESET_TABLES=['reports']\n"
+                "revision='new'\ndown_revision='old'\n"
+                "RESET_TABLES=['reports']\n"
             )
             with self.assertRaises(ValueError):
                 declarations(root, "old", "new")
