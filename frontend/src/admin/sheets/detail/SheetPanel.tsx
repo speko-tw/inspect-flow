@@ -21,31 +21,7 @@ import {
 import { SheetPhotos } from './SheetPhotos'
 import { formatSheetDate } from './sheetDate'
 import { readError } from '../resources'
-import { STATUS_LABELS, TYPE_LABELS } from '../sheetFacts'
-
-const EVENT_LABELS: Record<string, string> = {
-  'inspection_task.created': '開查驗單',
-  'inspection_task.assigned': '改派',
-  'inspection_task.dispatched': '派出',
-  'inspection_task.started': '開始填寫',
-  'inspection_task.completed': '完成查驗',
-  'inspection_task.cancelled': '作廢查驗單',
-  'inspection_task.restored': '恢復查驗單',
-  'inspection_task.basics_corrected': '更正基本資料',
-  'inspection_task.updated': '修改內容',
-}
-
-/** 事件摘要只轉譯已知顯示值，不把內部狀態碼直接顯示給現場。 */
-function summaryValue(value: string): string {
-  if (/^\d{4}-\d{2}-\d{2}(T|$)/.test(value)) {
-    return formatSheetDate(value)
-  }
-  return (
-    STATUS_LABELS[value as keyof typeof STATUS_LABELS] ??
-    TYPE_LABELS[value as keyof typeof TYPE_LABELS] ??
-    value
-  )
-}
+import { sheetEventSummary } from '../eventSummary'
 
 /** 單項更正讀目前整張單用的版本：內業走專案單頁 API，不需要現場查核權。 */
 const loadSheet = (id: string) => sheetsApi.get(id)
@@ -166,11 +142,9 @@ export default function SheetPanel({
                   {formatSheetDate(e.occurred_at)}
                 </time>{' '}
                 {e.actor.name_zh || '未記錄操作者'}：
-                {EVENT_LABELS[e.event_type] ?? '更新查驗單'}。
-                {Object.values(e.summary)
-                  .filter((v): v is string => typeof v === 'string')
-                  .map(summaryValue)
-                  .join('／') || '已更新查驗單'}
+                <span className="sheet-event-summary">
+                  {sheetEventSummary(e)}
+                </span>
               </li>
             ))}
           </ol>

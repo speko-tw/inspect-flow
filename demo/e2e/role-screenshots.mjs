@@ -3,6 +3,7 @@ import { mkdir, readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { chromium } from 'playwright'
 import { demoBaseUrl } from './base-url.mjs'
+import { ready } from './walkthrough-ready.mjs'
 
 const base = demoBaseUrl()
 const output = process.env.DEMO_SCREENSHOTS_DIR ?? '/private/tmp/931-shots-r1'
@@ -15,7 +16,14 @@ const roles = [
     'admin',
     'DemoAdmin2026',
     '/overview',
-    ['全部專案', '我的查驗單', '我的專案', '檢查表範本', '人員與公司', '操作紀錄'],
+    [
+      '全部專案',
+      '我的查驗單',
+      '我的專案',
+      '檢查表範本',
+      '人員與公司',
+      '操作紀錄',
+    ],
     false,
   ],
   [
@@ -46,7 +54,13 @@ const roles = [
     ['我的查驗單', '我的專案'],
     false,
   ],
-  ['demo-template-manager', 'DemoTemplate2026', '/templates', ['檢查表範本'], false],
+  [
+    'demo-template-manager',
+    'DemoTemplate2026',
+    '/templates',
+    ['檢查表範本'],
+    false,
+  ],
   [
     'demo-people-manager',
     'DemoPeople2026',
@@ -125,7 +139,12 @@ try {
             requestAnimationFrame(() => requestAnimationFrame(resolve))
           }),
       )
+      // 頁首先於概況資料出現；必須等真實數字完成。
+      if (landing === '/overview') {
+        await page.locator('[aria-label="概況"][aria-busy="false"]').waitFor()
+      }
       const filename = `${username}-${width}.png`
+      await ready(page)
       await page.screenshot({
         path: path.join(output, filename),
         fullPage: true,
