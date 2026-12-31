@@ -391,11 +391,11 @@ def test_readme_account_table_matches_seed_accounts():
         "office": "我的專案",
         "manager": "全部專案",
         "people_manager": "人員與公司",
-        "field_a": "我的任務",
-        "field_b": "我的任務",
+        "field_a": "我的查驗單",
+        "field_b": "我的查驗單",
         "inactive_field": None,
         "consultant": "我的專案",
-        "template_manager": "範本",
+        "template_manager": "檢查表範本",
         "no_access": "歡迎使用",
     }
     for account in data["accounts"]:
