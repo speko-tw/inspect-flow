@@ -492,6 +492,16 @@ bash /opt/inspectflow-tools/v0.X.Y/scripts/deploy/select-restore.sh --project-di
 
 命令會列出備份 NAME、建立時間及版本，核對 manifest 與 image digest，先執行唯讀 check-only；檢查通過後才停止原服務並執行完整還原。target 會是部署目錄內新建的子目錄；不得把它改指到既有資料或掛載根目錄。若已有中斷的還原 state，使用 `--reuse` 續用同一 state，不要建立第二個 target 或刪除暫存。
 
+**先隔離郵件，再啟用（只適用 `other`）**：備份裡可能有還沒寄出的舊信。還原完成後、執行下方 `activate-target` 之前，先在部署目錄的 `.env` 設定這三項：
+
+```dotenv
+INSPECTFLOW_MAIL_MODE=dry-run
+INSPECTFLOW_MAIL_ENVIRONMENT=rehearsal
+INSPECTFLOW_MAIL_GENERATION=restore_002
+```
+
+同時確認 `INSPECTFLOW_PUBLIC_BASE_URL` 已填這個站的 HTTPS 網址，否則啟用會因設定錯誤停下。`INSPECTFLOW_MAIL_GENERATION` 必須是沒用過的新值。這樣啟用後不會外寄，舊世代的信也不會再被領取。隔離演練全程保留這組設定。
+
 **成功**：確認輸出明確顯示還原完成及 target 路徑；保留 target、state、SAVE 和原資料。升級用途接續第 5 節或 5.1；`other` 完成資料還原後，還須持久化 target layout、執行 migration 與 health/API 檢查，不能直接開放流量：
 
 ```sh
@@ -511,6 +521,16 @@ bash /opt/inspectflow-tools/v0.X.Y/scripts/deploy/upgrade-site.sh activate-targe
 ```sh
 unset COMPOSE_FILE
 ```
+
+接著取消備份裡的舊待寄信。`mail-reset` 需要目標版的資料表，所以一定要在啟用成功之後才執行：
+
+```sh
+docker compose stop app
+docker compose run --rm --no-deps -T app python -m app mail-reset
+docker compose up -d --wait
+```
+
+輸出 `mail-reset cancelled pending deliveries` 才算完成。一般還原要恢復寄信時，確認環境與收件來源後，才把 `INSPECTFLOW_MAIL_MODE`、`INSPECTFLOW_MAIL_ENVIRONMENT` 改回正式值並重新啟動；新的 `INSPECTFLOW_MAIL_GENERATION` 保留。
 
 **失敗**：停止操作並保留 target、state、備份和 SAVE。若失敗發生在唯讀檢查階段，修正原因後仍須重新確認同一份 NAME；若已停原站或建立 restore marker，不得手動刪除或改用新 target，使用同一 state 重入：
 
@@ -786,11 +806,15 @@ CLI 最多等候 60 秒（包括其他 worker 先領走的情況），列印最�
 
 ### 還原與隔離
 
+用 4.5 的工具做一般還原時，照 4.5 的順序做：先換世代並設 dry-run，啟用成功後才執行 `mail-reset`。以下適用已經是目標版資料表的手動還原。
+
 演練啟動時必須把固定防護 override 放在最後，避免 `.env` 的正式 on 被帶入：
 
 ```bash
 docker compose -f compose.yaml -f deploy/compose.mail-dry-run.yaml config
 ```
+
+部署主機預設沒有這個檔；先從同一版 tag 下載 `deploy/compose.mail-dry-run.yaml` 到部署資料夾的 `deploy/`，再執行。
 
 接下來的 `run`／`up` 同樣帶這兩個 `-f`。override 固定 dry-run＋rehearsal，
 不依賴還原出的 `.env`；示範啟動腳本也固定 dry-run＋demo。

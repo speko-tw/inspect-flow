@@ -355,3 +355,24 @@ describe('T5 依權限回應', () => {
     ).resolves.toBeUndefined()
   })
 })
+
+it('覆蓋狀態與照片每個分頁都沿用呼叫端的取消訊號', async () => {
+  const controller = new AbortController()
+  let photoReads = 0
+  const fetcher = vi.fn(
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      expect(init?.signal).toBe(controller.signal)
+      if (String(input).includes('/evidence')) return Response.json(COVERAGE)
+      photoReads += 1
+      return Response.json({
+        items: [photo({ id: `photo-${photoReads}` })],
+        next_cursor: photoReads === 1 ? 'next-page' : null,
+      })
+    },
+  )
+  vi.stubGlobal('fetch', fetcher)
+  await fetchCoverage('task-1', controller.signal)
+  const photos = await fetchFieldPhotos('task-1', controller.signal)
+  expect(photos.map((row) => row.id)).toEqual(['photo-1', 'photo-2'])
+  expect(String(fetcher.mock.calls[2]![0])).toContain('cursor=next-page')
+})

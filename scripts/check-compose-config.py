@@ -84,6 +84,19 @@ def check_mail_environment(
     )
 
 
+def check_support_attempt_environment(services: dict[str, Any]) -> None:
+    """嘗試額度留空，讓程式依成功額度套用三倍預設。"""
+    key = "INSPECTFLOW_SUPPORT_ATTEMPT_PER_HOUR"
+    environment = services["app"]["environment"]
+    require(key in environment, "app 缺少問題回報嘗試額度")
+    require(environment[key] == "", "未設定嘗試額度時必須傳入空值")
+    for path in (ROOT / ".env.example", ROOT / "deploy/.env.example"):
+        require(
+            f"{key}=\n" in path.read_text(encoding="utf-8"),
+            f"{path.name} 嘗試額度範例必須留空",
+        )
+
+
 def render_config(
     files: tuple[str, ...], env: dict[str, str]
 ) -> dict[str, Any]:
@@ -296,7 +309,9 @@ def main() -> int:
     """檢查預設具名 volume 與選用的主機資料夾 設定。"""
     check_image_tags()
     env = os.environ.copy()
-    for name in MAIL_ENVIRONMENT_NAMES:
+    for name in MAIL_ENVIRONMENT_NAMES | {
+        "INSPECTFLOW_SUPPORT_ATTEMPT_PER_HOUR",
+    }:
         env.pop(name, None)
     env.update(
         {
@@ -408,6 +423,21 @@ def main() -> int:
     check_env_example()
     default_config_dir = str(ROOT / "config")
     check_mail_environment(services)
+    check_support_attempt_environment(services)
+    attempt_key = "INSPECTFLOW_SUPPORT_ATTEMPT_PER_HOUR"
+    for value in ("", "59"):
+        configured = render_config(
+            ("compose.yaml",), {**env, attempt_key: value}
+        )["services"]["app"]["environment"]
+        require(configured[attempt_key] == value, "嘗試額度未正確傳入 app")
+    missing_attempt = copy.deepcopy(services)
+    missing_attempt["app"]["environment"].pop(attempt_key)
+    try:
+        check_support_attempt_environment(missing_attempt)
+    except ValueError:
+        pass
+    else:
+        raise ValueError("配額負向探針未攔下缺少設定")
     broken_mail = copy.deepcopy(services)
     broken_mail["app"]["environment"].pop("INSPECTFLOW_SMTP_TLS_MODE")
     try:

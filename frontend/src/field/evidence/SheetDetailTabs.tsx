@@ -24,6 +24,7 @@ import type { FieldPhoto } from './types'
 import { SheetPointCorrection } from './SheetPointCorrection'
 import { SheetPhotoReplacement } from './SheetPhotoReplacement'
 import { SheetPhotoCaptionCorrection } from './SheetPhotoCaptionCorrection'
+import { sheetEventSummary } from '../../sheets/eventSummary'
 import './sheet-detail.css'
 
 /** SHT-R96：內業與現場共用內容；標頭、主按鈕與補救說明由單頁外框提供。 */
@@ -274,11 +275,8 @@ export function SheetDetailTabs({
                 <time dateTime={event.occurred_at}>
                   {new Date(event.occurred_at).toLocaleString('zh-TW')}
                 </time>
-                <p>{eventLabel(event.event_type)}</p>
-                <p>
-                  {typeof event.summary.reason === 'string'
-                    ? event.summary.reason
-                    : '查驗單紀錄'}
+                <p className="sheet-event-summary">
+                  {sheetEventSummary(event)}
                 </p>
               </Card>
             ))}
@@ -386,20 +384,4 @@ export function SheetDetailTabs({
       )}
     </div>
   )
-}
-
-/** 紀錄只翻譯已知事件，未知事件保留白話通稱而不洩漏識別字。 */
-function eventLabel(type: string): string {
-  const labels: Record<string, string> = {
-    'inspection_task.created': '開查驗單',
-    'inspection_task.dispatched': '派出查驗單',
-    'inspection_task.started': '開始查驗',
-    'inspection_task.completed': '完成查驗',
-    'inspection_task.cancelled': '作廢查驗單',
-    'inspection_task.assigned': '改派查驗單',
-    'inspection_task.basics_corrected': '更正基本資料',
-    'inspection_result.corrected': '更正檢查結果',
-    'evidence.field_replaced': '替換現場照片',
-  }
-  return labels[type] ?? '更新查驗紀錄'
 }

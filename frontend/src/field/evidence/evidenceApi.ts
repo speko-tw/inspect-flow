@@ -8,7 +8,7 @@ import {
   API_BASE,
   HttpError,
   SESSION_EXPIRED_EVENT,
-  listAllPages,
+  collectPages,
   request,
 } from '../../http'
 import { noteOutage } from '../../maintenance/maintenanceState'
@@ -191,10 +191,13 @@ const photosBase = (taskId: string) =>
   `/inspection-tasks/${encodeURIComponent(taskId)}/photos`
 
 /** 現場覆蓋狀態：每個項目的總覽張數與每個項次的達標情形（FEV-R04）。 */
-export async function fetchCoverage(taskId: string): Promise<Coverage> {
+export async function fetchCoverage(
+  taskId: string,
+  signal?: AbortSignal,
+): Promise<Coverage> {
   const body = await request<unknown>(
     `${taskBase(taskId)}/evidence`,
-    undefined,
+    { signal },
     EvidenceApiError,
   )
   if (!isCoverage(body)) {
@@ -204,12 +207,20 @@ export async function fetchCoverage(taskId: string): Promise<Coverage> {
 }
 
 /** 取完現場照片清單（只含有效照片；總覽在前，後端已排序）。 */
-export async function fetchFieldPhotos(taskId: string): Promise<FieldPhoto[]> {
-  const photos = await listAllPages<unknown>(
-    `${taskBase(taskId)}/photos`,
-    {},
-    EvidenceApiError,
-  )
+export async function fetchFieldPhotos(
+  taskId: string,
+  signal?: AbortSignal,
+): Promise<FieldPhoto[]> {
+  // 同一次清單的每頁共用取消訊號，重新載入後不再取舊分頁。
+  const photos = await collectPages<unknown>((cursor) => {
+    const query = new URLSearchParams({ limit: '100' })
+    if (cursor) query.set('cursor', cursor)
+    return request<{ items: unknown[]; next_cursor: string | null }>(
+      `${taskBase(taskId)}/photos?${query.toString()}`,
+      { signal },
+      EvidenceApiError,
+    )
+  })
   return photos.map(photoOrThrow)
 }
 
