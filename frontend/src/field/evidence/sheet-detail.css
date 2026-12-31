@@ -114,3 +114,9 @@
 .sheet-detail-tabs .evidence-photo-grid {
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
 }
+
+/* 使用者輸入可能是連續長字串，紀錄仍須留在手機可讀寬度內。 */
+.sheet-event-summary {
+  white-space: break-spaces;
+  overflow-wrap: anywhere;
+}
