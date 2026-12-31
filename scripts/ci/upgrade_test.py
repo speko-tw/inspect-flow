@@ -44,10 +44,17 @@ STABLE = re.compile(r"v(\d+)\.(\d+)\.(\d+)")
 PROBE = """
 import json
 import hashlib
+import sqlite3
+import sys
+from pathlib import Path
 from sqlalchemy import create_engine, inspect, text
-engine = create_engine(
-    'sqlite:///file:/tmp/upgrade-data/inspectflow.db?mode=ro&uri=true'
-)
+# app 與隔離複本使用同一份查詢；路徑可指定，但 SQLite 始終唯讀。
+database = Path(sys.argv[1] if len(sys.argv) > 1 else
+                '/tmp/upgrade-data/inspectflow.db')
+# 直接交給 sqlite3，避免 URL 再解碼把檔名的 ?／# 當成參數。
+uri = database.resolve().as_uri() + '?mode=ro'
+engine = create_engine('sqlite://',
+                       creator=lambda: sqlite3.connect(uri, uri=True))
 with engine.connect() as c:
     tables = set(inspect(c).get_table_names())
     def rows(table):
@@ -2203,6 +2210,7 @@ print(json.dumps(item, sort_keys=True))
                     "python",
                     "-c",
                     PROBE,
+                    "/data/inspectflow.db",
                 ],
                 env=self.deploy_environment(),
                 cwd=other_dir,
