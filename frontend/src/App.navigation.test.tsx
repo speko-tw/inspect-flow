@@ -24,7 +24,6 @@ import {
 import App from './App'
 import { ROUTES } from './routes'
 import type { CurrentUser } from './auth/api'
-import type { OverduePlanPage } from './admin/dashboard/api'
 import type { FieldSheet, FieldSheetPage } from './sheets'
 import fieldSheetFixture from './sheets/fixtures/field.sheets.list.response.json'
 import { deferred } from './testing/submitGuard'
@@ -232,14 +231,6 @@ const WORKFLOW_SUMMARY = {
   next_steps: [],
 }
 
-const EMPTY_OVERDUE_PLANS: OverduePlanPage = {
-  as_of_date: '2026-12-14',
-  overdue_count: 0,
-  undated_count: 0,
-  items: [],
-  next_cursor: null,
-}
-
 type CurrentUserBody = CurrentUser | null
 type FetchHandler = (
   input: RequestInfo | URL,
@@ -398,9 +389,6 @@ function stubBackend(
           completed_count: 0,
           completion_rate: 0,
         })
-      }
-      if (url.includes('/admin/dashboard/overdue-plans?')) {
-        return Response.json(EMPTY_OVERDUE_PLANS)
       }
       if (url.includes('/projects?') && method === 'GET') {
         return Response.json({ items: [], next_cursor: null })
