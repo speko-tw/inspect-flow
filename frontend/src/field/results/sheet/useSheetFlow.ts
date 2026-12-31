@@ -856,10 +856,11 @@ export function useSheetFlow(id: string, ownerId: string) {
         (!touched ||
           JSON.stringify(body) === JSON.stringify(answerBody(edit!.baseline))))
     ) {
-      let removedElsewhere = false
+      let removedDraft = false
       if ((!touched || restoredResult) && point.draft) {
         await verifyOwner()
-        removedElsewhere = await removeDraft(pointId, point.draft.version)
+        await removeDraft(pointId, point.draft.version)
+        removedDraft = true
         const snapshot = sheetRef.current
         if (snapshot) {
           const next = {
@@ -888,7 +889,8 @@ export function useSheetFlow(id: string, ownerId: string) {
           ?.draft
       )
         clearDraftBase(pointId)
-      if (removedElsewhere) {
+      // 刪除後以新世代重讀，避免較早的照片重讀帶回已刪草稿。
+      if (removedDraft) {
         try {
           await reload()
         } catch {

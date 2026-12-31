@@ -211,6 +211,8 @@ async function checkFieldFeedback() {
     .getByRole('button', { name: '手動重送', exact: true })
     .waitFor({ timeout: 30000 })
   await page.getByRole('button', { name: '項目清單', exact: true }).click()
+  // 切頁完成後才聚焦清單的重送入口，避免操作仍掛載中的逐項頁。
+  await page.getByRole('heading', { name: '項目清單', exact: true }).waitFor()
   // 項目清單頁自己就有失敗列與「手動重送」，不再需要另一顆「前往重試」；
   // 用鍵盤聚焦它（與使用者 Tab 過去相同）來驗證不會被固定列遮住。
   const retry = page.getByRole('button', { name: '手動重送', exact: true })
@@ -336,7 +338,9 @@ try {
     .getByRole('button', { name: '確認完成查驗', exact: true })
     .click()
   assert.equal((await completed).status(), 200)
-  await page.getByText('已完成查驗：完成驗證走查任務', { exact: true }).waitFor()
+  await page
+    .getByText('已完成查驗：完成驗證走查任務', { exact: true })
+    .waitFor()
   await page.goto(taskUrl)
   // 完成後以新的讀取建立照片基線，避免剛重送的重讀仍在路上。
   await page.reload()
