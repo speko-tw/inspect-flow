@@ -55,6 +55,7 @@ export function CompletedSheetResults({ sheet }: { sheet: FieldSheetDetail }) {
         taskId={sheet.id}
         status="COMPLETED"
         projectName={sheet.project_name}
+        sheetName={sheet.name}
         projectReadonly={sheet.project_lifecycle_state !== 'ACTIVE'}
         location={task.location}
         onCoverageChange={setCoverage}

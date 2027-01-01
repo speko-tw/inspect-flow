@@ -55,7 +55,7 @@ describe('layoutLayer（FEV-R22 比例）', () => {
     expect(layout).not.toBeNull()
     expect(layout?.size).toBe('medium')
     expect(layout?.width).toBe(Math.round(0.78 * 1500))
-    expect(layout?.fontSize).toBe(Math.max(14, Math.round(0.022 * 1500)))
+    expect(layout?.fontSize).toBe(Math.max(14, Math.round(0.034 * 1500)))
     const margin = Math.max(2, Math.round(0.02 * 1500))
     expect(layout?.x).toBe(margin)
     expect(layout?.y).toBe(1500 - margin - (layout?.height ?? 0))
@@ -296,4 +296,41 @@ it('API 時區跨日與缺值沿用共用格式', () => {
     uploader_name: '未記錄',
     uploaded_at: '2026/10/31 21:30',
   })
+})
+
+// FEV-AC41：現場預覽與保存結果印同一段檢查項目文字。
+it('畫布在分項名稱後印出檢查項目', () => {
+  const canvas = document.createElement('canvas')
+  canvas.width = 2000
+  canvas.height = 1500
+  const fillText = vi.fn()
+  vi.spyOn(canvas, 'getContext').mockReturnValue({
+    measureText: (text: string) => ({ width: text.length * 10 }),
+    save: vi.fn(),
+    restore: vi.fn(),
+    scale: vi.fn(),
+    fillRect: vi.fn(),
+    strokeRect: vi.fn(),
+    beginPath: vi.fn(),
+    moveTo: vi.fn(),
+    lineTo: vi.fn(),
+    stroke: vi.fn(),
+    fillText,
+  } as unknown as CanvasRenderingContext2D)
+
+  drawLabelLayer(canvas, DEFAULT_LAYER, {
+    project_name: 'DEMO 工程',
+    item_title: 'DEMO 分項',
+    location: 'DEMO 位置',
+    uploader_name: 'DEMO 人員',
+    uploaded_at: '2027-01-01T01:30:00Z',
+    points: [
+      { sequence: 1, title: '固定螺栓' },
+      { sequence: 3, title: '墊片' },
+    ],
+  })
+
+  expect(fillText.mock.calls.map(([text]) => text)).toContain(
+    'DEMO 分項／檢查項目 1、3',
+  )
 })

@@ -622,7 +622,10 @@ export const fill = {
           },
           labels: {
             project_name: ctx.world.project.name,
-            item_title: point?.title ?? null,
+            item_title: sheet.name,
+            points: point
+              ? [{ sequence: point.sequence, title: point.title }]
+              : [],
             location: sheet.zone?.name ?? null,
             uploader_name: me.name_zh,
             uploaded_at: ctx.world.clock.now,

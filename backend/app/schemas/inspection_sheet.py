@@ -1512,6 +1512,13 @@ class StoredLayer(Wire):
     overrides: dict[str, str]
 
 
+class LabelPoint(Wire):
+    """標示上印的檢查項目。"""
+
+    sequence: StrictInt
+    title: str
+
+
 class LayerLabels(Wire):
     """解析後的標示文字。"""
 
@@ -1521,6 +1528,7 @@ class LayerLabels(Wire):
     uploader_name: str | None
     uploaded_at: WireUtc | None
     captured_at: WireUtc | None
+    points: list[LabelPoint]
 
 
 class LayerRender(Wire):

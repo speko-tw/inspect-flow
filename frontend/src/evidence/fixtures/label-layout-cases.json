@@ -1,0 +1,503 @@
+[
+  {
+    "name": "landscape-one-point",
+    "image": {
+      "width": 2560,
+      "height": 1920
+    },
+    "layer": {
+      "corner": "bottom_left",
+      "size": "medium",
+      "offset_x": 0,
+      "offset_y": 0,
+      "overrides": {}
+    },
+    "values": {
+      "project_name": "示範工程",
+      "item_title": "避震器",
+      "location": "一樓東側",
+      "uploader_name": "示範人員",
+      "uploaded_at": "2027/01/01 09:30"
+    },
+    "points": [
+      {
+        "sequence": 1,
+        "title": "固定螺栓"
+      }
+    ],
+    "expected": {
+      "box": {
+        "left": 38,
+        "top": 1348,
+        "width": 1498,
+        "height": 534
+      },
+      "valueLines": [
+        ["示範工程"],
+        ["避震器／固定螺栓"],
+        ["一樓東側"],
+        ["示範人員"],
+        ["2027/01/01 09:30"]
+      ],
+      "rowHeights": [102, 102, 102, 102, 102]
+    }
+  },
+  {
+    "name": "landscape-three-points",
+    "image": {
+      "width": 2560,
+      "height": 1920
+    },
+    "layer": {
+      "corner": "top_left",
+      "size": "medium",
+      "offset_x": 0,
+      "offset_y": 0,
+      "overrides": {}
+    },
+    "values": {
+      "project_name": "示範工程",
+      "item_title": "避震器",
+      "location": "一樓東側",
+      "uploader_name": "示範人員",
+      "uploaded_at": "2027/01/01 09:30"
+    },
+    "points": [
+      {
+        "sequence": 2,
+        "title": "項目2"
+      },
+      {
+        "sequence": 4,
+        "title": "項目4"
+      },
+      {
+        "sequence": 7,
+        "title": "項目7"
+      }
+    ],
+    "expected": {
+      "box": {
+        "left": 38,
+        "top": 38,
+        "width": 1498,
+        "height": 534
+      },
+      "valueLines": [
+        ["示範工程"],
+        ["避震器／檢查項目 2、4、7"],
+        ["一樓東側"],
+        ["示範人員"],
+        ["2027/01/01 09:30"]
+      ],
+      "rowHeights": [102, 102, 102, 102, 102]
+    }
+  },
+  {
+    "name": "portrait-five-points",
+    "image": {
+      "width": 1920,
+      "height": 2560
+    },
+    "layer": {
+      "corner": "bottom_right",
+      "size": "medium",
+      "offset_x": 0,
+      "offset_y": 0,
+      "overrides": {}
+    },
+    "values": {
+      "project_name": "示範工程",
+      "item_title": "避震器",
+      "location": "一樓東側",
+      "uploader_name": "示範人員",
+      "uploaded_at": "2027/01/01 09:30"
+    },
+    "points": [
+      {
+        "sequence": 1,
+        "title": "項目1"
+      },
+      {
+        "sequence": 2,
+        "title": "項目2"
+      },
+      {
+        "sequence": 3,
+        "title": "項目3"
+      },
+      {
+        "sequence": 4,
+        "title": "項目4"
+      },
+      {
+        "sequence": 5,
+        "title": "項目5"
+      }
+    ],
+    "expected": {
+      "box": {
+        "left": 384,
+        "top": 1910,
+        "width": 1498,
+        "height": 612
+      },
+      "valueLines": [
+        ["示範工程"],
+        ["避震器", "檢查項目 1、2、3、4、5"],
+        ["一樓東側"],
+        ["示範人員"],
+        ["2027/01/01 09:30"]
+      ],
+      "rowHeights": [102, 180, 102, 102, 102]
+    }
+  },
+  {
+    "name": "long-point-name",
+    "image": {
+      "width": 2560,
+      "height": 1920
+    },
+    "layer": {
+      "corner": "bottom_left",
+      "size": "medium",
+      "offset_x": 0,
+      "offset_y": 0,
+      "overrides": {}
+    },
+    "values": {
+      "project_name": "示範工程",
+      "item_title": "避震器",
+      "location": "一樓東側",
+      "uploader_name": "示範人員",
+      "uploaded_at": "2027/01/01 09:30"
+    },
+    "points": [
+      {
+        "sequence": 1,
+        "title": "一二三四五六七八九十一二三四五六七八九十"
+      }
+    ],
+    "expected": {
+      "box": {
+        "left": 38,
+        "top": 1270,
+        "width": 1498,
+        "height": 612
+      },
+      "valueLines": [
+        ["示範工程"],
+        ["避震器", "一二三四五六七八九十一二三四五…"],
+        ["一樓東側"],
+        ["示範人員"],
+        ["2027/01/01 09:30"]
+      ],
+      "rowHeights": [102, 180, 102, 102, 102]
+    }
+  },
+  {
+    "name": "many-points-keep-whole-numbers",
+    "image": {
+      "width": 2560,
+      "height": 1920
+    },
+    "layer": {
+      "corner": "bottom_left",
+      "size": "medium",
+      "offset_x": 0,
+      "offset_y": 0,
+      "overrides": {}
+    },
+    "values": {
+      "project_name": "示範工程",
+      "item_title": "避震器",
+      "location": "一樓東側",
+      "uploader_name": "示範人員",
+      "uploaded_at": "2027/01/01 09:30"
+    },
+    "points": [
+      {
+        "sequence": 1,
+        "title": "項目1"
+      },
+      {
+        "sequence": 2,
+        "title": "項目2"
+      },
+      {
+        "sequence": 3,
+        "title": "項目3"
+      },
+      {
+        "sequence": 4,
+        "title": "項目4"
+      },
+      {
+        "sequence": 5,
+        "title": "項目5"
+      },
+      {
+        "sequence": 6,
+        "title": "項目6"
+      },
+      {
+        "sequence": 7,
+        "title": "項目7"
+      },
+      {
+        "sequence": 8,
+        "title": "項目8"
+      },
+      {
+        "sequence": 9,
+        "title": "項目9"
+      },
+      {
+        "sequence": 10,
+        "title": "項目10"
+      },
+      {
+        "sequence": 11,
+        "title": "項目11"
+      },
+      {
+        "sequence": 12,
+        "title": "項目12"
+      }
+    ],
+    "expected": {
+      "box": {
+        "left": 38,
+        "top": 1270,
+        "width": 1498,
+        "height": 612
+      },
+      "valueLines": [
+        ["示範工程"],
+        ["避震器", "檢查項目 1、2、3 等12項"],
+        ["一樓東側"],
+        ["示範人員"],
+        ["2027/01/01 09:30"]
+      ],
+      "rowHeights": [102, 180, 102, 102, 102]
+    }
+  },
+  {
+    "name": "long-checklist-name-with-point",
+    "image": {
+      "width": 2560,
+      "height": 1920
+    },
+    "layer": {
+      "corner": "bottom_left",
+      "size": "medium",
+      "offset_x": 0,
+      "offset_y": 0,
+      "overrides": {}
+    },
+    "values": {
+      "project_name": "示範工程",
+      "item_title": "甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲",
+      "location": "一樓東側",
+      "uploader_name": "示範人員",
+      "uploaded_at": "2027/01/01 09:30"
+    },
+    "points": [
+      {
+        "sequence": 1,
+        "title": "固定螺栓"
+      }
+    ],
+    "expected": {
+      "box": {
+        "left": 38,
+        "top": 1270,
+        "width": 1498,
+        "height": 612
+      },
+      "valueLines": [
+        ["示範工程"],
+        ["甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲…", "固定螺栓"],
+        ["一樓東側"],
+        ["示範人員"],
+        ["2027/01/01 09:30"]
+      ],
+      "rowHeights": [102, 180, 102, 102, 102]
+    }
+  },
+  {
+    "name": "no-points-long-name-wraps",
+    "image": {
+      "width": 2560,
+      "height": 1920
+    },
+    "layer": {
+      "corner": "bottom_left",
+      "size": "medium",
+      "offset_x": 0,
+      "offset_y": 0,
+      "overrides": {}
+    },
+    "values": {
+      "project_name": "示範工程",
+      "item_title": "甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲",
+      "location": "一樓東側",
+      "uploader_name": "示範人員",
+      "uploaded_at": "2027/01/01 09:30"
+    },
+    "points": [],
+    "expected": {
+      "box": {
+        "left": 38,
+        "top": 1270,
+        "width": 1498,
+        "height": 612
+      },
+      "valueLines": [
+        ["示範工程"],
+        ["甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲甲", "甲甲甲甲"],
+        ["一樓東側"],
+        ["示範人員"],
+        ["2027/01/01 09:30"]
+      ],
+      "rowHeights": [102, 180, 102, 102, 102]
+    }
+  },
+  {
+    "name": "item-override-replaces-cell",
+    "image": {
+      "width": 2560,
+      "height": 1920
+    },
+    "layer": {
+      "corner": "bottom_left",
+      "size": "medium",
+      "offset_x": 0,
+      "offset_y": 0,
+      "overrides": {
+        "item_name": "內業改寫"
+      }
+    },
+    "values": {
+      "project_name": "示範工程",
+      "item_title": "內業改寫",
+      "location": "一樓東側",
+      "uploader_name": "示範人員",
+      "uploaded_at": "2027/01/01 09:30"
+    },
+    "points": [
+      {
+        "sequence": 1,
+        "title": "項目1"
+      },
+      {
+        "sequence": 2,
+        "title": "項目2"
+      }
+    ],
+    "expected": {
+      "box": {
+        "left": 38,
+        "top": 1348,
+        "width": 1498,
+        "height": 534
+      },
+      "valueLines": [
+        ["示範工程"],
+        ["內業改寫"],
+        ["一樓東側"],
+        ["示範人員"],
+        ["2027/01/01 09:30"]
+      ],
+      "rowHeights": [102, 102, 102, 102, 102]
+    }
+  },
+  {
+    "name": "long-project-name",
+    "image": {
+      "width": 2560,
+      "height": 1920
+    },
+    "layer": {
+      "corner": "bottom_left",
+      "size": "medium",
+      "offset_x": 0,
+      "offset_y": 0,
+      "overrides": {}
+    },
+    "values": {
+      "project_name": "丙丙丙丙丙丙丙丙丙丙丙丙丙丙丙丙丙丙丙丙",
+      "item_title": "避震器",
+      "location": "一樓東側",
+      "uploader_name": "示範人員",
+      "uploaded_at": "2027/01/01 09:30"
+    },
+    "points": [],
+    "expected": {
+      "box": {
+        "left": 38,
+        "top": 1270,
+        "width": 1498,
+        "height": 612
+      },
+      "valueLines": [
+        ["丙丙丙丙丙丙丙丙丙丙丙丙丙丙丙丙", "丙丙丙丙"],
+        ["避震器"],
+        ["一樓東側"],
+        ["示範人員"],
+        ["2027/01/01 09:30"]
+      ],
+      "rowHeights": [180, 102, 102, 102, 102]
+    }
+  },
+  {
+    "name": "minimum-font-small-photo",
+    "image": {
+      "width": 400,
+      "height": 300
+    },
+    "layer": {
+      "corner": "bottom_left",
+      "size": "medium",
+      "offset_x": 0,
+      "offset_y": 0,
+      "overrides": {}
+    },
+    "values": {
+      "project_name": "示範工程",
+      "item_title": "避震器",
+      "location": "一樓東側",
+      "uploader_name": "示範人員",
+      "uploaded_at": "2027/01/01 09:30"
+    },
+    "points": [
+      {
+        "sequence": 1,
+        "title": "固定螺栓"
+      }
+    ],
+    "expected": {
+      "box": {
+        "left": 6,
+        "top": 100,
+        "width": 234,
+        "height": 194
+      },
+      "valueLines": [
+        ["示範工程"],
+        ["避震器／固定螺栓"],
+        ["一樓東側"],
+        ["示範人員"],
+        ["2027/01/01 0", "9:30"]
+      ],
+      "rowHeights": [38, 38, 38, 38, 38],
+      "titleLines": [
+        ["工程名", "稱"],
+        ["檢驗項", "目"],
+        ["檢驗位", "置"],
+        ["檢驗人", "員"],
+        ["上傳時", "間"]
+      ]
+    }
+  }
+]

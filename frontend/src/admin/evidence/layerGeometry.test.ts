@@ -42,9 +42,9 @@ describe('layerGeometry', () => {
       ),
     ).toMatchObject({
       left: 0.2,
-      top: 0.43166666666666664,
+      top: 0.5025,
       width: 0.39,
-      height: 0.16166666666666665,
+      height: 0.09083333333333334,
       fits: true,
     })
   })
@@ -52,9 +52,9 @@ describe('layerGeometry', () => {
   it('matches backend size and corner placement in source pixels', () => {
     expect(getLayerBox({ width: 1000, height: 500 }, layer)).toMatchObject({
       left: 600,
-      top: 284,
+      top: 349,
       width: 390,
-      height: 206,
+      height: 141,
       fits: true,
     })
   })
