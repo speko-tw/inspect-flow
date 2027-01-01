@@ -326,6 +326,7 @@
 
 - 新增本規格（#109，協調者整理，非負責人裁定）：依部署端 2026-12-13 的正式機現況，納入負責人已裁定的 [#86（2026-12-08）](https://github.com/speko-tw/inspect-flow/issues/86) 升級流程、[#98（2026-12-08，部分）](https://github.com/speko-tw/inspect-flow/issues/98) RPO／RTO 與 [PR-13](../../intents/02-principles.md#pr-13) 的部署順序；未定項列於待釐清。
 - #1191 協調者工作（非負責人裁定）：加入受限平台的 SQLite 還原 CLI 契約、整組資料交換／恢復、設定另存雜湊與備份還原到新資料夾的驗收；同步記錄 2026-12-24 #98 最新異地備份門檻。相關需求在本 PR 合併前仍為草稿，負責人可推翻協調者選擇。
+- 範圍變更（負責人指示，[#98，2027-01-01](https://github.com/speko-tw/inspect-flow/issues/98#issuecomment-8274719395)）：輸入真實資料前的門檻改為換站當天完成主機外完整副本及 `SHA256SUMS` 核對；正式異地備份與還原演練延至 0.10.x，每週手動複製為建議。
 
 - #1191 維護權限補充（協調者判斷，可推翻）：一次性 root 維護容器使用 host PID 與 SYS_PTRACE／DAC_OVERRIDE／CHOWN／FOWNER；正常 app 的 UID/GID999 與 cap_drop ALL 不變。root CLI 必填正常執行身分，新資料及安全 fd 活動鎖交付該身分；原件 archive／rollback metadata 保留。專用 verification TMPDIR 掛載不在來源備份／uploads 內，容量另計，不依賴512MiB tmpfs。Linux root 能力與實機演練沒有證據時仍標 NOT_RUN。
 
