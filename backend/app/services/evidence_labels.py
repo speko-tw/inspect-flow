@@ -13,6 +13,10 @@ from sqlalchemy.orm import Session
 
 from app.api.time_format import normalize_utc_text
 from app.models.task_corrections import TaskCorrection
+from app.models.task_requirement_snapshot import (
+    TaskRequirementSnapshot,
+    TaskSnapshotPoint,
+)
 from app.models.user import User
 
 # FEV-R13、R22（#946）：內建系統帳號依 DOM-R50 沒有姓名，標示與 API 一律
@@ -116,7 +120,8 @@ def build_label_source(
     result_id: UUID | None = None,
     resolve_result: Callable[[UUID], ImprovementLabelContext | None]
     | None = None,
-) -> dict[str, str | None]:
+    points: list[dict] | None = None,
+) -> dict:
     """FEV-AC32、AC34：來源只取本次任務或有效改善結果快照。"""
     if source_kind not in {"normal", "correction", "improvement"}:
         raise ValueError("unknown evidence label source kind")
@@ -138,7 +143,7 @@ def build_label_source(
         location_text = context.location_text
     elif result_id is not None or resolve_result is not None:
         raise ValueError("result is only valid for improvement uploads")
-    return {
+    source = {
         "project_name": project_name,
         "item_title": item_title,
         "location": _location(zone_name, location_text),
@@ -150,6 +155,48 @@ def build_label_source(
             else None
         ),
     }
+    # 整體照片沒有檢查項目；舊資料也沒有這個鍵，一律當成不印。
+    if points:
+        source["points"] = points
+    return source
+
+
+def label_points(
+    session: Session,
+    item_id: UUID,
+    revision: int,
+    source_point_ids: list[UUID],
+) -> list[dict]:
+    """FEV-R22：標示要印的檢查項目（序號與名稱），依序號排序。
+
+    名稱取照片或結果保存的需求快照修訂；該修訂沒有的項目（上傳後才
+    加選的）退回目前快照。結果寫進標示來源後就不再回查。
+    """
+    if not source_point_ids:
+        return []
+    rows = session.execute(
+        select(
+            TaskSnapshotPoint.source_point_id,
+            TaskSnapshotPoint.sequence,
+            TaskSnapshotPoint.title,
+            TaskRequirementSnapshot.revision,
+        )
+        .join(
+            TaskRequirementSnapshot,
+            TaskRequirementSnapshot.id == TaskSnapshotPoint.snapshot_id,
+        )
+        .where(
+            TaskRequirementSnapshot.task_inspection_item_id == item_id,
+            (TaskRequirementSnapshot.revision == revision)
+            | TaskRequirementSnapshot.is_current.is_(True),
+            TaskSnapshotPoint.source_point_id.in_(source_point_ids),
+        )
+    )
+    found: dict[UUID, dict] = {}
+    for point_id, sequence, title, row_revision in rows:
+        if row_revision == revision or point_id not in found:
+            found[point_id] = {"sequence": sequence, "title": title}
+    return sorted(found.values(), key=lambda point: point["sequence"])
 
 
 def wire_labels(labels: dict) -> dict:
@@ -159,6 +206,7 @@ def wire_labels(labels: dict) -> dict:
     """
     return {
         **labels,
+        "points": labels.get("points") or [],
         "uploaded_at": normalize_utc_text(labels.get("uploaded_at")),
         "captured_at": normalize_utc_text(labels.get("captured_at")),
     }

@@ -684,9 +684,10 @@ function OfficeEvidenceContent({
           const labelTitle = group.find((photo) => photo.labels.item_title)
             ?.labels.item_title
           const hasItemPhoto = group.some((photo) => !photo.is_overview)
+          // 標示的「檢驗項目」是分項名稱；知道檢查表名稱時用它分組。
           const title =
-            labelTitle ??
             item?.current_snapshot?.title ??
+            labelTitle ??
             (hasItemPhoto ? '檢查表' : '總覽照片')
           return (
             <section

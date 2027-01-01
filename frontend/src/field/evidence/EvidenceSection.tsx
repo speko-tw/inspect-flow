@@ -138,6 +138,7 @@ export default function EvidenceSection({
   taskId,
   status,
   projectName,
+  sheetName,
   location,
   planArchived = false,
   projectReadonly = false,
@@ -163,6 +164,8 @@ export default function EvidenceSection({
   /** DOM-R94：專案結案／封存時照片只供查看。 */
   projectReadonly?: boolean
   projectName: string
+  /** FEV-R22：查驗單的分項名稱，工程標示「檢驗項目」欄的內容。 */
+  sheetName: string
   location: { zone_name: string | null; location_text: string | null }
   onCoverageChange?: (coverage: Coverage) => void
   onCaptureReady?: (
@@ -430,9 +433,13 @@ export default function EvidenceSection({
   const itemOf = (itemId: string) =>
     items.find((item) => item.item_id === itemId)
 
-  const labelsFor = (item: CoverageItem): LayerLabels => ({
+  const labelsFor = (item: CoverageItem, pointIds: string[]): LayerLabels => ({
     project_name: projectName,
-    item_title: item.title,
+    item_title: sheetName,
+    points: item.points
+      .filter((point) => pointIds.includes(point.id))
+      .sort((a, b) => a.sequence - b.sequence)
+      .map(({ sequence, title }) => ({ sequence, title })),
     location: locationText(location),
     uploader_name: uploaderLabelName(user),
     uploaded_at: null,
@@ -964,7 +971,7 @@ export default function EvidenceSection({
                 )
               }
               error={view.error}
-              labels={labelsFor(item)}
+              labels={labelsFor(item, draft.overview ? [] : draft.pointIds)}
               onCancel={() => setAbandoning(true)}
               onChange={(edit) =>
                 setView({ ...view, draft: { ...draft, edit } })

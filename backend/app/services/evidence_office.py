@@ -431,12 +431,13 @@ def record_office_edit(
 
 
 def _snapshot(photo: Evidence, office: EvidenceVariant) -> dict:
+    labels = resolved_labels(photo)
+    # 稽核只記可覆寫與系統固定的標示欄位；檢查項目隨來源固定、不可改。
+    del labels["points"]
     return deepcopy(
         {
             "layer": photo.label_layer,
-            "labels": resolved_labels(
-                photo,
-            ),
+            "labels": labels,
             "edit_params": office.edit_params,
             "rule": office.label_rule,
         }

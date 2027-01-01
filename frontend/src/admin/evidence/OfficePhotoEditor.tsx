@@ -29,6 +29,11 @@ import { fitStageSize } from './stageGeometry'
 import { labelText } from '../../field/evidence/labelText'
 import { officeLabelTime } from '../../field/evidence/labelLayer'
 import {
+  LABEL_FONT_FAMILY,
+  layoutLabel,
+  measureLabelText,
+} from '../../evidence/labelLayout'
+import {
   officeImageUrl,
   type OfficeEdit,
   type OfficeLayer,
@@ -342,12 +347,6 @@ export function OfficePhotoEditor({
     ...layer,
     size: 'small',
   })
-  const layerPreview = getLayerPreviewRect(
-    photo.variants.field.width,
-    photo.variants.field.height,
-    { rotation: edit.rotation, crop },
-    layer,
-  )
   const [zoom, setZoom] = useState(1)
   const [pan, setPan] = useState({ x: 0, y: 0 })
   const [fieldError, setFieldError] = useState('')
@@ -397,10 +396,41 @@ export function OfficePhotoEditor({
     ['檢驗人員', photo.labels.uploader_name],
     [layerTime.title, layerTime.value],
   ] as const
+  const layerPoints = photo.labels.points ?? []
   const layerValue = (title: string, value: string | null | undefined) =>
     labelText(value, title === '檢驗位置')
+  const labelLayout = layoutLabel(
+    layerImageSize,
+    layer,
+    layerFields.map(([title, value]) => ({
+      title,
+      value: layerValue(title, value),
+    })),
+    layerPoints,
+    measureLabelText,
+  )
+  const rowLines = labelLayout.rows.map((row) =>
+    Math.max(row.titleLines.length, row.valueLines.length),
+  )
+  const layerPreview = getLayerPreviewRect(
+    photo.variants.field.width,
+    photo.variants.field.height,
+    { rotation: edit.rotation, crop },
+    layer,
+    rowLines,
+  )
+  // 覆寫「檢驗項目」後整格只印覆寫文字。
+  const printedPoints = layer.overrides.item_name != null ? [] : layerPoints
   const layerSummary = layerFields
-    .map(([title, value]) => `${title}：${layerValue(title, value)}`)
+    .map(([title, value]) => {
+      const points =
+        title === '檢驗項目'
+          ? printedPoints
+              .map((point) => `／檢查項目 ${point.sequence} ${point.title}`)
+              .join('')
+          : ''
+      return `${title}：${layerValue(title, value)}${points}`
+    })
     .join('；')
   const layerOverlayClassName = [
     'office-layer-overlay',
@@ -589,7 +619,13 @@ export function OfficePhotoEditor({
     changeLayer((current) => ({ ...current, [key]: value }))
   }
   function setLayerOffset(offsetX: number, offsetY: number): void {
-    const next = clampLayerOffset(layerImageSize, layer, offsetX, offsetY)
+    const next = clampLayerOffset(
+      layerImageSize,
+      layer,
+      offsetX,
+      offsetY,
+      rowLines,
+    )
     changeLayer((current) => ({ ...current, ...next }))
   }
   function nudgeLayer(
@@ -609,7 +645,13 @@ export function OfficePhotoEditor({
         : direction === 'down'
           ? step * layerImageSize.height
           : 0
-    const next = moveLayerOffset(layerImageSize, layer, deltaX, deltaY)
+    const next = moveLayerOffset(
+      layerImageSize,
+      layer,
+      deltaX,
+      deltaY,
+      rowLines,
+    )
     changeLayer((current) => ({ ...current, ...next }))
   }
   function startLayerDrag(event: React.PointerEvent<HTMLDivElement>): void {
@@ -640,7 +682,13 @@ export function OfficePhotoEditor({
       ((event.clientX - current.x) * layerImageSize.width) / displayWidth
     const deltaY =
       ((event.clientY - current.y) * layerImageSize.height) / displayHeight
-    const next = moveLayerOffset(layerImageSize, current.layer, deltaX, deltaY)
+    const next = moveLayerOffset(
+      layerImageSize,
+      current.layer,
+      deltaX,
+      deltaY,
+      rowLines,
+    )
     if (next.offset_x !== layer.offset_x || next.offset_y !== layer.offset_y) {
       changeLayer((value) => ({ ...value, ...next }))
     }
@@ -1246,8 +1294,6 @@ export function OfficePhotoEditor({
                         '--office-inner-ratio': layerBox.inner / shortEdge,
                         '--office-line-height-ratio':
                           layerBox.lineHeight / shortEdge,
-                        '--office-row-height-ratio':
-                          layerBox.rowHeight / shortEdge,
                         '--office-title-width-ratio':
                           layerBox.titleColumnWidth / shortEdge,
                         '--office-value-width-ratio':
@@ -1260,25 +1306,43 @@ export function OfficePhotoEditor({
                         '--office-radius-ratio': layerBox.radius / shortEdge,
                         '--office-outline-width-ratio':
                           layerBox.outlineWidth / shortEdge,
+                        fontFamily: LABEL_FONT_FAMILY,
+                        gridTemplateRows: labelLayout.rows
+                          .map(
+                            (row) =>
+                              `calc(min(100cqi, 100cqb) * ` +
+                              `${row.height / shortEdge})`,
+                          )
+                          .join(' '),
                       } as React.CSSProperties
                     }
                   >
-                    {layerFields.flatMap(([title, value], index) => [
+                    {labelLayout.rows.flatMap((row, index) => [
                       <span
                         className="office-layer-table__title"
                         key={`t-${index}`}
                       >
-                        <span className="office-layer-table__text">
-                          {title}
-                        </span>
+                        {row.titleLines.map((line, number) => (
+                          <span
+                            className="office-layer-table__text"
+                            key={number}
+                          >
+                            {line}
+                          </span>
+                        ))}
                       </span>,
                       <span
                         className="office-layer-table__value"
                         key={`v-${index}`}
                       >
-                        <span className="office-layer-table__text">
-                          {layerValue(title, value)}
-                        </span>
+                        {row.valueLines.map((line, number) => (
+                          <span
+                            className="office-layer-table__text"
+                            key={number}
+                          >
+                            {line}
+                          </span>
+                        ))}
                       </span>,
                     ])}
                   </div>
@@ -1936,6 +2000,11 @@ export function OfficePhotoEditor({
                       }
                     />
                   </label>
+                  {name === 'item_name' && layerPoints.length > 0 && (
+                    <p className="office-size-note">
+                      改了「檢驗項目」後，標示只印你輸入的文字，不再附檢查項目。
+                    </p>
+                  )}
                   {renderFieldError(
                     name,
                     ['工程名稱', '檢驗項目', '檢驗位置'][index],

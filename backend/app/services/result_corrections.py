@@ -48,6 +48,7 @@ from app.services.evidence_images import (
 )
 from app.services.evidence_labels import (
     build_label_source,
+    label_points,
     uploader_label_name,
 )
 from app.services.inspection_results import (
@@ -570,24 +571,35 @@ def replace_field(db, task_id, photo_id, user, key, raw, content):
         raise APIError(ErrorCode.INSPECTION_RESULT_CORRECTION_UNCHANGED, 422)
     project = db.get(Project, task.project_id)
     zone = db.get(ProjectZone, task.zone_id) if task.zone_id else None
-    snapshot = db.scalar(
-        select(TaskRequirementSnapshot).where(
-            TaskRequirementSnapshot.task_inspection_item_id
-            == photo.task_inspection_item_id,
-            TaskRequirementSnapshot.revision == photo.snapshot_revision,
+    assert project is not None
+    # 檢查項目依目前的對應重新固定；改善照片沒有對應，取缺失所屬結果。
+    point_ids = list(
+        db.scalars(
+            select(EvidencePointLink.source_point_id).where(
+                EvidencePointLink.evidence_id == photo.id,
+                EvidencePointLink.voided_at.is_(None),
+            )
         )
     )
-    assert project is not None and snapshot is not None
+    revision = photo.snapshot_revision
+    if not point_ids and photo.result_id is not None:
+        result = db.get(InspectionResult, photo.result_id)
+        assert result is not None
+        point_ids = [result.source_point_id]
+        revision = result.snapshot_revision
     replacement_uploaded_at = utc_now()
     source = build_label_source(
         source_kind="correction",
         project_name=project.name,
-        item_title=snapshot.title,
+        item_title=task.name,
         zone_name=zone.name if zone else None,
         location_text=task.location_text,
         uploader_name=uploader_label_name(user),
         uploaded_at=replacement_uploaded_at,
         captured_at=raw["captured_at"],
+        points=label_points(
+            db, photo.task_inspection_item_id, revision, point_ids
+        ),
     )
     # FEV-AC34：保留三欄覆寫，新 FIELD 從保存的 size 重算基準。
     layer = deepcopy(photo.label_layer)

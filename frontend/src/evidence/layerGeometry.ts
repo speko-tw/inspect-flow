@@ -2,6 +2,10 @@ import type { OfficeEdit, OfficeLayer } from '../admin/evidence/api'
 
 const SIZE_FACTORS = { small: 0.6, medium: 0.78, large: 0.96 } as const
 const SIZE_MULTIPLIERS = { small: 0.9, medium: 1, large: 1.2 } as const
+/** FEV-R22：字級占照片短邊的比例，與後端一致。 */
+const FONT_RATIO = 0.034
+/** 五欄都只有一行時的列數；實際行數由 `layoutLabel` 算出。 */
+const SINGLE_LINES: readonly number[] = [1, 1, 1, 1, 1]
 
 /** FEV-R22：合成前的照片實際像素尺寸。 */
 export type LayerImageSize = { width: number; height: number }
@@ -12,7 +16,6 @@ export type LayerBox = LayerImageSize & {
   fontSize: number
   inner: number
   lineHeight: number
-  rowHeight: number
   titleColumnWidth: number
   radius: number
   lineWidth: number
@@ -55,6 +58,7 @@ export function getLayerPreviewRect(
   height: number,
   edit: Pick<OfficeEdit, 'rotation' | 'crop'>,
   layer: Pick<OfficeLayer, 'corner' | 'size' | 'offset_x' | 'offset_y'>,
+  rowLines?: readonly number[],
 ): LayerPreviewRect {
   const rotated =
     edit.rotation % 180 === 0
@@ -63,7 +67,7 @@ export function getLayerPreviewRect(
   const cropLeft = edit.crop ? roundPixel(edit.crop.x * rotated.width) : 0
   const cropTop = edit.crop ? roundPixel(edit.crop.y * rotated.height) : 0
   const outputSize = getEditedImageSize(width, height, edit)
-  const box = getLayerBox(outputSize, layer)
+  const box = getLayerBox(outputSize, layer, rowLines)
   return {
     left: (cropLeft + box.left) / rotated.width,
     top: (cropTop + box.top) / rotated.height,
@@ -77,21 +81,22 @@ export function getLayerPreviewRect(
 
 /**
  * 計算後端圖層合成使用的實際框位置；offset 單位為照片寬高比例。
+ * 框高隨各列實際行數（`rowLines`）而定，容納判斷則與內容無關。
  */
 export function getLayerBox(
   image: LayerImageSize,
   layer: Pick<OfficeLayer, 'corner' | 'size' | 'offset_x' | 'offset_y'>,
+  rowLines: readonly number[] = SINGLE_LINES,
 ): LayerBox {
   const shortEdge = Math.min(image.width, image.height)
   const fontSize = Math.max(
     14,
-    Math.floor(0.022 * shortEdge * SIZE_MULTIPLIERS[layer.size] + 0.5),
+    Math.floor(FONT_RATIO * shortEdge * SIZE_MULTIPLIERS[layer.size] + 0.5),
   )
   const margin = Math.max(2, Math.floor(0.02 * shortEdge + 0.5))
   const inner = Math.max(2, Math.floor(0.006 * shortEdge + 0.5))
   const width = Math.floor(shortEdge * SIZE_FACTORS[layer.size] + 0.5)
   const lineHeight = Math.ceil(fontSize * 1.2)
-  const rowHeight = lineHeight * 2 + inner * 2
   const leftWidth = Math.floor((width - 2 * inner) * 0.25 + 0.5)
   const titleColumnWidth = leftWidth - inner
   const radius = Math.max(2, Math.floor(margin / 2))
@@ -99,7 +104,10 @@ export function getLayerBox(
   const outlineWidth = 3
   // FEV-R23：容納判斷沿用後端 _can_fit 的 padding，而非繪圖 inner。
   const fitRowHeight = Math.ceil(fontSize * 1.2 * 2 + margin * 2)
-  const height = rowHeight * 5 + inner * 2
+  const height = rowLines.reduce(
+    (total, lines) => total + lines * lineHeight + inner * 2,
+    inner * 2,
+  )
   const fits = width >= 100 && fitRowHeight * 5 <= shortEdge - margin * 2
   const baseLeft = layer.corner.includes('left')
     ? margin
@@ -129,7 +137,6 @@ export function getLayerBox(
     fontSize,
     inner,
     lineHeight,
-    rowHeight,
     titleColumnWidth,
     radius,
     lineWidth,
@@ -144,12 +151,14 @@ export function moveLayerOffset(
   layer: Pick<OfficeLayer, 'corner' | 'size' | 'offset_x' | 'offset_y'>,
   deltaX: number,
   deltaY: number,
+  rowLines?: readonly number[],
 ): Pick<OfficeLayer, 'offset_x' | 'offset_y'> {
   return clampLayerOffset(
     image,
     layer,
     layer.offset_x + deltaX / image.width,
     layer.offset_y + deltaY / image.height,
+    rowLines,
   )
 }
 
@@ -159,13 +168,18 @@ export function clampLayerOffset(
   layer: Pick<OfficeLayer, 'corner' | 'size' | 'offset_x' | 'offset_y'>,
   offsetX: number,
   offsetY: number,
+  rowLines?: readonly number[],
 ): Pick<OfficeLayer, 'offset_x' | 'offset_y'> {
-  const box = getLayerBox(image, {
-    ...layer,
-    offset_x: offsetX,
-    offset_y: offsetY,
-  })
-  const base = getLayerBox(image, { ...layer, offset_x: 0, offset_y: 0 })
+  const box = getLayerBox(
+    image,
+    { ...layer, offset_x: offsetX, offset_y: offsetY },
+    rowLines,
+  )
+  const base = getLayerBox(
+    image,
+    { ...layer, offset_x: 0, offset_y: 0 },
+    rowLines,
+  )
   return {
     offset_x: (box.left - base.left) / image.width,
     offset_y: (box.top - base.top) / image.height,

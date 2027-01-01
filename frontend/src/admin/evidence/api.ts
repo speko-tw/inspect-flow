@@ -1,4 +1,5 @@
 import { withBasePath } from '../../basePath'
+import type { LabelPoint } from '../../evidence/labelLayout'
 import { request } from '../api'
 
 /** 內業照片的圖層來源，姓名與時間欄位由後端鎖定。 */
@@ -23,6 +24,7 @@ export type OfficeLabels = {
   uploader_name?: string | null
   uploaded_at?: string | null
   captured_at?: string | null
+  points?: LabelPoint[]
 }
 
 /** API 對照片的內業視圖；OFFICE 圖片只由保存檔案端點提供。 */

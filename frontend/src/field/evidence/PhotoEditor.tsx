@@ -357,7 +357,17 @@ export function PhotoEditor({
                 id={`evidence-label-${row.key}`}
                 readOnly
                 rows={2}
-                value={values[row.key]}
+                value={
+                  row.key === 'item_title'
+                    ? [
+                        values[row.key],
+                        ...(labels.points ?? []).map(
+                          (point) =>
+                            `檢查項目 ${point.sequence}：${point.title}`,
+                        ),
+                      ].join('\n')
+                    : values[row.key]
+                }
               />
             </div>
           ))}

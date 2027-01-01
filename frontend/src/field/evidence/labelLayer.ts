@@ -2,9 +2,17 @@
 //
 // 現場編修畫面與清單縮圖都由「乾淨的現場版」加上圖層資料在前端合成；
 // 不取內業版檔案、不落地第三張圖片，也不因放不下就擋上傳（FEV-R23）。
-// 尺寸比例、字級與兩行省略沿用規格「工程標示內容與版面」；字型用瀏覽器
-// 字型，與後端隨附字型允許有視覺差異，內業版才是下載與報告用的影像。
+// 尺寸比例、字級與兩行省略沿用規格「工程標示內容與版面」（排版規則在
+// `evidence/labelLayout.ts`）；字型用瀏覽器字型，與後端隨附字型允許有視覺差異，內業版才是下載與報告用的影像。
 
+import {
+  LABEL_FONT_FAMILY,
+  layoutLabel,
+  wrapText,
+  type LabelPoint,
+  type LayoutRow,
+  type Measure,
+} from '../../evidence/labelLayout'
 import { getLayerBox } from '../../evidence/layerGeometry'
 import { formatRecordedTime, labelText } from './labelText'
 import type { LayerLabels, StoredLayer } from './types'
@@ -36,18 +44,10 @@ export const DEFAULT_LAYER: StoredLayer = {
   overrides: {},
 }
 
-const FONT_FAMILY =
-  '"Noto Sans CJK TC", "PingFang TC", "Microsoft JhengHei", sans-serif'
-const MAX_LINES = 2
-
 type LayerSize = StoredLayer['size']
 
-/** 一格文字排版後的結果。 */
-export interface LayoutRow {
-  titleLines: string[]
-  valueLines: string[]
-  height: number
-}
+export { wrapText }
+export type { LayoutRow, Measure }
 
 /** 圖層排版結果；座標以照片左上角為原點，單位 px。 */
 export interface LayerLayout {
@@ -63,40 +63,6 @@ export interface LayerLayout {
   rows: LayoutRow[]
 }
 
-/** 量文字寬度的函式；實際繪製用畫布，測試可注入固定寬度。 */
-export type Measure = (text: string, fontSize: number) => number
-
-/** 逐字貪婪換行，最多兩行，超出以「…」結尾，完整內容不受影響。 */
-export function wrapText(
-  text: string,
-  maxWidth: number,
-  fontSize: number,
-  measure: Measure,
-): string[] {
-  const lines: string[] = []
-  let current = ''
-  const chars = Array.from(text)
-  for (let i = 0; i < chars.length; i++) {
-    const next = current + chars[i]
-    if (current && measure(next, fontSize) > maxWidth) {
-      if (lines.length === MAX_LINES - 1) {
-        let last = current + chars.slice(i).join('')
-        while (last.length > 0 && measure(`${last}…`, fontSize) > maxWidth) {
-          last = last.slice(0, -1)
-        }
-        lines.push(`${last}…`)
-        return lines
-      }
-      lines.push(current)
-      current = chars[i]
-    } else {
-      current = next
-    }
-  }
-  lines.push(current)
-  return lines
-}
-
 function layoutAtSize(
   width: number,
   height: number,
@@ -105,39 +71,30 @@ function layoutAtSize(
   values: Record<string, string>,
   measure: Measure,
   timeTitle: string,
+  points: readonly LabelPoint[],
 ): LayerLayout | null {
-  const box = getLayerBox({ width, height }, { ...layer, size })
-  if (!box.fits) return null
-  const { fontSize, inner: padding, lineHeight } = box
-  const titleWidth = box.titleColumnWidth + padding
-  const rows = LABEL_ROWS.map((row) => ({
-    ...('key' in row && row.key === 'uploaded_at'
-      ? { title: timeTitle }
-      : { title: row.title }),
-    titleLines: wrapText(
-      row.key === 'uploaded_at' ? timeTitle : row.title,
-      titleWidth - 2 * padding,
-      fontSize,
-      measure,
-    ),
-    valueLines: wrapText(
-      values[row.key] ?? '',
-      box.width - titleWidth - 2 * padding,
-      fontSize,
-      measure,
-    ),
-    height: box.rowHeight,
-  }))
+  const image = { width, height }
+  if (!getLayerBox(image, { ...layer, size }).fits) return null
+  const { box, rows } = layoutLabel(
+    image,
+    { ...layer, size },
+    LABEL_ROWS.map((row) => ({
+      title: row.key === 'uploaded_at' ? timeTitle : row.title,
+      value: values[row.key] ?? '',
+    })),
+    points,
+    measure,
+  )
   return {
     size,
     x: box.left,
     y: box.top,
     width: box.width,
     height: box.height,
-    fontSize,
-    padding,
-    titleWidth,
-    lineHeight,
+    fontSize: box.fontSize,
+    padding: box.inner,
+    titleWidth: box.titleColumnWidth + box.inner,
+    lineHeight: box.lineHeight,
     rows,
   }
 }
@@ -154,6 +111,7 @@ export function layoutLayer(
   values: Record<string, string>,
   measure: Measure,
   timeTitle = '上傳時間',
+  points: readonly LabelPoint[] = [],
 ): LayerLayout | null {
   for (const size of [layer.size, 'small'] as const) {
     const layout = layoutAtSize(
@@ -164,6 +122,7 @@ export function layoutLayer(
       values,
       measure,
       timeTitle,
+      points,
     )
     if (layout) return layout
   }
@@ -221,7 +180,7 @@ export function drawLabelLayer(
   const ctx = canvas.getContext('2d')
   if (!ctx || !layer.enabled) return null
   const measure: Measure = (text, fontSize) => {
-    ctx.font = `${fontSize}px ${FONT_FAMILY}`
+    ctx.font = `${fontSize}px ${LABEL_FONT_FAMILY}`
     return ctx.measureText(text).width
   }
   const layout = layoutLayer(
@@ -231,15 +190,17 @@ export function drawLabelLayer(
     labelValues(labels, pending, timezone),
     measure,
     pending ? '上傳時間' : officeLabelTime(labels, timezone).title,
+    labels.points,
   )
   if (!layout) return null
   ctx.save()
   ctx.scale(canvas.width / imageSize.width, canvas.height / imageSize.height)
-  ctx.font = `${layout.fontSize}px ${FONT_FAMILY}`
-  ctx.textBaseline = 'top'
+  ctx.font = `${layout.fontSize}px ${LABEL_FONT_FAMILY}`
+  // 逐行以行中線定位，與後端合成的行距一致。
+  ctx.textBaseline = 'middle'
   const paper = layer.style === 'paper'
   if (layer.style !== 'outline') {
-    ctx.fillStyle = paper ? '#ffffff' : 'rgba(0, 0, 0, 0.66)'
+    ctx.fillStyle = paper ? '#ffffff' : 'rgba(0, 0, 0, 0.57)'
     ctx.fillRect(layout.x, layout.y, layout.width, layout.height)
   }
   ctx.strokeStyle = paper ? '#000000' : '#ffffff'
@@ -283,7 +244,7 @@ function drawCell(
 ) {
   lines.forEach((line, index) => {
     const textX = x + layout.padding
-    const textY = y + layout.padding + index * layout.lineHeight
+    const textY = y + layout.padding + (index + 0.5) * layout.lineHeight
     if (layer.style === 'outline') {
       ctx.lineJoin = 'round'
       ctx.lineWidth = 3
