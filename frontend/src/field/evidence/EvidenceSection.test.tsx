@@ -171,6 +171,7 @@ function renderSection(
         <EvidenceSection
           location={{ zone_name: '一樓', location_text: '東側' }}
           projectName="示範工程甲"
+          sheetName="DEMO 分項"
           status="IN_PROGRESS"
           taskId="task-1"
           {...props}
@@ -691,6 +692,7 @@ describe('拍照、編修與上傳（FEV-AC03）', () => {
           <EvidenceSection
             location={{ zone_name: '一樓', location_text: '東側' }}
             projectName="示範工程甲"
+            sheetName="DEMO 分項"
             status="COMPLETED"
             taskId="task-1"
           />
@@ -1268,6 +1270,7 @@ describe('離開提示（FEV-R15、FEV-AC22）', () => {
             <EvidenceSection
               location={{ zone_name: null, location_text: null }}
               projectName="示範工程甲"
+              sheetName="DEMO 分項"
               status="IN_PROGRESS"
               taskId="task-1"
             />
@@ -1303,6 +1306,7 @@ describe('離開提示（FEV-R15、FEV-AC22）', () => {
             <EvidenceSection
               location={{ zone_name: null, location_text: null }}
               projectName="示範工程甲"
+              sheetName="DEMO 分項"
               status="IN_PROGRESS"
               taskId="task-1"
             />
@@ -2290,6 +2294,7 @@ describe('照片身分與拍攝資訊', () => {
                 <EvidenceSection
                   location={{ zone_name: '一樓', location_text: '東側' }}
                   projectName="示範工程甲"
+                  sheetName="DEMO 分項"
                   status="IN_PROGRESS"
                   taskId="task-1"
                 />
@@ -2466,6 +2471,7 @@ describe('舊任務異動的閉包', () => {
             <EvidenceSection
               location={{ zone_name: '一樓', location_text: '東側' }}
               projectName="另一工程"
+              sheetName="DEMO 分項"
               status="COMPLETED"
               taskId="task-2"
             />

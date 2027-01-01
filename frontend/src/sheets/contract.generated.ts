@@ -880,6 +880,11 @@ export interface ItemsIncompleteDetails {
   problems: CompletionProblem[]
 }
 
+export interface LabelPoint {
+  sequence: number
+  title: string
+}
+
 export interface LatestReport {
   id: string
   number: string
@@ -893,6 +898,7 @@ export interface LayerLabels {
   uploader_name: string | null
   uploaded_at: string | null
   captured_at: string | null
+  points: LabelPoint[]
 }
 
 export interface LayerRender {
@@ -1668,6 +1674,7 @@ export interface Models {
   IntakeQuantityRow: IntakeQuantityRow
   InvalidTransitionDetails: InvalidTransitionDetails
   ItemsIncompleteDetails: ItemsIncompleteDetails
+  LabelPoint: LabelPoint
   LatestReport: LatestReport
   LayerLabels: LayerLabels
   LayerRender: LayerRender
@@ -2265,6 +2272,10 @@ export const shapes: Record<string, ModelShape> = {
   ItemsIncompleteDetails: {
     problems: 'CompletionProblem[]',
   },
+  LabelPoint: {
+    sequence: 'int',
+    title: 'string',
+  },
   LatestReport: {
     id: 'uuid',
     number: 'string',
@@ -2277,6 +2288,7 @@ export const shapes: Record<string, ModelShape> = {
     uploader_name: 'string|null',
     uploaded_at: 'utc|null',
     captured_at: 'utc|null',
+    points: 'LabelPoint[]',
   },
   LayerRender: {
     render_state: 'RenderState|null',

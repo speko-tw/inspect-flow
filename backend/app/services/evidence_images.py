@@ -7,6 +7,8 @@ import io
 import logging
 import math
 import os
+import re
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 from functools import lru_cache
@@ -32,6 +34,12 @@ def _font_version() -> str:
 
 _SIZE_FACTORS = {"small": 0.60, "medium": 0.78, "large": 0.96}
 _SIZE_MULTIPLIERS = {"small": 0.9, "medium": 1.0, "large": 1.2}
+# FEV-R22（#1269）：字級取短邊 3.4% 讓報告上縮印後仍看得清楚；深底
+# alpha 145（0.57），低於約 0.54 時淺色背景上的白字對比不足。
+_FONT_RATIO = 0.034
+_DARK_ALPHA = 145
+# 分項名稱與檢查項目那一列在五欄中的位置。
+_ITEM_ROW = 1
 _FIELDS = (
     ("工程名稱", "project_name"),
     ("檢驗項目", "item_title"),
@@ -172,32 +180,162 @@ def normalize_field_layer(raw: object) -> dict:
     return layer
 
 
-def _wrap_text(
-    draw: ImageDraw.ImageDraw,
-    text: str,
-    font: ImageFont.FreeTypeFont,
-    max_width: int,
-) -> list[str]:
-    lines: list[str] = []
+WidthOf = Callable[[str], float]
+
+
+def _single_line(text: str) -> str:
+    """名稱內的換行改成空白，避免量寬失敗或打亂列高。"""
+    return re.sub(r"[\r\n\t\v\f\u2028\u2029]+", " ", text)
+
+
+def _ellipsize(text: str, max_width: int, width_of: WidthOf) -> str:
+    if width_of(text) <= max_width:
+        return text
+    while text and width_of(text + "…") > max_width:
+        text = text[:-1]
+    return text + "…"
+
+
+def _wrap_text(text: str, max_width: int, width_of: WidthOf) -> list[str]:
+    """逐字換行，最多兩行；放不下的部分以「…」收尾。"""
     current = ""
-    for char in text:
+    for index, char in enumerate(text):
         candidate = current + char
-        if current and draw.textlength(candidate, font=font) > max_width:
-            lines.append(current)
-            current = char
-        else:
-            current = candidate
-    if current:
-        lines.append(current)
-    if not lines:
-        return [""]
-    if len(lines) > 2:
-        lines = lines[:2]
-        last = lines[1]
-        while last and draw.textlength(last + "…", font=font) > max_width:
-            last = last[:-1]
-        lines[1] = last + "…"
-    return lines
+        if current and width_of(candidate) > max_width:
+            return [current, _ellipsize(text[index:], max_width, width_of)]
+        current = candidate
+    return [current]
+
+
+def _item_lines(
+    name: str, points: list[dict], max_width: int, width_of: WidthOf
+) -> list[str]:
+    """FEV-R22（#1269）：分項名稱後接檢查項目；一個印名稱，多個印編號。
+
+    併成一行放得下就一行，否則分項名稱與檢查項目各占一行。編號放不下時
+    只保留完整的前幾個並註明總數，再不行只印總數；任何情況都不把編號
+    切半，否則看起來像另一個檢查項目。
+    """
+    if not points:
+        return _wrap_text(name, max_width, width_of)
+    candidates = _item_labels(points)
+    joined = f"{name}／{candidates[0]}"
+    if width_of(joined) <= max_width:
+        return [joined]
+    # 由詳到略取第一個放得下的；只有名稱本身的候選會走到省略號。
+    label = next(
+        (text for text in candidates if width_of(text) <= max_width),
+        candidates[-1],
+    )
+    return [
+        _ellipsize(name, max_width, width_of),
+        _ellipsize(label, max_width, width_of),
+    ]
+
+
+def _item_labels(points: list[dict]) -> list[str]:
+    """檢查項目的印法，由最詳細排到最精簡。"""
+    numbers = [str(point["sequence"]) for point in points]
+    if len(points) == 1:
+        title = _single_line(points[0]["title"])
+        return [title] if title else [f"檢查項目 {numbers[0]}", numbers[0]]
+    total = len(numbers)
+    return [
+        f"檢查項目 {'、'.join(numbers)}",
+        *(
+            f"檢查項目 {'、'.join(numbers[:count])} 等{total}項"
+            for count in range(total - 1, 0, -1)
+        ),
+        f"檢查項目 共{total}項",
+        f"共{total}項",
+    ]
+
+
+@dataclass(frozen=True)
+class LabelRow:
+    """一列的欄名與內容換行結果。"""
+
+    title_lines: list[str]
+    value_lines: list[str]
+    height: int
+
+
+@dataclass(frozen=True)
+class LabelLayout:
+    """標示框在照片上的像素位置與各列排版。"""
+
+    left: int
+    top: int
+    width: int
+    height: int
+    font_size: int
+    inner: int
+    left_width: int
+    line_height: int
+    margin: int
+    rows: list[LabelRow]
+
+
+def layout_label(
+    width: int,
+    height: int,
+    layer: dict,
+    fields: list[tuple[str, str]],
+    points: list[dict],
+    measure: Callable[[str, int], float],
+) -> LabelLayout:
+    """FEV-R22：由照片尺寸、圖層與內容算出框；列高只隨實際行數。
+
+    前端 `evidence/labelLayout.ts` 是同一套規則，兩邊以共用案例驗證。
+    """
+    short_edge = min(width, height)
+    size = layer["size"]
+    font_size = _font_size(short_edge, size)
+    label_width = math.floor(short_edge * _SIZE_FACTORS[size] + 0.5)
+    margin = max(2, math.floor(0.02 * short_edge + 0.5))
+    inner = max(2, math.floor(0.006 * short_edge + 0.5))
+    left_width = math.floor((label_width - 2 * inner) * 0.25 + 0.5)
+    title_max = left_width - 2 * inner
+    value_max = label_width - left_width - 4 * inner
+    line_height = math.ceil(font_size * 1.2)
+    # 內業覆寫「檢驗項目」時整格改印覆寫文字，不再附系統的檢查項目。
+    if (layer.get("overrides") or {}).get("item_name") is not None:
+        points = []
+
+    def width_of(text: str) -> float:
+        return measure(text, font_size)
+
+    rows = []
+    for index, (title, value) in enumerate(fields):
+        title_lines = _wrap_text(title, title_max, width_of)
+        value = _single_line(value)
+        value_lines = (
+            _item_lines(value, points, value_max, width_of)
+            if index == _ITEM_ROW
+            else _wrap_text(value, value_max, width_of)
+        )
+        lines = max(len(title_lines), len(value_lines))
+        rows.append(
+            LabelRow(title_lines, value_lines, lines * line_height + 2 * inner)
+        )
+    box_height = sum(row.height for row in rows) + 2 * inner
+    corner = layer["corner"]
+    left = margin if "left" in corner else width - label_width - margin
+    top = margin if "top" in corner else height - box_height - margin
+    left += int(layer["offset_x"] * width)
+    top += int(layer["offset_y"] * height)
+    return LabelLayout(
+        left=min(max(0, left), width - label_width),
+        top=min(max(0, top), height - box_height),
+        width=label_width,
+        height=box_height,
+        font_size=font_size,
+        inner=inner,
+        left_width=left_width,
+        line_height=line_height,
+        margin=margin,
+        rows=rows,
+    )
 
 
 def _resolved_values(
@@ -238,14 +376,16 @@ def _resolved_fields(
     return values
 
 
+def _font_size(short_edge: int, size: str) -> int:
+    return max(
+        14,
+        math.floor(_FONT_RATIO * short_edge * _SIZE_MULTIPLIERS[size] + 0.5),
+    )
+
+
 def _can_fit(width: int, height: int, layer: dict) -> bool:
     short_edge = min(width, height)
-    font_size = max(
-        14,
-        math.floor(
-            0.022 * short_edge * _SIZE_MULTIPLIERS[layer["size"]] + 0.5
-        ),
-    )
+    font_size = _font_size(short_edge, layer["size"])
     padding = max(2, math.floor(0.02 * short_edge + 0.5))
     row_height = math.ceil(font_size * 1.2 * 2 + padding * 2)
     box_width = math.floor(short_edge * _SIZE_FACTORS[layer["size"]] + 0.5)
@@ -330,7 +470,7 @@ def render_office(
         image.width, image.height, layer
     )
     rule = {
-        "rule_version": "field-evidence-label-v2",
+        "rule_version": "field-evidence-label-v3",
         "font_version": _font_version(),
         "timezone": timezone_name,
         "render_state": state,
@@ -351,52 +491,51 @@ def render_office(
         return output.getvalue(), rule
 
     font_path = _FONT_PATH / _FONT_NAME
-    font_size = max(
-        14,
-        math.floor(
-            0.022
-            * min(image.width, image.height)
-            * _SIZE_MULTIPLIERS[effective_layer["size"]]
-            + 0.5
-        ),
+    font_size = _font_size(
+        min(image.width, image.height), effective_layer["size"]
     )
     font = ImageFont.truetype(
         str(font_path), font_size, layout_engine=ImageFont.Layout.BASIC
     )
     probe = ImageDraw.Draw(image)
-    label_width = math.floor(
-        min(image.width, image.height) * _SIZE_FACTORS[effective_layer["size"]]
-        + 0.5
-    )
-    margin = max(2, math.floor(0.02 * min(image.width, image.height) + 0.5))
-    inner = max(2, math.floor(0.006 * min(image.width, image.height) + 0.5))
-    left_width = math.floor((label_width - 2 * inner) * 0.25 + 0.5)
-    cell_width = label_width - 2 * inner - left_width
-    line_height = math.ceil(font_size * 1.2)
-    row_height = line_height * 2 + inner * 2
-    box_height = row_height * len(_FIELDS) + 2 * inner
-    values = _resolved_fields(source, effective_layer, timezone_name)
-    safe_values = []
     missing_mask = bytes(cast(Any, font.getmask("\u0378")))
-    for _, value in values:
-        missing = []
-        for char in value:
-            if (
-                bytes(cast(Any, font.getmask(char))) == missing_mask
-                and char != "?"
-            ):
-                missing.append(char)
-        if missing:
-            for char in set(missing):
-                logger.warning(
-                    "evidence_label_missing_glyph evidence_id=%s "
-                    "font_version=%s codepoint=U+%04X",
-                    evidence_id,
-                    _font_version(),
-                    ord(char),
-                )
-                value = value.replace(char, "?")
-        safe_values.append(value)
+
+    def printable(value: str) -> str:
+        missing = [
+            char
+            for char in value
+            if bytes(cast(Any, font.getmask(char))) == missing_mask
+            and char != "?"
+        ]
+        for char in set(missing):
+            logger.warning(
+                "evidence_label_missing_glyph evidence_id=%s "
+                "font_version=%s codepoint=U+%04X",
+                evidence_id,
+                _font_version(),
+                ord(char),
+            )
+            value = value.replace(char, "?")
+        return value
+
+    fields = [
+        (title, printable(_single_line(value)))
+        for title, value in _resolved_fields(
+            source, effective_layer, timezone_name
+        )
+    ]
+    points = [
+        {**point, "title": printable(_single_line(point["title"]))}
+        for point in source.get("points") or []
+    ]
+    layout = layout_label(
+        image.width,
+        image.height,
+        effective_layer,
+        fields,
+        points,
+        lambda text, _size: probe.textlength(text, font=font),
+    )
 
     overlay = Image.new("RGBA", image.size, (0, 0, 0, 0))
     draw = ImageDraw.Draw(overlay)
@@ -405,55 +544,48 @@ def render_office(
     elif effective_layer["style"] == "outline":
         background, foreground = (0, 0, 0, 0), (255, 255, 255)
     else:
-        background, foreground = (0, 0, 0, 168), (255, 255, 255)
+        background, foreground = (0, 0, 0, _DARK_ALPHA), (255, 255, 255)
     outline = effective_layer["style"] == "outline"
-    corner = effective_layer["corner"]
-    offset_x = int(effective_layer["offset_x"] * image.width)
-    offset_y = int(effective_layer["offset_y"] * image.height)
-    left = margin if "left" in corner else image.width - label_width - margin
-    top = margin if "top" in corner else image.height - box_height - margin
-    left = min(max(0, left + offset_x), image.width - label_width)
-    top = min(max(0, top + offset_y), image.height - box_height)
-    right, bottom = left + label_width, top + box_height
+    left, top, inner = layout.left, layout.top, layout.inner
+    right, bottom = left + layout.width, top + layout.height
     draw.rounded_rectangle(
         (left, top, right, bottom),
-        radius=max(2, margin // 2),
+        radius=max(2, layout.margin // 2),
         fill=background,
         outline=foreground if effective_layer["border"] else None,
         width=3 if outline else 1,
     )
-    field_titles = [title for title, _ in values]
-    for index, (title, value) in enumerate(
-        zip(field_titles, safe_values, strict=True)
-    ):
-        y = top + inner + index * row_height
-        title_lines = _wrap_text(probe, title, font, left_width - 2 * inner)
-        value_lines = _wrap_text(probe, value, font, cell_width - 2 * inner)
-        draw.text(
-            (left + inner, y + inner),
-            "\n".join(title_lines),
-            font=font,
-            fill=foreground,
-            spacing=0,
-            stroke_width=3 if outline else 0,
-            stroke_fill=(0, 0, 0) if outline else None,
-        )
-        draw.text(
-            (left + inner + left_width, y + inner),
-            "\n".join(value_lines),
-            font=font,
-            fill=foreground,
-            spacing=0,
-            stroke_width=3 if outline else 0,
-            stroke_fill=(0, 0, 0) if outline else None,
+
+    def write(x: int, y: int, lines: list[str]) -> None:
+        # 逐行以行中線定位，行距與前端預覽的 line height 一致。
+        for number, line in enumerate(lines):
+            draw.text(
+                (x, y + number * layout.line_height + layout.line_height / 2),
+                line,
+                font=font,
+                anchor="lm",
+                fill=foreground,
+                stroke_width=3 if outline else 0,
+                stroke_fill=(0, 0, 0) if outline else None,
+            )
+
+    y = top + inner
+    for row in layout.rows:
+        write(left + inner, y + inner, row.title_lines)
+        write(left + inner + layout.left_width, y + inner, row.value_lines)
+        draw.line(
+            (left, y + row.height, right, y + row.height), fill=foreground
         )
         draw.line(
-            (left, y + row_height, right, y + row_height), fill=foreground
-        )
-        draw.line(
-            (left + left_width, y, left + left_width, y + row_height),
+            (
+                left + layout.left_width,
+                y,
+                left + layout.left_width,
+                y + row.height,
+            ),
             fill=foreground,
         )
+        y += row.height
     image = Image.alpha_composite(image.convert("RGBA"), overlay).convert(
         "RGB"
     )

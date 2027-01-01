@@ -22,11 +22,12 @@
   },
   "labels": {
     "project_name": "示範廠機電工程",
-    "item_title": "吊架間距",
+    "item_title": "DEMO 吊架查驗",
     "location": "3F 東區",
     "uploader_name": "王小明",
     "uploaded_at": "2026-12-24T03:00:00Z",
-    "captured_at": "2026-12-24T02:58:00Z"
+    "captured_at": "2026-12-24T02:58:00Z",
+    "points": [{ "sequence": 1, "title": "吊架間距" }]
   },
   "layer_render": {
     "render_state": "applied",

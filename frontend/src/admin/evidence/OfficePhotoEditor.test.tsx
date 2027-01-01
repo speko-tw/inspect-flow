@@ -346,6 +346,27 @@ describe('OfficePhotoEditor', () => {
     expect(controls[0]).toMatch(/padding-inline:\s*0/)
   })
 
+  // FEV-AC41：覆寫「檢驗項目」後整格只印覆寫文字。
+  it('prints the check item until the item field is overridden', () => {
+    renderEditor(undefined, {
+      labels: {
+        ...photo.labels,
+        points: [{ sequence: 1, title: '固定螺栓' }],
+      },
+    })
+    const overlay = () => document.querySelector('.office-layer-overlay')
+    expect(overlay()).toHaveTextContent('固定螺栓')
+
+    fireEvent.click(screen.getByRole('tab', { name: '圖層' }))
+    expect(screen.getByText(/不再附檢查項目/)).toBeInTheDocument()
+    fireEvent.change(screen.getByRole('textbox', { name: '檢驗項目' }), {
+      target: { value: '內業改寫' },
+    })
+
+    expect(overlay()).toHaveTextContent('內業改寫')
+    expect(overlay()).not.toHaveTextContent('固定螺栓')
+  })
+
   it('renders a scaled hidden 5×2 preview table', () => {
     renderEditor()
     const preview = document.querySelector('.office-layer-overlay')
@@ -362,7 +383,7 @@ describe('OfficePhotoEditor', () => {
     ).toBeInTheDocument()
     expect(
       (preview as HTMLElement).style.getPropertyValue('--office-font-ratio'),
-    ).toBe('0.02')
+    ).toBe('0.03')
     const styles = readFileSync(
       'src/admin/evidence/evidence-office.css',
       'utf8',

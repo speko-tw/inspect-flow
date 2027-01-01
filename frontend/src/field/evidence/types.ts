@@ -1,6 +1,8 @@
 // 現場照片（field-evidence）的前端型別。欄位依 FEV 規格「介面」一節；
 // 現場視圖不含儲存鍵、雜湊或內業版資訊（FEV-R01、FEV-R13）。
 
+import type { LabelPoint } from '../../evidence/labelLayout'
+
 /** 圖層四個角落，現場只能在這四個位置之間選（FEV-R23）。 */
 export type LayerCorner =
   'bottom_left' | 'bottom_right' | 'top_left' | 'top_right'
@@ -36,6 +38,8 @@ export interface LayerLabels {
   uploaded_at: string | null
   /** 工程標示預覽優先使用的拍攝時間；舊回應可能省略。 */
   captured_at?: string | null
+  /** 「檢驗項目」欄附印的檢查項目；整體照片與舊資料沒有。 */
+  points?: LabelPoint[]
 }
 
 /** 現場編修摘要，只供稽核，後端無法驗證（FEV-R02、FEV-R18）。 */

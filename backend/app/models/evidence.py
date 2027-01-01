@@ -2,7 +2,7 @@
 
 import uuid
 from datetime import datetime
-from typing import TypedDict
+from typing import NotRequired, TypedDict
 
 from sqlalchemy import (
     JSON,
@@ -30,13 +30,17 @@ class UploaderSnapshot(TypedDict):
 
 
 class LabelSource(TypedDict):
-    """FEV-R22 的五欄來源；uploaded_at 保存 UTC ISO 8601 原值。"""
+    """FEV-R22 的五欄來源；uploaded_at 保存 UTC ISO 8601 原值。
+
+    `points` 是「檢驗項目」欄附印的檢查項目，整體照片與舊資料沒有。
+    """
 
     project_name: str | None
     item_title: str | None
     location: str | None
     uploader_name: str | None
     uploaded_at: str | None
+    points: NotRequired[list[dict]]
 
 
 class Evidence(AuditMixin, TimestampedBase):

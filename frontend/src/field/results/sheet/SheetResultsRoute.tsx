@@ -1018,6 +1018,7 @@ function SheetWork({
         taskId={taskId}
         status={sheet.status === 'DRAFT' ? 'CANCELLED' : sheet.status}
         projectName={sheet.project_name}
+        sheetName={sheet.name}
         projectReadonly={sheet.project_lifecycle_state !== 'ACTIVE'}
         location={{
           zone_name: sheet.zone?.name ?? null,

@@ -239,6 +239,7 @@ export function SheetDetailTabs({
                 taskId={id}
                 status={sheet.status === 'DRAFT' ? 'PENDING' : sheet.status}
                 projectName={sheet.project_name}
+                sheetName={sheet.name}
                 location={{
                   zone_name: sheet.zone?.name ?? null,
                   location_text: sheet.location_text,

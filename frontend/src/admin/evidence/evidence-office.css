@@ -429,10 +429,6 @@
   grid-template-columns:
     calc(min(100cqi, 100cqb) * var(--office-title-width-ratio))
     calc(min(100cqi, 100cqb) * var(--office-value-width-ratio));
-  grid-template-rows: repeat(
-    5,
-    calc(min(100cqi, 100cqb) * var(--office-row-height-ratio))
-  );
   gap: 0;
   font-size: calc(min(100cqi, 100cqb) * var(--office-font-ratio));
   line-height: calc(min(100cqi, 100cqb) * var(--office-line-height-ratio));
@@ -441,7 +437,7 @@
 }
 .office-layer-table--dark {
   color: #fff;
-  background: rgb(0 0 0 / 65.88%);
+  background: rgb(0 0 0 / 56.86%);
 }
 .office-layer-table--paper {
   color: #000;
@@ -493,13 +489,12 @@
     #000;
   paint-order: stroke fill;
 }
+/* FEV-R22：換行與省略號已由排版規則算好，每行各占一個區塊。 */
 .office-layer-table__text {
-  display: -webkit-box;
-  max-height: calc(2 * min(100cqi, 100cqb) * var(--office-line-height-ratio));
+  display: block;
+  height: calc(min(100cqi, 100cqb) * var(--office-line-height-ratio));
   overflow: hidden;
-  overflow-wrap: anywhere;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
+  white-space: pre;
 }
 .office-selection-status {
   min-height: 1.5em;

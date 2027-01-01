@@ -44,6 +44,7 @@ from app.services.evidence_images import (
 from app.services.evidence_labels import (
     build_label_source,
     field_upload_time,
+    label_points,
     uploader_label_name,
     wire_labels,
 )
@@ -423,15 +424,27 @@ def upload_evidence(
         if uploader.company_id
         else None
     )
+    # 改善照片沒有項次對應，印缺失所屬結果的那一個檢查項目。
+    points = (
+        label_points(
+            session,
+            item.id,
+            result.snapshot_revision,
+            [result.source_point_id],
+        )
+        if result is not None
+        else label_points(session, item.id, snapshot.revision, point_ids)
+    )
     source = build_label_source(
         source_kind="normal",
         project_name=project.name,
-        item_title=snapshot.title,
+        item_title=task.name,
         zone_name=zone.name if zone else None,
         location_text=task.location_text,
         uploader_name=uploader_label_name(uploader),
         uploaded_at=uploaded_at,
         captured_at=captured_at,
+        points=points,
     )
     uploader_snapshot = {
         "name_zh": uploader.name_zh,
