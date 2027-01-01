@@ -499,5 +499,113 @@
         ["上傳時", "間"]
       ]
     }
+  },
+  {
+    "name": "narrow-column-total-only",
+    "image": {
+      "width": 300,
+      "height": 300
+    },
+    "layer": {
+      "corner": "bottom_left",
+      "size": "small",
+      "offset_x": 0,
+      "offset_y": 0,
+      "overrides": {}
+    },
+    "values": {
+      "project_name": "示範工程",
+      "item_title": "避震器",
+      "location": "一樓東側",
+      "uploader_name": "示範人員",
+      "uploaded_at": "2027/01/01 09:30"
+    },
+    "points": [
+      {
+        "sequence": 123,
+        "title": "固定螺栓"
+      },
+      {
+        "sequence": 124,
+        "title": "墊片"
+      }
+    ],
+    "expected": {
+      "box": {
+        "left": 6,
+        "top": 100,
+        "width": 180,
+        "height": 194
+      },
+      "valueLines": [
+        ["示範工程"],
+        ["避震器", "檢查項目 共2項"],
+        ["一樓東側"],
+        ["示範人員"],
+        ["2027/01/0", "1 09:30"]
+      ],
+      "rowHeights": [38, 38, 38, 38, 38],
+      "titleLines": [
+        ["工程", "名稱"],
+        ["檢驗", "項目"],
+        ["檢驗", "位置"],
+        ["檢驗", "人員"],
+        ["上傳", "時間"]
+      ]
+    }
+  },
+  {
+    "name": "narrowest-column-count-only",
+    "image": {
+      "width": 240,
+      "height": 240
+    },
+    "layer": {
+      "corner": "bottom_left",
+      "size": "small",
+      "offset_x": 0,
+      "offset_y": 0,
+      "overrides": {}
+    },
+    "values": {
+      "project_name": "示範工程",
+      "item_title": "避震器",
+      "location": "一樓東側",
+      "uploader_name": "示範人員",
+      "uploaded_at": "2027/01/01 09:30"
+    },
+    "points": [
+      {
+        "sequence": 123,
+        "title": "固定螺栓"
+      },
+      {
+        "sequence": 124,
+        "title": "墊片"
+      }
+    ],
+    "expected": {
+      "box": {
+        "left": 5,
+        "top": 41,
+        "width": 144,
+        "height": 194
+      },
+      "valueLines": [
+        ["示範工程"],
+        ["避震器", "共2項"],
+        ["一樓東側"],
+        ["示範人員"],
+        ["2027/01", "/01 09…"]
+      ],
+      "rowHeights": [38, 38, 38, 38, 38],
+      "titleLines": [
+        ["工程", "名稱"],
+        ["檢驗", "項目"],
+        ["檢驗", "位置"],
+        ["檢驗", "人員"],
+        ["上傳", "時間"]
+      ]
+    }
   }
 ]

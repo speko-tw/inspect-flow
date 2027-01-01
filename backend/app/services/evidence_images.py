@@ -212,28 +212,42 @@ def _item_lines(
 ) -> list[str]:
     """FEV-R22（#1269）：分項名稱後接檢查項目；一個印名稱，多個印編號。
 
-    併成一行放得下就一行，否則分項名稱與檢查項目各占一行。多個編號放
-    不下時只保留完整的前幾個並註明總數，不把編號切半。
+    併成一行放得下就一行，否則分項名稱與檢查項目各占一行。編號放不下時
+    只保留完整的前幾個並註明總數，再不行只印總數；任何情況都不把編號
+    切半，否則看起來像另一個檢查項目。
     """
     if not points:
         return _wrap_text(name, max_width, width_of)
-    numbers = [str(point["sequence"]) for point in points]
-    if len(points) == 1:
-        label = _single_line(points[0]["title"]) or f"檢查項目 {numbers[0]}"
-    else:
-        label = f"檢查項目 {'、'.join(numbers)}"
-    joined = f"{name}／{label}"
+    candidates = _item_labels(points)
+    joined = f"{name}／{candidates[0]}"
     if width_of(joined) <= max_width:
         return [joined]
-    if len(points) > 1 and width_of(label) > max_width:
-        for count in range(len(numbers) - 1, 0, -1):
-            kept = "、".join(numbers[:count])
-            label = f"檢查項目 {kept} 等{len(numbers)}項"
-            if width_of(label) <= max_width:
-                break
+    # 由詳到略取第一個放得下的；只有名稱本身的候選會走到省略號。
+    label = next(
+        (text for text in candidates if width_of(text) <= max_width),
+        candidates[-1],
+    )
     return [
         _ellipsize(name, max_width, width_of),
         _ellipsize(label, max_width, width_of),
+    ]
+
+
+def _item_labels(points: list[dict]) -> list[str]:
+    """檢查項目的印法，由最詳細排到最精簡。"""
+    numbers = [str(point["sequence"]) for point in points]
+    if len(points) == 1:
+        title = _single_line(points[0]["title"])
+        return [title] if title else [f"檢查項目 {numbers[0]}", numbers[0]]
+    total = len(numbers)
+    return [
+        f"檢查項目 {'、'.join(numbers)}",
+        *(
+            f"檢查項目 {'、'.join(numbers[:count])} 等{total}項"
+            for count in range(total - 1, 0, -1)
+        ),
+        f"檢查項目 共{total}項",
+        f"共{total}項",
     ]
 
 

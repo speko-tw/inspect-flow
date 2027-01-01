@@ -191,3 +191,35 @@ def test_missing_glyph_in_point_name_is_replaced(caplog):
     )
     assert actual == expected
     assert "codepoint=U+0378" in caplog.text
+
+
+@pytest.mark.parametrize(
+    ("side", "label"), [(240, "檢查項目 共2項"), (220, "共2項")]
+)
+def test_narrow_column_never_splits_item_numbers(side, label):
+    """真字型：欄寬放不下完整編號時只印總數，不出現被截斷的編號。"""
+    font = ImageFont.truetype(
+        str(evidence_images._FONT_PATH / evidence_images._FONT_NAME),
+        14,
+        layout_engine=ImageFont.Layout.BASIC,
+    )
+    fields = [
+        (title, value)
+        for title, value in zip(
+            TITLES,
+            ("示範工程", "避震器", "一樓東側", "示範人員", "09:30"),
+            strict=True,
+        )
+    ]
+    layout = layout_label(
+        side,
+        side,
+        {**default_layer(), "size": "small"},
+        fields,
+        [
+            {"sequence": 123, "title": "固定螺栓"},
+            {"sequence": 124, "title": "墊片"},
+        ],
+        lambda text, _size: font.getlength(text),
+    )
+    assert layout.rows[1].value_lines == ["避震器", label]

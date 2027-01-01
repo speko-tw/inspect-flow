@@ -77,9 +77,30 @@ export function wrapText(
   return [current]
 }
 
+/** 檢查項目的印法，由最詳細排到最精簡。 */
+function itemLabels(points: readonly LabelPoint[]): string[] {
+  const numbers = points.map((point) => String(point.sequence))
+  if (points.length === 1) {
+    const title = singleLine(points[0].title)
+    return title ? [title] : [`檢查項目 ${numbers[0]}`, numbers[0]]
+  }
+  const total = numbers.length
+  const partial = numbers.slice(1).map((_, index) => {
+    const kept = numbers.slice(0, total - 1 - index).join('、')
+    return `檢查項目 ${kept} 等${total}項`
+  })
+  return [
+    `檢查項目 ${numbers.join('、')}`,
+    ...partial,
+    `檢查項目 共${total}項`,
+    `共${total}項`,
+  ]
+}
+
 /**
  * 分項名稱後接檢查項目：一個印名稱，多個印編號。併成一行放得下就一行，
- * 否則各占一行；編號放不下只保留完整的前幾個並註明總數。
+ * 否則各占一行。編號放不下時只保留完整的前幾個並註明總數，再不行只印
+ * 總數；任何情況都不把編號切半，否則看起來像另一個檢查項目。
  */
 function itemLines(
   name: string,
@@ -91,20 +112,13 @@ function itemLines(
   if (points.length === 0) {
     return wrapText(name, maxWidth, fontSize, measure)
   }
-  const numbers = points.map((point) => String(point.sequence))
-  let label =
-    points.length === 1
-      ? singleLine(points[0].title) || `檢查項目 ${numbers[0]}`
-      : `檢查項目 ${numbers.join('、')}`
-  const joined = `${name}／${label}`
+  const candidates = itemLabels(points)
+  const joined = `${name}／${candidates[0]}`
   if (measure(joined, fontSize) <= maxWidth) return [joined]
-  if (points.length > 1 && measure(label, fontSize) > maxWidth) {
-    for (let count = numbers.length - 1; count > 0; count--) {
-      const kept = numbers.slice(0, count).join('、')
-      label = `檢查項目 ${kept} 等${numbers.length}項`
-      if (measure(label, fontSize) <= maxWidth) break
-    }
-  }
+  // 由詳到略取第一個放得下的；只有名稱本身的候選會走到省略號。
+  const label =
+    candidates.find((text) => measure(text, fontSize) <= maxWidth) ??
+    candidates[candidates.length - 1]
   return [
     ellipsize(name, maxWidth, fontSize, measure),
     ellipsize(label, maxWidth, fontSize, measure),

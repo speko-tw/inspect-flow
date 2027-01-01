@@ -5,7 +5,15 @@ from uuid import UUID, uuid4
 
 from sqlalchemy import select
 
-from app.models import AuditLog, Evidence, InspectionTask
+from app.db.clock import utc_now
+from app.models import (
+    AuditLog,
+    Evidence,
+    EvidencePointLink,
+    InspectionTask,
+    TaskRequirementSnapshot,
+    TaskSnapshotPoint,
+)
 from tests.api.test_evidence_read import _paths
 from tests.api.test_evidence_upload import _jpeg, _upload
 from tests.api.test_evidence_upload_review import _ready
@@ -107,3 +115,92 @@ def test_improvement_photo_names_the_deficient_check_item(
     assert uploaded.json()["labels"]["points"] == [
         {"sequence": point.sequence, "title": point.title}
     ]
+
+
+def test_replacement_names_items_from_the_photos_own_revision(
+    db_session, make_client, monkeypatch, tmp_path
+):
+    """同一檢查項目改過名稱與序號後，舊照片仍印它拍攝時那一版。"""
+    w = _world(db_session, make_client, monkeypatch, tmp_path)
+    photo = db_session.get(Evidence, UUID(w["photo"]["id"]))
+    original = photo.label_source["points"]
+    assert len(original) == 2
+    old = db_session.scalar(
+        select(TaskRequirementSnapshot).where(
+            TaskRequirementSnapshot.task_inspection_item_id
+            == photo.task_inspection_item_id,
+            TaskRequirementSnapshot.revision == photo.snapshot_revision,
+        )
+    )
+    # 已完成的查驗單不會經 API 換修訂，直接建立較新的目前快照。
+    old.is_current = False
+    old.superseded_reason = "TEXT_CORRECTED"
+    old.superseded_at = utc_now()
+    db_session.flush()
+    current = TaskRequirementSnapshot(
+        task_inspection_item_id=old.task_inspection_item_id,
+        revision=old.revision + 1,
+        source_standard_revision=old.source_standard_revision,
+        title=old.title,
+        instruction=old.instruction,
+        created_by=old.created_by,
+        updated_by=old.updated_by,
+    )
+    db_session.add(current)
+    db_session.flush()
+    for point in db_session.scalars(
+        select(TaskSnapshotPoint).where(
+            TaskSnapshotPoint.snapshot_id == old.id
+        )
+    ).all():
+        db_session.add(
+            TaskSnapshotPoint(
+                snapshot_id=current.id,
+                source_point_id=point.source_point_id,
+                sequence=point.sequence + 10,
+                title=f"新版{point.title}",
+                instruction=point.instruction,
+                created_by=point.created_by,
+                updated_by=point.updated_by,
+            )
+        )
+    # 拿掉原本固定的項目，證明結果是取代時依照片修訂重新查出來的。
+    photo.label_source = {
+        key: value
+        for key, value in photo.label_source.items()
+        if key != "points"
+    }
+    db_session.commit()
+
+    response = _replacement(w)
+    assert response.status_code == 200, response.text
+    assert response.json()["labels"]["points"] == original
+
+
+def test_replacement_prints_only_items_still_linked(
+    db_session, make_client, monkeypatch, tmp_path
+):
+    """取代前已作廢的項次對應不再印在標示上。"""
+    w = _world(db_session, make_client, monkeypatch, tmp_path)
+    photo = db_session.get(Evidence, UUID(w["photo"]["id"]))
+    original = photo.label_source["points"]
+    assert len(original) == 2
+    voided = db_session.scalar(
+        select(EvidencePointLink).where(
+            EvidencePointLink.evidence_id == photo.id,
+            EvidencePointLink.source_point_id
+            == w["points"][0].source_point_id,
+        )
+    )
+    voided.voided_at = utc_now()
+    voided.void_reason = "STANDARD_CHANGED"
+    db_session.commit()
+
+    response = _replacement(w)
+    assert response.status_code == 200, response.text
+    assert response.json()["labels"]["points"] == [
+        point
+        for point in original
+        if point["sequence"] != w["points"][0].sequence
+    ]
+    assert len(response.json()["labels"]["points"]) == 1
